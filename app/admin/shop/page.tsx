@@ -444,37 +444,7 @@ export default function ShopAdmin() {
     }
   };
 
-  const uploadVariantImage = async (index: number, file: File) => {
-    setSaving(true);
-    setError('');
-    setNotice('');
-    try {
-      const token = await getToken();
-      const optimizada = await comprimirFotoShop(file);
-      const data = new FormData();
-      data.append('file', optimizada);
-      data.append('folder', 'shop');
-
-      const response = await fetch('/api/media/upload', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-        body: data,
-      });
-      const result = await response.json();
-      if (!response.ok || !result.secure_url) {
-        throw new Error(result.error || 'No se pudo subir la imagen.');
-      }
-      setVariants((current) =>
-        current.map((variant, i) => (i === index ? { ...variant, imagen: result.secure_url } : variant))
-      );
-      setNotice('✅ ¡Foto de PC subida! Ahora dale clic abajo a "Guardar cambios" ♡');
-    } catch (error: any) {
-      setError(error.message || 'No se pudo subir la foto de la variante.');
-    } finally {
-      setSaving(false);
-    }
-  };
-
+  
 
   const uploadVariantImage = async (index: number, file: File) => {
     setSaving(true);
