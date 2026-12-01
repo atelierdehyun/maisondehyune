@@ -75,6 +75,11 @@ export default function MiEscritorioJoiner() {
       const { data: { session } } = await supabase.auth.getSession();
       const email = session?.user?.email?.toLowerCase().trim() || '';
       setUsuarioEmail(email);
+      if (email === 'liahwang1852@gmail.com') {
+  window.location.replace('/admin');
+  return;
+}
+
 
       if (email && session?.access_token) {
         try {
