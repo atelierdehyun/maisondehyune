@@ -67,8 +67,12 @@ export default function MiEscritorioJoiner() {
   const [envioCiudad, setEnvioCiudad] = useState('');
   const [envioDireccion, setEnvioDireccion] = useState('');
   const [envioMetodo, setEnvioMetodo] = useState('Quito ($3.50)');
-  const [enviandoSolicitud, setEnviandoSolicitud] = useState(false);
+    const [enviandoSolicitud, setEnviandoSolicitud] = useState(false);
   const [urlWhatsappEnvio, setUrlWhatsappEnvio] = useState('');
+  const [itemsExtraWsp, setItemsExtraWsp] = useState<string[]>(['']);
+  const [fotoExtraWspUrl, setFotoExtraWspUrl] = useState('');
+  const [subiendoFotoExtraWsp, setSubiendoFotoExtraWsp] = useState(false);
+
   async function cargarMisPedidos() {
     setLoading(true);
     try {
@@ -248,19 +252,56 @@ export default function MiEscritorioJoiner() {
   const itemsMarcados = itemsPagadosEnBodega.filter((i) => seleccionadosEnvio[i.idUnico]);
   const costoEnvioElegido = PRECIOS_ENVIO[envioMetodo] ?? 0;
 
+    async function subirFotoCompraPreviaWsp(file: File) {
+    setSubiendoFotoExtraWsp(true);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      if (!token) throw new Error('Inicia sesión nuevamente.');
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('folder', 'envios-wsp');
+      const res = await fetch('/api/media/upload', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: fd,
+      });
+      const json = await res.json();
+      if (!res.ok || !json?.secure_url) throw new Error(json?.error || 'No se pudo subir la foto.');
+      setFotoExtraWspUrl(String(json.secure_url));
+    } catch (err: any) {
+      alert(err?.message || 'Error al subir la foto.');
+    } finally {
+      setSubiendoFotoExtraWsp(false);
+    }
+  }
+
   async function handleSolicitarEnvioAcumulado(e: React.FormEvent) {
     e.preventDefault();
-    if (itemsMarcados.length === 0) return alert('Marca al menos 1 artículo pagado que ya haya llegado 📦');
+    const extrasLimpios = itemsExtraWsp.map((t) => t.trim()).filter(Boolean);
+    if (itemsMarcados.length === 0 && extrasLimpios.length === 0) {
+      return alert('Marca al menos 1 artículo pagado en bodega o agrega tus compras previas de WhatsApp 📦');
+    }
     const scopesSeleccionados = new Set(itemsMarcados.map((item) => item.origen));
-    if (scopesSeleccionados.size > 1) return alert('GO y Shop tienen envíos independientes. Solicita primero una sección y luego la otra.');
-    if (!envioNombre || !envioTelefono || !envioCiudad || !envioDireccion) return alert('Completa todos tus datos de dirección y teléfono 🚚');
+    if (scopesSeleccionados.size > 1) {
+      return alert('GO y Shop tienen envíos independientes. Solicita primero una sección y luego la otra.');
+    }
+    if (!envioNombre || !envioTelefono || !envioCiudad || !envioDireccion) {
+      return alert('Completa todos tus datos de dirección y teléfono 🚚');
+    }
 
     setEnviandoSolicitud(true);
-    const listaTexto = itemsMarcados.map((i) => '• [' + i.goTitulo + '] ' + i.productoNombre + ' (' + i.detalleSlot + ')').join('\n');
+    const lineasWeb = itemsMarcados.map((i) => '• [' + i.goTitulo + '] ' + i.productoNombre + ' (' + i.detalleSlot + ')');
+    const lineasWsp = extrasLimpios.map((txt) => '• [Compra previa WhatsApp] ' + txt);
+    if (fotoExtraWspUrl) {
+      lineasWsp.push('• [Foto compra previa WhatsApp] ' + fotoExtraWspUrl);
+    }
+    const listaTexto = [...lineasWeb, ...lineasWsp].join('\n');
+    const tipoServicioEnvio = itemsMarcados.length > 0 ? itemsMarcados.origen : 'WHATSAPP';
 
     const { error } = await supabase.from('solicitudes_envio').insert([{
       user_email: usuarioEmail,
-      tipo_servicio: itemsMarcados.origen,
+      tipo_servicio: tipoServicioEnvio,
       nombre_completo: envioNombre.trim(),
       instagram: instagramJoiner.replace('@', '').trim(),
       telefono: envioTelefono.trim(),
@@ -271,6 +312,7 @@ export default function MiEscritorioJoiner() {
       articulos_incluidos: listaTexto,
       estado_despacho: 'Pendiente',
     }]);
+
 
     if (!error) {
       for (const it of itemsMarcados) {
@@ -515,23 +557,93 @@ export default function MiEscritorioJoiner() {
                     {itemsPagadosEnCamino.map((item) => <p key={item.idUnico}>✈️ {item.productoNombre} — {item.estadoLogistica}</p>)}
                   </div>
                 )}
-                {itemsPagadosEnBodega.length > 0 && (
-                  <form onSubmit={handleSolicitarEnvioAcumulado} className="space-y-3 pt-4 border-t">
-                    <input type="text" required placeholder="Nombre quien recibe *" value={envioNombre} onChange={(e) => setEnvioNombre(e.target.value)} className="w-full rounded-xl border px-3 py-2.5 text-xs" />
-                    <input type="tel" required placeholder="Teléfono / WhatsApp *" value={envioTelefono} onChange={(e) => setEnvioTelefono(e.target.value)} className="w-full rounded-xl border px-3 py-2.5 text-xs" />
-                    <input type="text" required placeholder="Ciudad / Provincia *" value={envioCiudad} onChange={(e) => setEnvioCiudad(e.target.value)} className="w-full rounded-xl border px-3 py-2.5 text-xs" />
-                    <select value={envioMetodo} onChange={(e) => setEnvioMetodo(e.target.value)} className="w-full rounded-xl border px-3 py-2.5 text-xs font-bold">
-                      <option value="Quito ($3.50)">Quito ($3.50)</option>
-                      <option value="Provincias ($6.50)">Provincias ($6.50)</option>
-                      <option value="Selva o Galápagos ($7.50)">Selva o Galápagos ($7.50)</option>
-                    </select>
-                    <textarea required rows={2} placeholder="Dirección exacta *" value={envioDireccion} onChange={(e) => setEnvioDireccion(e.target.value)} className="w-full rounded-xl border px-3 py-2.5 text-xs" />
-                    <button type="submit" disabled={enviandoSolicitud || itemsMarcados.length === 0} className="w-full rounded-full bg-[#78A997] py-3.5 text-xs font-black uppercase text-white">
-                      {enviandoSolicitud ? 'Enviando…' : 'Confirmar solicitud de envío ♡'}
-                    </button>
-                    {urlWhatsappEnvio && <a href={urlWhatsappEnvio} className="block text-center rounded-full bg-[#25D366] py-3.5 text-xs font-black uppercase text-white">💬 Abrir WhatsApp ➔</a>}
-                  </form>
-                )}
+                                <form onSubmit={handleSolicitarEnvioAcumulado} className="space-y-3 pt-4 border-t">
+                  <div className="rounded-2xl border border-[#DCEBE3] bg-[#F6FBF8] p-3.5 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-black text-[#435B4E]">➕ ¿Compraste artículos antes por WhatsApp?</p>
+                        <p className="text-[11px] text-[#6B8276]">Enlístalos aquí y sube una foto opcional para juntarlos en este mismo envío.</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setItemsExtraWsp((prev) => [...prev, ''])}
+                        className="rounded-xl bg-[#78A997] px-3 py-1.5 text-[11px] font-extrabold text-white shrink-0"
+                      >
+                        + Añadir ítem
+                      </button>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      {itemsExtraWsp.map((textoItem, idx) => (
+                        <div key={idx} className="flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            placeholder={`Artículo ${idx + 1} (ej: PC Sunoo Ate, Álbum Karma...)`}
+                            value={textoItem}
+                            onChange={(e) =>
+                              setItemsExtraWsp((prev) =>
+                                prev.map((v, i) => (i === idx ? e.target.value : v))
+                              )
+                            }
+                            className="flex-1 rounded-xl border border-[#D4E6DC] bg-white px-3 py-2 text-xs"
+                          />
+                          {itemsExtraWsp.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => setItemsExtraWsp((prev) => prev.filter((_, i) => i !== idx))}
+                              className="rounded-xl bg-rose-50 px-2.5 py-2 text-xs font-bold text-rose-600"
+                            >
+                              ✕
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="space-y-1.5 pt-1">
+                      <label className="flex cursor-pointer items-center justify-center rounded-xl border border-dashed border-[#9BC2B0] bg-white px-3 py-2 text-xs font-bold text-[#4C7A65]">
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          disabled={subiendoFotoExtraWsp}
+                          onChange={(e) => {
+                            const f = e.target.files ? e.target.files.item(0) : null;
+                            if (f) subirFotoCompraPreviaWsp(f);
+                            e.target.value = '';
+                          }}
+                        />
+                        {subiendoFotoExtraWsp ? 'Subiendo foto…' : '📸 Adjuntar foto de compras anteriores (opcional)'}
+                      </label>
+                      {fotoExtraWspUrl && (
+                        <div className="flex items-center gap-2 bg-white border rounded-xl p-2">
+                          <img src={fotoExtraWspUrl} alt="" className="w-12 h-12 rounded-lg object-contain border" />
+                          <span className="text-[11px] font-bold text-emerald-700 flex-1">✅ Foto adjuntada</span>
+                          <button type="button" onClick={() => setFotoExtraWspUrl('')} className="text-xs font-bold text-rose-500 px-2">Quitar</button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <input type="text" required placeholder="Nombre quien recibe *" value={envioNombre} onChange={(e) => setEnvioNombre(e.target.value)} className="w-full rounded-xl border px-3 py-2.5 text-xs" />
+                  <input type="tel" required placeholder="Teléfono / WhatsApp *" value={envioTelefono} onChange={(e) => setEnvioTelefono(e.target.value)} className="w-full rounded-xl border px-3 py-2.5 text-xs" />
+                  <input type="text" required placeholder="Ciudad / Provincia *" value={envioCiudad} onChange={(e) => setEnvioCiudad(e.target.value)} className="w-full rounded-xl border px-3 py-2.5 text-xs" />
+                  <select value={envioMetodo} onChange={(e) => setEnvioMetodo(e.target.value)} className="w-full rounded-xl border px-3 py-2.5 text-xs font-bold">
+                    <option value="Quito ($3.50)">Quito ($3.50)</option>
+                    <option value="Provincias ($6.50)">Provincias ($6.50)</option>
+                    <option value="Selva o Galápagos ($7.50)">Selva o Galápagos ($7.50)</option>
+                  </select>
+                  <textarea required rows={2} placeholder="Dirección exacta *" value={envioDireccion} onChange={(e) => setEnvioDireccion(e.target.value)} className="w-full rounded-xl border px-3 py-2.5 text-xs" />
+                  <button
+                    type="submit"
+                    disabled={enviandoSolicitud || (itemsMarcados.length === 0 && itemsExtraWsp.every((t) => !t.trim()))}
+                    className="w-full rounded-full bg-[#78A997] py-3.5 text-xs font-black uppercase text-white disabled:opacity-50"
+                  >
+                    {enviandoSolicitud ? 'Enviando…' : 'Confirmar solicitud de envío ♡'}
+                  </button>
+                  {urlWhatsappEnvio && <a href={urlWhatsappEnvio} className="block text-center rounded-full bg-[#25D366] py-3.5 text-xs font-black uppercase text-white">💬 Abrir WhatsApp ➔</a>}
+                </form>
+
               </section>
             )}
           </section>
