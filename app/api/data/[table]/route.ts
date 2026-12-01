@@ -119,6 +119,26 @@ async function access(request: Request, table: string, write: boolean) {
   return { email, admin };
 }
 
+type CacheEntry = { ts: number; rows: any[] };
+const globalForCache = globalThis as unknown as {
+  __hyuneTableCache?: Map<string, CacheEntry>;
+};
+const tableCache =
+  globalForCache.__hyuneTableCache ??
+  (globalForCache.__hyuneTableCache = new Map<string, CacheEntry>());
+const CACHE_TTL_MS = 120_000;
+
+function clearTableCache(table: string) {
+  for (const key of Array.from(tableCache.keys())) {
+    if (key.startsWith(`${table}:`)) {
+      tableCache.delete(key);
+    }
+  }
+  if (table === 'gos') {
+    clearTableCache('productos');
+  }
+}
+
 export async function GET(
   request: Request,
   { params }: { params: { table: string } }
@@ -132,7 +152,15 @@ export async function GET(
       url.searchParams.get('filters') || '[]'
     ) as Array<[string, any, string?]>;
 
-    let query: any = db.collection(table);
+    const cacheKey = `${table}:${admin ? 'admin' : email || 'public'}:${JSON.stringify(filters)}`;
+    const cached = tableCache.get(cacheKey);
+    let rows: any[] = [];
+
+    if (cached && Date.now() - cached.ts < CACHE_TTL_MS) {
+      rows = [...cached.rows];
+    } else {
+      let query: any = db.collection(table);
+
 
     if (!admin && email && !publicRead.has(table)) {
       query = query.where('user_email', '==', email);
@@ -150,11 +178,12 @@ export async function GET(
       }
     }
 
-    const snap = await query.get();
-    let rows = snap.docs.map((d: any) => ({
+        const snap = await query.get();
+    rows = snap.docs.map((d: any) => ({
       id: Number.isNaN(Number(d.id)) ? d.id : Number(d.id),
       ...d.data(),
     }));
+
 
     if (table === 'productos') {
       rows = rows.map((row: any) => ({
@@ -225,14 +254,17 @@ export async function GET(
               })
             );
 
-        return {
+                return {
           ...r,
           claims_integrantes: claims,
           gos: map.get(Number(r.go_id)) || null,
         };
       });
     }
+      tableCache.set(cacheKey, { ts: Date.now(), rows: [...rows] });
+    }
     const ord = url.searchParams.get('order');
+
 
     if (ord) {
       const [k, asc] = JSON.parse(ord);
@@ -276,6 +308,7 @@ export async function POST(
   request: Request,
   { params }: { params: { table: string } }
 ) {
+  clearTableCache(params.table);
   return mutate(request, params.table, 'POST');
 }
 
@@ -283,6 +316,7 @@ export async function PATCH(
   request: Request,
   { params }: { params: { table: string } }
 ) {
+  clearTableCache(params.table);
   return mutate(request, params.table, 'PATCH');
 }
 
@@ -290,8 +324,10 @@ export async function DELETE(
   request: Request,
   { params }: { params: { table: string } }
 ) {
+  clearTableCache(params.table);
   return mutate(request, params.table, 'DELETE');
 }
+
 
 async function mutate(
   request: Request,
