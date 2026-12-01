@@ -1394,7 +1394,9 @@ export default function AdminGosWorkspace() {
                         const baseNombre = limpio.split('[')[0].split('(')[0].trim().toLowerCase();
                         const matchVar = limpio.match(/\[([^\]]+)\]/);
                         const varKey = matchVar ? `${baseNombre}__${matchVar[1].trim().toLowerCase()}` : '';
-                        const foto = (varKey && mapaFotosEnvio[varKey]) || mapaFotosEnvio[baseNombre] || null;
+                        const esFotoWsp = linea.startsWith('[Foto compra previa WhatsApp]');
+                    const urlFotoWsp = esFotoWsp ? linea.replace('[Foto compra previa WhatsApp]', '').trim() : '';
+                    const foto = urlFotoWsp || (varKey && mapaFotosEnvio[varKey]) || mapaFotosEnvio[baseNombre] || null;
 
                         return (
                           <div key={i} className="flex items-center gap-2.5 rounded-xl border border-zinc-100 bg-[#fffcfd] p-2 text-xs">
