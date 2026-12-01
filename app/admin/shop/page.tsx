@@ -25,6 +25,7 @@ type ShopProduct = {
 
 type ShopVariant = {
   nombre: string;
+  integrante?: string | null;
   precio: number;
   stock: number;
   imagen?: string | null;
@@ -32,10 +33,12 @@ type ShopVariant = {
 
 type EditableVariant = {
   nombre: string;
+  integrante: string;
   precio: string;
   stock: string;
   imagen: string;
 };
+
 type ProductForm = {
   nombre_producto: string;
   grupo: string;
@@ -184,9 +187,10 @@ export default function ShopAdmin() {
       destacado: Boolean(item.destacado),
       imagen_producto: item.imagen_producto || '',
     });
-    setVariants(
+        setVariants(
       (item.variantes || []).map((variant) => ({
         nombre: variant.nombre || '',
+        integrante: variant.integrante || '',
         precio: String(variant.precio ?? 0),
         stock: String(variant.stock ?? 0),
         imagen: variant.imagen || '',
@@ -202,12 +206,14 @@ export default function ShopAdmin() {
       ...current,
       {
         nombre: '',
+        integrante: '',
         precio: '0',
-        stock: '0',
+        stock: '1',
         imagen: '',
       },
     ]);
   };
+
 
   const updateVariant = (
     index: number,
@@ -376,14 +382,18 @@ export default function ShopAdmin() {
     try {
       const token = await getToken();
 
-      const variantesLimpias = variants.map((variant) => ({
+            const variantesLimpias = variants.map((variant) => ({
         nombre: variant.nombre.trim(),
+        integrante: variant.integrante.trim() || null,
         precio: Number(variant.precio),
         stock: Number(variant.stock),
         imagen: variant.imagen.trim() || null,
       }));
 
       const tieneVariantes = variantesLimpias.length > 0;
+      const integrantesSet = Array.from(
+        new Set(variantesLimpias.map((v) => v.integrante).filter(Boolean) as string[])
+      ).join(', ');
       const precioFinal = tieneVariantes
         ? Math.min(...variantesLimpias.map((v) => v.precio))
         : price;
@@ -395,8 +405,9 @@ export default function ShopAdmin() {
         nombre_producto: form.nombre_producto.trim(),
         grupo: form.grupo.trim(),
         due_date: form.grupo.trim().toLowerCase(),
-        integrante: form.integrante.trim() || null,
+        integrante: form.integrante.trim() || integrantesSet || null,
         precio: precioFinal,
+
         cantidad_disponible: stockFinal,
         estado_pago: stockFinal > 0 ? 'INSTOCK' : 'SOLD OUT',
         categoria: form.categoria.trim() || null,
@@ -698,30 +709,35 @@ export default function ShopAdmin() {
                 <textarea value={form.descripcion} onChange={(e) => setForm({ ...form, descripcion: e.target.value })} rows={3} className="w-full rounded-xl border border-[#eee3eb] px-4 py-3 text-sm" />
               </label>
 
-              <section className="sm:col-span-2 rounded-2xl border border-[#f0e3eb] bg-[#fffafd] p-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <h3 className="font-black text-[#594653]">Variantes del producto</h3>
-                  <button type="button" onClick={addVariant} className="rounded-xl bg-[#b34c80] px-4 py-2 text-xs font-bold text-white">+ Añadir variante</button>
+                            <section className="sm:col-span-2 rounded-2xl border border-[#f0e3eb] bg-[#fffafd] p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h3 className="font-black text-[#594653]">PCs del Set / Variantes individuales</h3>
+                    <p className="text-[11px] text-[#93818d]">Cada PC puede tener distinto integrante, precio, foto y stock propio.</p>
+                  </div>
+                  <button type="button" onClick={addVariant} className="rounded-xl bg-[#b34c80] px-4 py-2 text-xs font-bold text-white shrink-0">+ Añadir PC / variante</button>
                 </div>
                 {variants.map((variant, index) => (
                   <div key={index} className="rounded-xl border border-[#f0e3eb] bg-white p-3 space-y-2">
                     <div className="flex justify-between items-center">
-                      <p className="text-xs font-black text-[#a4567d]">Variante {index + 1}</p>
+                      <p className="text-xs font-black text-[#a4567d]">PC / Variante {index + 1}</p>
                       <button type="button" onClick={() => removeVariant(index)} className="text-xs font-bold text-rose-500">Eliminar</button>
                     </div>
-                    <div className="grid gap-2 sm:grid-cols-3">
-                      <input value={variant.nombre} onChange={(e) => updateVariant(index, 'nombre', e.target.value)} placeholder="Nombre *" className="rounded-xl border px-3 py-2 text-xs" />
-                      <input type="number" min="0" step="0.01" value={variant.precio} onChange={(e) => updateVariant(index, 'precio', e.target.value)} placeholder="Precio $" className="rounded-xl border px-3 py-2 text-xs" />
-                      <input type="number" min="0" step="1" value={variant.stock} onChange={(e) => updateVariant(index, 'stock', e.target.value)} placeholder="Stock" className="rounded-xl border px-3 py-2 text-xs" />
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <input value={variant.nombre} onChange={(e) => updateVariant(index, 'nombre', e.target.value)} placeholder="Nombre de la PC / versión *" className="rounded-xl border px-3 py-2 text-xs font-bold" />
+                      <input value={variant.integrante} onChange={(e) => updateVariant(index, 'integrante', e.target.value)} placeholder="Integrante (ej: Sunoo, Heeseung...)" className="rounded-xl border px-3 py-2 text-xs" />
+                      <input type="number" min="0" step="0.01" value={variant.precio} onChange={(e) => updateVariant(index, 'precio', e.target.value)} placeholder="Precio individual ($)" className="rounded-xl border px-3 py-2 text-xs font-bold" />
+                      <input type="number" min="0" step="1" value={variant.stock} onChange={(e) => updateVariant(index, 'stock', e.target.value)} placeholder="Stock de esta PC" className="rounded-xl border px-3 py-2 text-xs font-bold" />
                     </div>
                     <label className="flex cursor-pointer items-center justify-center rounded-xl border border-dashed border-[#d9a6bf] bg-[#fff7fb] px-3 py-2 text-xs font-semibold text-[#a64d78]">
                       <input type="file" accept="image/*" className="hidden" disabled={saving} onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadVariantImage(index, f); e.target.value = ''; }} />
-                      ♡ Foto de esta variante
+                      ♡ Foto individual de esta PC
                     </label>
                     {variant.imagen && <img src={variant.imagen} alt="" className="max-h-28 rounded-xl object-contain" />}
                   </div>
                 ))}
               </section>
+
 
               <label className="sm:col-span-2 flex items-center gap-3 rounded-xl bg-[#fff7fa] p-3 text-sm">
                 <input type="checkbox" checked={form.destacado} onChange={(e) => setForm({ ...form, destacado: e.target.checked })} className="h-4 w-4 accent-[#b34c80]" />
