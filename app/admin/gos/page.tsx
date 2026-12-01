@@ -58,6 +58,7 @@ type ProductoAdmin = {
   imagen_producto?: string | null;
   due_date?: string | null;
 };
+
 async function optimizarImagenParaSubida(file: File): Promise<File> {
   if (!file.type.startsWith('image/')) throw new Error('Selecciona un archivo de imagen.');
   if (file.type === 'image/gif') return file;
@@ -109,6 +110,7 @@ function detectarEraDeTitulo(titulo: string): string {
   if (t.includes('ROMANCE')) return 'ROMANCE : UNTOLD';
   return 'OTRAS ERAS / GENERAL';
 }
+
 export default function AdminGosWorkspace() {
   const [usuarioEmail, setUsuarioEmail] = useState('');
   const [loading, setLoading] = useState(true);
@@ -128,9 +130,6 @@ export default function AdminGosWorkspace() {
   const [productosGoActivo, setProductosGoActivo] = useState<ProductoAdmin[]>([]);
   const [tarjetasGoActivo, setTarjetasGoActivo] = useState<TarjetaJoiner[]>([]);
   const [inputsStock, setInputsStock] = useState<Record<number, Record<string, string>>>({});
-  const [inputsAbono, setInputsAbono] = useState<Record<string, string>>({});
-  const [busquedaJoiner, setBusquedaJoiner] = useState('');
-  const [filtroEstadoPago, setFiltroEstadoPago] = useState<'TODOS' | 'PAGADO' | 'ABONADO' | 'SIN_PAGAR'>('TODOS');
 
   const [editandoProdId, setEditandoProdId] = useState<number | null>(null);
   const [editProdNombre, setEditProdNombre] = useState('');
@@ -144,6 +143,9 @@ export default function AdminGosWorkspace() {
   const [manualSlot, setManualSlot] = useState('');
   const [manualCantidad, setManualCantidad] = useState('1');
   const [guardandoClaimManual, setGuardandoClaimManual] = useState(false);
+  const [busquedaJoinerManual, setBusquedaJoinerManual] = useState('');
+  const [nuevoNombreManual, setNuevoNombreManual] = useState('');
+  const [nuevoTelefonoManual, setNuevoTelefonoManual] = useState('');
 
   const [newGoTitle, setNewGoTitle] = useState('');
   const [newGoGroup, setNewGoGroup] = useState('stray kids');
@@ -159,6 +161,28 @@ export default function AdminGosWorkspace() {
   const [loadingForm, setLoadingForm] = useState(false);
   const [subiendoImagen, setSubiendoImagen] = useState(false);
   const [guiasTemp, setGuiasTemp] = useState<Record<number, string>>({});
+
+  const [comprobantesAdmin, setComprobantesAdmin] = useState<any[]>([]);
+  const [revisandoProofId, setRevisandoProofId] = useState<string | null>(null);
+  const [perfilModalJoiner, setPerfilModalJoiner] = useState<{
+    correo: string;
+    nombre: string;
+    telefono: string;
+    instagram?: string;
+    cargando: boolean;
+    items: Array<{
+      origen: 'GO' | 'SHOP';
+      grupoTitulo: string;
+      productoNombre: string;
+      slot: string;
+      cantidad: number;
+      total: number;
+      abonado: number;
+      estadoPago: string;
+      estadoLogistica: string;
+      imagenUrl: string | null;
+    }>;
+  } | null>(null);
   async function cargarIndiceInicial() {
     setLoading(true);
     try {
@@ -181,9 +205,24 @@ export default function AdminGosWorkspace() {
           }));
           setGosAdmin(listaGos);
           if (listaGos.length > 0 && !selectedGoParaNuevoProd) {
-            setSelectedGoParaNuevoProd(String(listaGos.id));
+            setSelectedGoParaNuevoProd(String(listaGos[0].id));
           }
         }
+
+        try {
+          await firebaseAuth.authStateReady();
+          const token = await firebaseAuth.currentUser?.getIdToken();
+          if (token) {
+            const resProofs = await fetch('/api/admin/operations?collections=comprobantes_pago&limit=200', {
+              headers: { Authorization: `Bearer ${token}` },
+              cache: 'no-store',
+            });
+            const jsonProofs = await resProofs.json();
+            if (resProofs.ok && Array.isArray(jsonProofs?.data?.comprobantes_pago)) {
+              setComprobantesAdmin(jsonProofs.data.comprobantes_pago);
+            }
+          }
+        } catch {}
       }
     } catch (err) {
       console.error(err);
@@ -195,6 +234,7 @@ export default function AdminGosWorkspace() {
   useEffect(() => {
     cargarIndiceInicial();
   }, []);
+
   async function abrirGoEnWorkspace(goId: number) {
     setGoActivoId(goId);
     setVistaPrincipal('go');
@@ -236,6 +276,7 @@ export default function AdminGosWorkspace() {
         });
       });
       setInputsStock(estructuraStock);
+
       let dataSeg: any[] = [];
       const listaCorreos = Array.from(correosEnEsteGo);
       if (listaCorreos.length > 0) {
@@ -411,6 +452,7 @@ export default function AdminGosWorkspace() {
       input.value = '';
     }
   }
+
   async function ejecutarGestionClaims(payload: any) {
     await firebaseAuth.authStateReady();
     const token = await firebaseAuth.currentUser?.getIdToken();
@@ -450,7 +492,6 @@ export default function AdminGosWorkspace() {
       alert('No se pudo guardar el stock: ' + (error?.message || 'Error desconocido.'));
     }
   }
-
   async function toggleVisibilidadGO(goId: number, statusActual?: string) {
     const nuevoStatus = statusActual === 'HIDDEN' ? 'OPEN' : 'HIDDEN';
     await supabase.from('gos').update({ status: nuevoStatus }).eq('id', goId);
@@ -514,6 +555,7 @@ export default function AdminGosWorkspace() {
       setLoadingForm(false);
     }
   }
+
   async function handleEliminarProductoGo(prodId: number) {
     if (!confirm('¿Eliminar este artículo del GO?')) return;
     const { error } = await supabase.from('productos').delete().eq('id', prodId);
@@ -590,15 +632,183 @@ export default function AdminGosWorkspace() {
       alert('No se pudo eliminar el pedido: ' + (error?.message || 'Error desconocido.'));
     }
   }
+  async function verArchivoComprobante(proofId: string) {
+    try {
+      await firebaseAuth.authStateReady();
+      const token = await firebaseAuth.currentUser?.getIdToken();
+      if (!token) throw new Error('Inicia sesión nuevamente.');
+      const res = await fetch(`/api/proofs?id=${encodeURIComponent(proofId)}`, {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: 'no-store',
+      });
+      const json = await res.json();
+      if (!res.ok || !json?.url) throw new Error(json?.error || 'No se pudo abrir el comprobante.');
+      window.open(json.url, '_blank', 'noopener,noreferrer');
+    } catch (err: any) {
+      alert(err?.message || 'No se pudo abrir el comprobante.');
+    }
+  }
+
+  async function cambiarEstadoComprobante(proofId: string, nuevoEstado: 'Verificado' | 'Rechazado') {
+    setRevisandoProofId(proofId);
+    try {
+      await firebaseAuth.authStateReady();
+      const token = await firebaseAuth.currentUser?.getIdToken();
+      if (!token) throw new Error('Inicia sesión nuevamente.');
+      const res = await fetch('/api/proofs', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ id: proofId, status: nuevoEstado }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json?.error || 'No se pudo actualizar el comprobante.');
+
+      setComprobantesAdmin((prev) =>
+        prev.map((p) => (p.id === proofId ? { ...p, status: nuevoEstado } : p))
+      );
+      if (goActivoId) await abrirGoEnWorkspace(goActivoId);
+      alert(
+        nuevoEstado === 'Verificado'
+          ? '✅ ¡Comprobante verificado y pago acreditado al pedido del joiner!'
+          : '❌ Comprobante marcado como rechazado.'
+      );
+    } catch (err: any) {
+      alert(err?.message || 'Error al revisar el comprobante.');
+    } finally {
+      setRevisandoProofId(null);
+    }
+  }
+
+  async function abrirMiniPerfilJoiner(correoRaw: string, nombreFallback: string, telefonoFallback = '') {
+    const correo = correoRaw.toLowerCase().trim();
+    const perfil = perfilesJoinersAdmin.find(
+      (pf: any) => String(pf.user_email || '').toLowerCase().trim() === correo
+    );
+    setPerfilModalJoiner({
+      correo,
+      nombre: perfil?.nombre_completo || nombreFallback,
+      telefono: perfil?.telefono || telefonoFallback || '',
+      instagram: perfil?.usuario_red || '',
+      cargando: true,
+      items: [],
+    });
+
+    try {
+      const [{ data: todosProds }, { data: segsJoiner }, { data: pedsShop }] = await Promise.all([
+        supabase.from('productos').select('*'),
+        supabase.from('seguimiento_claims').select('*').eq('user_email', correo),
+        supabase.from('pedidos').select('*').eq('user_email', correo),
+      ]);
+
+      const mapaSeg: Record<string, any> = {};
+      if (Array.isArray(segsJoiner)) {
+        segsJoiner.forEach((s: any) => {
+          if (s?.claim_key) mapaSeg[s.claim_key] = s;
+        });
+      }
+
+      const itemsCompletos: any[] = [];
+      if (Array.isArray(todosProds)) {
+        todosProds.forEach((p: any) => {
+          const claims = p?.claims_integrantes || {};
+          const goInfo = gosAdmin.find((g) => Number(g.id) === Number(p.go_id));
+          const goTitulo = goInfo?.title || p?.gos?.title || 'Group Order';
+          const goEstado = goInfo?.estado_logistica || p?.gos?.estado_logistica || 'Esperando cierre';
+
+          Object.entries(claims).forEach(([slot, rawClaim]: [string, any]) => {
+            if (!rawClaim) return;
+            let qty = 0;
+            if (typeof rawClaim === 'string' && rawClaim.toLowerCase().trim() === correo) {
+              qty = 1;
+            } else if (typeof rawClaim === 'object') {
+              const foundKey = Object.keys(rawClaim).find((m) => m.toLowerCase().trim() === correo);
+              if (foundKey) qty = Number(rawClaim[foundKey] || 0);
+            }
+            if (qty > 0) {
+              const claimKey = `${p.id}-${slot}`;
+              const seg = mapaSeg[claimKey];
+              const total = Number(p.precio || 0) * qty;
+              const abonado = seg?.estado_pago === 'Pagado' ? total : Number(seg?.monto_abonado || 0);
+              itemsCompletos.push({
+                origen: 'GO',
+                grupoTitulo: goTitulo,
+                productoNombre: p.nombre_producto || 'Artículo GO',
+                slot,
+                cantidad: qty,
+                total,
+                abonado,
+                estadoPago: seg?.estado_pago || (abonado >= total && total > 0 ? 'Pagado' : 'Sin pagar'),
+                estadoLogistica: goEstado,
+                imagenUrl: p.imagen_producto || null,
+              });
+            }
+          });
+        });
+      }
+
+      if (Array.isArray(pedsShop)) {
+        pedsShop.forEach((ped: any) => {
+          if (ped.estado_confirmacion === 'Cancelado') return;
+          const total = Number(ped.total_pagar || 0);
+          const abonado = ped.estado_pago === 'Pagado' ? total : Number(ped.monto_abonado || 0);
+          itemsCompletos.push({
+            origen: 'SHOP',
+            grupoTitulo: 'Tienda / Shop',
+            productoNombre: ped.producto_nombre || ped.detalles || 'Artículo Tienda',
+            slot: ped.estado_envio || 'En bodega',
+            cantidad: 1,
+            total,
+            abonado,
+            estadoPago: ped.estado_pago || (abonado >= total && total > 0 ? 'Pagado' : 'Sin pagar'),
+            estadoLogistica: ped.estado_envio || 'En bodega',
+            imagenUrl: ped.imagen_producto || null,
+          });
+        });
+      }
+
+      setPerfilModalJoiner((prev) =>
+        prev && prev.correo === correo
+          ? { ...prev, cargando: false, items: itemsCompletos }
+          : prev
+      );
+    } catch {
+      setPerfilModalJoiner((prev) => (prev ? { ...prev, cargando: false } : null));
+    }
+  }
   async function registrarClaimManual(e: React.FormEvent) {
     e.preventDefault();
-    const email = manualEmail.toLowerCase().trim();
+    let emailFinal = manualEmail.toLowerCase().trim();
     const cantidad = Number(manualCantidad);
     const productoId = Number(manualProductoId);
-    if (!goActivoId || !email || !productoId || !manualSlot || !Number.isSafeInteger(cantidad) || cantidad < 1) {
-      alert('Completa el artículo, Joiner, integrante y cantidad.');
+
+    if (!emailFinal && nuevoNombreManual.trim() && nuevoTelefonoManual.trim()) {
+      const telLimpio = nuevoTelefonoManual.replace(/\D/g, '');
+      if (telLimpio.length < 7) {
+        alert('Escribe un número de teléfono válido (ej: 0991234567).');
+        return;
+      }
+      const existentePorTel = perfilesJoinersAdmin.find(
+        (pf: any) => String(pf.telefono || '').replace(/\D/g, '').endsWith(telLimpio.slice(-9))
+      );
+      if (existentePorTel?.user_email) {
+        emailFinal = String(existentePorTel.user_email).toLowerCase().trim();
+      } else {
+        emailFinal = `wsp-${telLimpio}@hyuneatelier.local`;
+        const nuevoPerfil = {
+          user_email: emailFinal,
+          nombre_completo: nuevoNombreManual.trim(),
+          telefono: nuevoTelefonoManual.trim(),
+        };
+        await supabase.from('perfiles_joiners').upsert(nuevoPerfil, { onConflict: 'user_email' });
+        setPerfilesJoinersAdmin((prev) => [...prev, nuevoPerfil]);
+      }
+    }
+
+    if (!goActivoId || !emailFinal || !productoId || !manualSlot || !Number.isSafeInteger(cantidad) || cantidad < 1) {
+      alert('Selecciona el artículo, el integrante y elige una joiner (o escribe su Nombre y Teléfono).');
       return;
     }
+
     setGuardandoClaimManual(true);
     try {
       await firebaseAuth.authStateReady();
@@ -607,12 +817,15 @@ export default function AdminGosWorkspace() {
       const response = await fetch('/api/admin/claims-manual', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ productoId, goId: String(goActivoId), email, slot: manualSlot, cantidad }),
+        body: JSON.stringify({ productoId, goId: String(goActivoId), email: emailFinal, slot: manualSlot, cantidad }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'No se pudo registrar el claim.');
-      alert('✅ Claim recibido por WhatsApp registrado.');
+      alert('✅ Pedido de WhatsApp registrado ✨');
       setManualEmail('');
+      setBusquedaJoinerManual('');
+      setNuevoNombreManual('');
+      setNuevoTelefonoManual('');
       setManualSlot('');
       setManualCantidad('1');
       setMostrarFormManual(false);
@@ -683,6 +896,39 @@ export default function AdminGosWorkspace() {
       setEnviosCargados(false);
       await cargarEnviosBajoDemanda();
     }
+  }
+
+  const gruposDisponibles = Array.from(
+    new Set(gosAdmin.map((g) => (g.group_name || 'OTROS').toUpperCase().trim()).filter(Boolean))
+  );
+  const gosPorGrupo = gosAdmin.filter(
+    (g) => filtroGrupo === 'TODOS' || (g.group_name || 'OTROS').toUpperCase().trim() === filtroGrupo
+  );
+  const erasDisponibles = Array.from(new Set(gosPorGrupo.map((g) => detectarEraDeTitulo(g.title))));
+  const gosFiltradosFinal = gosPorGrupo.filter((g) => {
+    if (filtroEra !== 'TODAS' && detectarEraDeTitulo(g.title) !== filtroEra) return false;
+    if (busquedaGo.trim() && !g.title.toLowerCase().includes(busquedaGo.toLowerCase().trim())) return false;
+    return true;
+  });
+
+  const goActivoObj = gosAdmin.find((g) => Number(g.id) === Number(goActivoId)) || null;
+  const prodManualObj = productosGoActivo.find((p) => String(p.id) === manualProductoId);
+  const slotsManuales = (prodManualObj?.lista_slots || '').split(',').map((s) => s.trim()).filter(Boolean);
+
+  if (loading) {
+    return <div className="min-h-screen bg-[#fff8fb] flex items-center justify-center text-sm font-bold text-pink-700">🎀 Cargando tus Group Orders...</div>;
+  }
+
+  if (usuarioEmail.toLowerCase() !== correoAdmin.toLowerCase()) {
+    return (
+      <div className="min-h-screen bg-[#fff8fb] flex items-center justify-center p-6">
+        <div className="w-full max-w-md rounded-3xl border border-pink-100 bg-white p-8 text-center shadow-sm">
+          <div className="text-4xl mb-3">🔒</div>
+          <h1 className="text-xl font-black text-zinc-900">Área privada</h1>
+          <Link href="/mi-escritorio" className="inline-flex mt-5 rounded-xl bg-pink-600 px-5 py-2.5 text-xs font-bold text-white">Volver a Mi escritorio</Link>
+        </div>
+      </div>
+    );
   }
   const gruposDisponibles = Array.from(
     new Set(gosAdmin.map((g) => (g.group_name || 'OTROS').toUpperCase().trim()).filter(Boolean))
@@ -860,21 +1106,87 @@ export default function AdminGosWorkspace() {
                     <button type="button" onClick={() => setMostrarFormManual(!mostrarFormManual)} className="rounded-xl bg-emerald-600 text-white px-3 py-2 text-xs font-bold">+ Claim WhatsApp</button>
                   </div>
                   {mostrarFormManual && (
-                    <form onSubmit={registrarClaimManual} className="rounded-2xl border bg-emerald-50/70 p-4 space-y-2">
-                      <select value={manualProductoId} onChange={(e) => setManualProductoId(e.target.value)} className="w-full border rounded-xl px-3 py-2 text-xs bg-white" required>
-                        <option value="">Selecciona artículo...</option>
-                        {productosGoActivo.map((p) => <option key={p.id} value={p.id}>{p.nombre_producto}</option>)}
+                    <form onSubmit={registrarClaimManual} className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 space-y-2.5">
+                      <p className="text-xs font-black text-emerald-900">➕ Añadir pedido tomado por WhatsApp</p>
+                      <select value={manualProductoId} onChange={(e) => setManualProductoId(e.target.value)} className="w-full border rounded-xl px-3 py-2 text-xs bg-white font-bold" required>
+                        <option value="">1. Selecciona artículo...</option>
+                        {productosGoActivo.map((p) => <option key={p.id} value={p.id}>{p.nombre_producto} (${Number(p.precio).toFixed(2)})</option>)}
                       </select>
-                      <select value={manualSlot} onChange={(e) => setManualSlot(e.target.value)} className="w-full border rounded-xl px-3 py-2 text-xs bg-white" required>
-                        <option value="">Selecciona integrante...</option>
+                      <select value={manualSlot} onChange={(e) => setManualSlot(e.target.value)} className="w-full border rounded-xl px-3 py-2 text-xs bg-white font-bold" required>
+                        <option value="">2. Selecciona integrante / slot...</option>
                         {slotsManuales.map((s) => <option key={s} value={s}>{s}</option>)}
                       </select>
-                      <input type="email" placeholder="Correo del joiner *" value={manualEmail} onChange={(e) => setManualEmail(e.target.value)} className="w-full border rounded-xl px-3 py-2 text-xs bg-white" required />
-                      <input type="number" min="1" value={manualCantidad} onChange={(e) => setManualCantidad(e.target.value)} className="w-full border rounded-xl px-3 py-2 text-xs bg-white" required />
-                      <button type="submit" disabled={guardandoClaimManual} className="w-full rounded-xl bg-emerald-600 text-white py-2.5 text-xs font-extrabold">{guardandoClaimManual ? 'Guardando...' : 'Guardar claim'}</button>
+
+                      <div className="rounded-xl border border-emerald-200 bg-white p-3 space-y-2">
+                        <p className="text-[11px] font-extrabold text-zinc-700">3. Busca a la joiner por Nombre o Teléfono:</p>
+                        <input
+                          type="text"
+                          placeholder="🔍 Buscar nombre o teléfono (ej: Ariana o 099...)"
+                          value={busquedaJoinerManual}
+                          onChange={(e) => setBusquedaJoinerManual(e.target.value)}
+                          className="w-full border rounded-xl px-3 py-2 text-xs bg-[#fffcfd]"
+                        />
+                        <select
+                          value={manualEmail}
+                          onChange={(e) => {
+                            setManualEmail(e.target.value);
+                            if (e.target.value) {
+                              setNuevoNombreManual('');
+                              setNuevoTelefonoManual('');
+                            }
+                          }}
+                          className="w-full border rounded-xl px-3 py-2 text-xs bg-white font-bold text-zinc-900"
+                        >
+                          <option value="">— Elegir joiner registrada —</option>
+                          {perfilesJoinersAdmin
+                            .filter((pf: any) => {
+                              const q = busquedaJoinerManual.toLowerCase().trim();
+                              if (!q) return true;
+                              return (
+                                String(pf.nombre_completo || '').toLowerCase().includes(q) ||
+                                String(pf.telefono || '').toLowerCase().includes(q)
+                              );
+                            })
+                            .map((pf: any) => (
+                              <option key={pf.user_email} value={pf.user_email}>
+                                {pf.nombre_completo || 'Sin nombre'} {pf.telefono ? `— 📱 ${pf.telefono}` : ''}
+                              </option>
+                            ))}
+                        </select>
+
+                        {!manualEmail && (
+                          <div className="pt-2 border-t border-dashed space-y-2">
+                            <p className="text-[11px] font-bold text-emerald-800">¿Es nueva? Regístrala solo con Nombre y Teléfono:</p>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                              <input
+                                type="text"
+                                placeholder="Nombre y Apellido *"
+                                value={nuevoNombreManual}
+                                onChange={(e) => setNuevoNombreManual(e.target.value)}
+                                className="border rounded-xl px-3 py-2 text-xs bg-white"
+                              />
+                              <input
+                                type="tel"
+                                placeholder="Teléfono WhatsApp (ej: 0991234567) *"
+                                value={nuevoTelefonoManual}
+                                onChange={(e) => setNuevoTelefonoManual(e.target.value)}
+                                className="border rounded-xl px-3 py-2 text-xs bg-white"
+                              />
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-bold text-zinc-700">Cantidad:</span>
+                        <input type="number" min="1" value={manualCantidad} onChange={(e) => setManualCantidad(e.target.value)} className="w-24 border rounded-xl px-3 py-2 text-xs bg-white font-black" required />
+                      </div>
+                      <button type="submit" disabled={guardandoClaimManual} className="w-full rounded-xl bg-emerald-600 text-white py-2.5 text-xs font-extrabold">
+                        {guardandoClaimManual ? 'Guardando...' : '💾 Guardar pedido de WhatsApp'}
+                      </button>
                     </form>
                   )}
-                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     {tarjetasGoActivo.map((tarjeta) => {
                       const soloDigitos = (tarjeta.telefono || '').replace(/\D/g, '');
                       const numeroWsp = soloDigitos.startsWith('0')
@@ -889,17 +1201,28 @@ export default function AdminGosWorkspace() {
                         .join(', ');
                       const textoWsp = `¡Holis, ${tarjeta.nombreReal}! 🎀 Te escribo de *hyuneatelier* sobre tu pedido en *${tarjeta.categoriaTitulo}* (${resumenItems}) ✨`;
 
+                      const comprobantesJoiner = comprobantesAdmin.filter(
+                        (c) => String(c.owner_email || '').toLowerCase().trim() === tarjeta.correo
+                      );
+                      const saldoRestante = Math.max(0, tarjeta.totalTarjeta - tarjeta.abonadoTarjeta);
+
                       return (
-                        <div key={tarjeta.tarjetaId} className="rounded-2xl border p-4 space-y-2 bg-[#fffcfd]">
+                        <div key={tarjeta.tarjetaId} className="rounded-2xl border p-4 space-y-2.5 bg-[#fffcfd]">
                           <div className="flex justify-between items-start gap-2 border-b pb-2">
                             <div className="space-y-1">
-                              <p className="text-xs font-black text-zinc-900">{tarjeta.nombreReal}</p>
+                              <button
+                                type="button"
+                                onClick={() => abrirMiniPerfilJoiner(tarjeta.correo, tarjeta.nombreReal, tarjeta.telefono)}
+                                className="text-left text-xs font-black text-zinc-900 hover:text-pink-600 underline decoration-pink-300"
+                              >
+                                {tarjeta.nombreReal} ↗
+                              </button>
                               {tarjeta.telefono ? (
                                 <div className="flex flex-wrap items-center gap-1.5">
                                   <span className="text-[11px] font-extrabold text-emerald-700">📱 {tarjeta.telefono}</span>
                                   {numeroWsp && (
                                     <a
-                                      href={`https://wa.me/${numeroWsp}?text=${encodeURIComponent(textoWsp)}`}
+                                      href={`https://wa.me{numeroWsp}?text=${encodeURIComponent(textoWsp)}`}
                                       target="_blank"
                                       rel="noopener noreferrer"
                                       className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 px-2 py-0.5 text-[10px] font-extrabold text-white"
@@ -928,85 +1251,63 @@ export default function AdminGosWorkspace() {
                                 </button>
                               )}
                             </div>
-                            <span className="text-xs font-black text-pink-600">${tarjeta.totalTarjeta.toFixed(2)}</span>
-                          </div>
-                          {tarjeta.items.map((item) => (
-                            <div key={item.idUnico} className="flex justify-between items-center text-xs">
-                              <span>{item.productoNombre} ({item.detalleSlot} x{item.cantidad})</span>
-                              <button type="button" onClick={() => handleEliminarUnSoloItem(tarjeta, item)} className="text-rose-500 font-bold">✕</button>
+                            <div className="text-right">
+                              <span className="text-xs font-black text-pink-600 block">${tarjeta.totalTarjeta.toFixed(2)}</span>
+                              <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${saldoRestante <= 0.01 ? 'bg-emerald-100 text-emerald-700' : tarjeta.abonadoTarjeta > 0 ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-700'}`}>
+                                {saldoRestante <= 0.01 ? 'PAGADO' : tarjeta.abonadoTarjeta > 0 ? `Abonó $${tarjeta.abonadoTarjeta.toFixed(2)}` : 'Sin pagar'}
+                              </span>
                             </div>
-                          ))}
+                          </div>
+
+                          <div className="space-y-1.5">
+                            {tarjeta.items.map((item) => (
+                              <div key={item.idUnico} className="flex items-center justify-between gap-2 text-xs bg-white border rounded-xl p-1.5">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  {item.imagenUrl ? (
+                                    <img src={item.imagenUrl} alt="" className="w-8 h-8 rounded-lg object-contain border shrink-0 bg-[#fff9fc]" />
+                                  ) : (
+                                    <span className="w-8 h-8 rounded-lg bg-pink-50 flex items-center justify-center text-xs shrink-0">🧸</span>
+                                  )}
+                                  <span className="truncate font-semibold">{item.productoNombre} ({item.detalleSlot} x{item.cantidad})</span>
+                                </div>
+                                <button type="button" onClick={() => handleEliminarUnSoloItem(tarjeta, item)} className="text-rose-500 font-bold px-1.5">✕</button>
+                              </div>
+                            ))}
+                          </div>
+
+                          {comprobantesJoiner.length > 0 && (
+                            <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-2.5 space-y-2">
+                              <p className="text-[10px] font-black uppercase text-amber-900">💳 Comprobantes subidos ({comprobantesJoiner.length})</p>
+                              {comprobantesJoiner.map((proof) => (
+                                <div key={proof.id} className="rounded-lg bg-white border p-2 space-y-1.5 text-[11px]">
+                                  <div className="flex justify-between items-center gap-1">
+                                    <span className="font-black text-zinc-900">${Number(proof.amount || 0).toFixed(2)} USD · {proof.scope}</span>
+                                    <span className={`px-2 py-0.5 rounded-full text-[9px] font-extrabold ${proof.status === 'Verificado' ? 'bg-emerald-100 text-emerald-700' : proof.status === 'Rechazado' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-800'}`}>
+                                      {proof.status}
+                                    </span>
+                                  </div>
+                                  {proof.go_title && <p className="text-[10px] text-zinc-600 font-bold">📦 {proof.go_title}</p>}
+                                  <div className="flex flex-wrap gap-1.5 pt-1">
+                                    <button type="button" onClick={() => verArchivoComprobante(proof.id)} className="rounded-lg bg-zinc-100 hover:bg-zinc-200 px-2.5 py-1 text-[10px] font-extrabold text-zinc-800">👁️ Ver foto</button>
+                                    {proof.status !== 'Verificado' && (
+                                      <button type="button" disabled={revisandoProofId === proof.id} onClick={() => cambiarEstadoComprobante(proof.id, 'Verificado')} className="rounded-lg bg-emerald-600 hover:bg-emerald-700 px-2.5 py-1 text-[10px] font-extrabold text-white disabled:opacity-50">✅ Verificado</button>
+                                    )}
+                                    {proof.status !== 'Rechazado' && (
+                                      <button type="button" disabled={revisandoProofId === proof.id} onClick={() => cambiarEstadoComprobante(proof.id, 'Rechazado')} className="rounded-lg bg-rose-100 hover:bg-rose-200 px-2.5 py-1 text-[10px] font-extrabold text-rose-700 disabled:opacity-50">❌ Rechazar</button>
+                                    )}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+
                           <button type="button" onClick={() => handleEliminarTarjetaPedido(tarjeta)} className="w-full py-1.5 rounded-xl bg-zinc-100 hover:bg-rose-600 hover:text-white text-zinc-500 text-[11px] font-bold">🗑️ Eliminar pedido / Liberar slots</button>
                         </div>
                       );
                     })}
                   </div>
-                                  </section>
+                </section>
               </div>
             )}
           </>
         )}
-
-
-        {vistaPrincipal === 'crear' && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            <form onSubmit={handleCreateGO} className="rounded-3xl border border-[#f1dce8] bg-white p-5 space-y-3">
-              <h2 className="text-base font-black text-zinc-900">1. Crear nuevo Group Order</h2>
-              <input type="text" placeholder="Título del GO *" value={newGoTitle} onChange={(e) => setNewGoTitle(e.target.value)} className="border rounded-xl px-3.5 py-2.5 text-xs w-full font-bold" required />
-              <select value={newGoGroup} onChange={(e) => setNewGoGroup(e.target.value)} className="border rounded-xl px-3.5 py-2.5 text-xs w-full font-bold">
-                <option value="stray kids">🎤 Stray Kids</option>
-                <option value="enhypen">🎤 Enhypen</option>
-                <option value="evan">🎤 Evan</option>
-                <option value="otros">✨ Otros grupos</option>
-              </select>
-              <input type="file" accept="image/*" onChange={(e) => uploadImageHandler(e, 'go')} className="text-xs w-full" />
-              {newGoImage && <img src={newGoImage} alt="" className="h-24 rounded-xl border object-contain" />}
-              <button type="submit" disabled={loadingForm || subiendoImagen} className="w-full rounded-xl bg-zinc-900 text-white text-xs font-extrabold py-3">{subiendoImagen ? 'Subiendo foto...' : '✨ Crear Group Order'}</button>
-            </form>
-
-            <form onSubmit={handleCrearProducto} className="rounded-3xl border border-[#f1dce8] bg-white p-5 space-y-3">
-              <h2 className="text-base font-black text-pink-600">2. Añadir artículo a un GO</h2>
-              <select value={selectedGoParaNuevoProd} onChange={(e) => setSelectedGoParaNuevoProd(e.target.value)} className="border rounded-xl px-3.5 py-2.5 text-xs w-full font-bold" required>
-                <option value="">Seleccionar GO...</option>
-                {gosAdmin.map((g) => <option key={g.id} value={g.id}>{g.title}</option>)}
-              </select>
-              <input type="text" placeholder="Nombre del artículo *" value={newProdName} onChange={(e) => setNewProdName(e.target.value)} className="border rounded-xl px-3.5 py-2.5 text-xs w-full font-bold" required />
-              <div className="grid grid-cols-2 gap-2">
-                <input type="number" step="0.01" placeholder="Precio USD *" value={newProdPrice} onChange={(e) => setNewProdPrice(e.target.value)} className="border rounded-xl px-3.5 py-2.5 text-xs font-bold" required />
-                <input type="number" min="0" placeholder="Stock por slot *" value={newProdQty} onChange={(e) => setNewProdQty(e.target.value)} className="border rounded-xl px-3.5 py-2.5 text-xs font-bold" required />
-              </div>
-              <input type="text" placeholder="Integrantes separados por coma *" value={newProdSlots} onChange={(e) => setNewProdSlots(e.target.value)} className="border rounded-xl px-3.5 py-2.5 text-xs w-full" required />
-              <input type="date" value={newProdDueDate} onChange={(e) => setNewProdDueDate(e.target.value)} className="border rounded-xl px-3.5 py-2 text-xs w-full" />
-              <textarea rows={2} placeholder="Descripción" value={newProdDesc} onChange={(e) => setNewProdDesc(e.target.value)} className="border rounded-xl px-3.5 py-2 text-xs w-full" />
-              <input type="file" accept="image/*" onChange={(e) => uploadImageHandler(e, 'prod')} className="text-xs w-full" />
-              {newProdImage && <img src={newProdImage} alt="" className="h-24 rounded-xl border object-contain" />}
-              <button type="submit" disabled={loadingForm || subiendoImagen} className="w-full rounded-xl bg-[#D96B9F] text-white text-xs font-extrabold py-3">{subiendoImagen ? 'Subiendo foto...' : '📦 Publicar artículo en GO'}</button>
-            </form>
-          </div>
-        )}
-
-        {vistaPrincipal === 'envios' && (
-          <div className="space-y-4">
-            <h2 className="text-base font-black text-zinc-900">📮 Solicitudes de envío</h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {solicitudesEnvio.map((sol) => (
-                <div key={sol.id} className="bg-white border rounded-3xl p-5 space-y-3">
-                  <div className="flex justify-between items-start border-b pb-2">
-                    <div><h3 className="text-sm font-extrabold">{sol.nombre_completo} (@{sol.instagram})</h3><p className="text-[11px] text-zinc-400">{sol.user_email} · {sol.telefono}</p></div>
-                    <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-amber-100 text-amber-800">{sol.estado_despacho}</span>
-                  </div>
-                  <p className="text-xs"><strong>Destino:</strong> {sol.ciudad} — {sol.direccion} ({sol.metodo_envio})</p>
-                  <pre className="whitespace-pre-line font-sans text-[11px] bg-zinc-50 p-3 rounded-xl border">{sol.articulos_incluidos}</pre>
-                  <div className="flex gap-2">
-                    <input type="text" placeholder={sol.guia_rastreo || 'Guía Servientrega...'} value={guiasTemp[sol.id] ?? (sol.guia_rastreo || '')} onChange={(e) => setGuiasTemp((prev) => ({ ...prev, [sol.id]: e.target.value }))} className="border rounded-xl px-3 py-2 text-xs flex-1 bg-zinc-50" />
-                    <button type="button" onClick={() => handleMarcarEnviado(sol.id)} className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold">🚚 Enviado</button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </main>
-    </div>
-  );
-}
