@@ -447,11 +447,138 @@ export async function PATCH(request: Request) {
       );
     }
 
+    const proof = snap.data() || {};
+    const now = new Date().toISOString();
+    const reviewer = clean(admin.email, 180).toLowerCase();
+
+    // Si se marca como Verificado y aún no había sido acreditado, acreditamos el dinero al pedido del joiner
+    if (status === 'Verificado' && !proof.credited_at) {
+      const joinerEmail = clean(proof.owner_email, 180).toLowerCase();
+      const scope = clean(proof.scope, 20).toUpperCase() === 'SHOP' ? 'SHOP' : 'GO';
+      const amount = Math.round(Number(proof.amount || 0) * 100) / 100;
+      const targetGoTitle = clean(proof.go_title, 240).toLowerCase();
+
+      if (joinerEmail && amount > 0) {
+        const allocations: Array<{
+          ref: any;
+          current: number;
+          due: number;
+          meta?: Record<string, any>;
+        }> = [];
+
+        if (scope === 'GO') {
+          const gosSnap = await db.collection('gos').get();
+          const matchingGoIds = new Set<string>();
+          gosSnap.docs.forEach((g) => {
+            const title = clean(g.data()?.title || g.data()?.nombre || '', 240).toLowerCase();
+            if (!targetGoTitle || title === targetGoTitle || title.includes(targetGoTitle) || targetGoTitle.includes(title)) {
+              matchingGoIds.add(String(g.id));
+            }
+          });
+
+          const prodsSnap = await db.collection('productos').get();
+          const candidates: Array<{ ref: any; claimKey: string; slot: string; product: any; quantity: number }> = [];
+
+          for (const pDoc of prodsSnap.docs) {
+            const prod = pDoc.data() || {};
+            if (matchingGoIds.size > 0 && !matchingGoIds.has(String(prod.go_id))) continue;
+            const claims = parseObject(prod.claims_integrantes);
+            for (const [slot, rawClaim] of Object.entries(claims)) {
+              let qty = 0;
+              if (typeof rawClaim === 'string') {
+                qty = clean(rawClaim, 180).toLowerCase() === joinerEmail ? 1 : 0;
+              } else if (rawClaim && typeof rawClaim === 'object') {
+                const matchMail = Object.keys(rawClaim).find((m) => clean(m, 180).toLowerCase() === joinerEmail);
+                qty = matchMail ? Number((rawClaim as any)[matchMail] || 0) : 0;
+              }
+              if (qty > 0) {
+                const claimKey = `${pDoc.id}-${slot}`;
+                const trackingId = `${claimKey}-${Buffer.from(joinerEmail).toString('base64url')}`;
+                candidates.push({
+                  ref: db.collection('seguimiento_claims').doc(trackingId),
+                  claimKey,
+                  slot,
+                  product: prod,
+                  quantity: qty,
+                });
+              }
+            }
+          }
+
+          const trackingSnaps = candidates.length ? await db.getAll(...candidates.map((c) => c.ref)) : [];
+          for (let i = 0; i < candidates.length; i++) {
+            const c = candidates[i];
+            const tData = trackingSnaps[i]?.exists ? trackingSnaps[i].data() || {} : {};
+            if (tData.estado_confirmacion === 'Cancelado' || tData.estado_pago === 'Pagado') continue;
+            const current = Math.round(Number(tData.monto_abonado || 0) * 100) / 100;
+            const totalItem = Math.round(Number(c.product.precio || 0) * c.quantity * 100) / 100;
+            const due = Math.max(0, Math.round((totalItem - current) * 100) / 100);
+            if (due > 0) {
+              allocations.push({
+                ref: c.ref,
+                current,
+                due,
+                meta: {
+                  claim_key: c.claimKey,
+                  user_email: joinerEmail,
+                  integrante: c.slot,
+                  producto_nombre: c.product.nombre_producto || '',
+                },
+              });
+            }
+          }
+        } else {
+          const ordersSnap = await db.collection('pedidos').where('user_email', '==', joinerEmail).get();
+          for (const oDoc of ordersSnap.docs) {
+            const ord = oDoc.data() || {};
+            if (ord.estado_confirmacion === 'Cancelado' || ord.estado_pago === 'Pagado') continue;
+            const current = Math.round(Number(ord.monto_abonado || 0) * 100) / 100;
+            const totalOrd = Math.round(Number(ord.total_pagar || 0) * 100) / 100;
+            const due = Math.max(0, Math.round((totalOrd - current) * 100) / 100);
+            if (due > 0) {
+              allocations.push({ ref: oDoc.ref, current, due });
+            }
+          }
+        }
+
+        let remaining = amount;
+        for (const item of allocations) {
+          if (remaining <= 0) break;
+          const applied = Math.min(item.due, remaining);
+          const nextPaid = Math.round((item.current + applied) * 100) / 100;
+          const values: Record<string, any> = { monto_abonado: nextPaid };
+          if (nextPaid + 0.005 >= item.current + item.due) {
+            values.estado_pago = 'Pagado';
+            values.fecha_pago = now.slice(0, 10);
+          }
+          await item.ref.set({ ...(item.meta || {}), ...values }, { merge: true });
+          remaining = Math.round((remaining - applied) * 100) / 100;
+        }
+
+        await db.collection('operaciones_pagos').add({
+          scope,
+          go_id: null,
+          go_title: proof.go_title || null,
+          joiner_email: joinerEmail,
+          amount,
+          currency: 'USD',
+          method: 'Transferencia (Comprobante)',
+          reference: proof.file_name || id,
+          note: `Aprobado desde comprobante ${id}`,
+          proof_id: id,
+          proof_status: 'verified',
+          created_at: now,
+          created_by: reviewer,
+        });
+      }
+    }
+
     await ref.set(
       {
         status,
-        reviewed_at: new Date().toISOString(),
-        reviewed_by: clean(admin.email, 180).toLowerCase(),
+        reviewed_at: now,
+        reviewed_by: reviewer,
+        ...(status === 'Verificado' ? { credited_at: proof.credited_at || now } : {}),
       },
       { merge: true }
     );
