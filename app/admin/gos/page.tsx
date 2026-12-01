@@ -1209,14 +1209,15 @@ export default function AdminGosWorkspace() {
                                 <div className="flex flex-wrap items-center gap-1.5">
                                   <span className="text-[11px] font-extrabold text-emerald-700">📱 {tarjeta.telefono}</span>
                                   {numeroWsp && (
-                                    <a
-                                      href={`https://wa.me{numeroWsp}?text=${encodeURIComponent(textoWsp)}`}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 px-2 py-0.5 text-[10px] font-extrabold text-white"
-                                    >
-                                      💬 WhatsApp
-                                    </a>
+                                                                     <a
+                                   href={'https://wa.me/' + numeroWsp + '?text=' + encodeURIComponent(textoWsp)}
+                                   target="_blank"
+                                   rel="noopener noreferrer"
+                                   className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 px-2 py-0.5 text-[10px] font-extrabold text-white"
+                                 >
+                                   💬 WhatsApp
+                                 </a>
+
                                   )}
                                 </div>
                               ) : (
