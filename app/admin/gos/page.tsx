@@ -1019,10 +1019,22 @@ export default function AdminGosWorkspace() {
                         </label>
                       </div>
                     </div>
-                    <div className="flex gap-2">
-                      <button type="button" onClick={() => toggleVisibilidadGO(goActivoObj.id, goActivoObj.status)} className="px-3 py-1.5 rounded-xl text-xs font-extrabold border bg-zinc-50">{goActivoObj.status === 'HIDDEN' ? '🟢 Mostrar' : '🙈 Ocultar'}</button>
-                      <button type="button" onClick={() => handleEliminarGO(goActivoObj.id)} className="px-3 py-1.5 rounded-xl text-xs font-extrabold bg-rose-50 text-rose-600 border border-rose-200">🗑️ Borrar</button>
-                    </div>
+                                   <div className="flex flex-wrap gap-2">
+                 <button
+                   type="button"
+                   onClick={() => {
+                     const urlGo = `${window.location.origin}/gos?go=${goActivoObj.id}`;
+                     navigator.clipboard?.writeText(urlGo);
+                     alert('🔗 ¡Link del GO copiado!\n' + urlGo);
+                   }}
+                   className="px-3 py-1.5 rounded-xl text-xs font-extrabold bg-pink-600 text-white"
+                 >
+                   🔗 Copiar link
+                 </button>
+                 <button type="button" onClick={() => toggleVisibilidadGO(goActivoObj.id, goActivoObj.status)} className="px-3 py-1.5 rounded-xl text-xs font-extrabold border bg-zinc-50">{goActivoObj.status === 'HIDDEN' ? '🟢 Mostrar' : '🙈 Ocultar'}</button>
+                 <button type="button" onClick={() => handleEliminarGO(goActivoObj.id)} className="px-3 py-1.5 rounded-xl text-xs font-extrabold bg-rose-50 text-rose-600 border border-rose-200">🗑️ Borrar</button>
+               </div>
+
                   </div>
                   <select value={goActivoObj.estado_logistica || 'Esperando cierre'} onChange={(e) => actualizarEstadoLogisticaGO(goActivoObj.id, e.target.value)} className="border border-pink-300 bg-white rounded-xl px-3 py-2 text-xs font-extrabold w-full">
                     <option value="Esperando cierre">⏳ Esperando cierre</option>
