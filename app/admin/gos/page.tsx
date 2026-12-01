@@ -384,10 +384,32 @@ export default function AdminGosWorkspace() {
       setCargandoGo(false);
     }
   }
+    const [mapaFotosEnvio, setMapaFotosEnvio] = useState<Record<string, string>>({});
+
   async function cargarEnviosBajoDemanda() {
     setVistaPrincipal('envios');
     if (enviosCargados) return;
-    const { data } = await supabase.from('solicitudes_envio').select('*').order('id', { ascending: false });
+    const [{ data }, { data: prodsGo }, { data: prodsShop }] = await Promise.all([
+      supabase.from('solicitudes_envio').select('*').order('id', { ascending: false }),
+      supabase.from('productos').select('nombre_producto, imagen_producto'),
+      supabase.from('tienda_productos').select('nombre_producto, imagen_producto, variantes'),
+    ]);
+    const fotos: Record<string, string> = {};
+    (prodsGo || []).forEach((p: any) => {
+      const k = String(p.nombre_producto || '').trim().toLowerCase();
+      if (k && p.imagen_producto) fotos[k] = p.imagen_producto;
+    });
+    (prodsShop || []).forEach((p: any) => {
+      const k = String(p.nombre_producto || '').trim().toLowerCase();
+      if (k && p.imagen_producto) fotos[k] = p.imagen_producto;
+      const vars = Array.isArray(p.variantes) ? p.variantes : [];
+      vars.forEach((v: any) => {
+        if (k && v?.nombre && v?.imagen) {
+          fotos[`${k}__${String(v.nombre).trim().toLowerCase()}`] = v.imagen;
+        }
+      });
+    });
+    setMapaFotosEnvio(fotos);
     if (data) setSolicitudesEnvio(data);
     setEnviosCargados(true);
   }
@@ -1314,27 +1336,97 @@ export default function AdminGosWorkspace() {
           </div>
         )}
 
-        {vistaPrincipal === 'envios' && (
+                {vistaPrincipal === 'envios' && (
           <div className="space-y-4">
-            <h2 className="text-base font-black text-zinc-900">📮 Solicitudes de envío</h2>
+            <h2 className="text-base font-black text-zinc-900">📮 Solicitudes de envío ({solicitudesEnvio.length})</h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {solicitudesEnvio.map((sol) => (
-                <div key={sol.id} className="bg-white border rounded-3xl p-5 space-y-3">
-                  <div className="flex justify-between items-start border-b pb-2">
-                    <div><h3 className="text-sm font-extrabold">{sol.nombre_completo} (@{sol.instagram})</h3><p className="text-[11px] text-zinc-400">📱 {sol.telefono}</p></div>
-                    <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-amber-100 text-amber-800">{sol.estado_despacho}</span>
+              {solicitudesEnvio.map((sol) => {
+                const rawTexto = String(sol.articulos_incluidos || '');
+                const piezas = rawTexto
+                  .split(/\n|•|\s+\+\s+(?=\d+x\s)/)
+                  .map((s) => s.replace(/^•\s*/, '').trim())
+                  .filter(Boolean);
+
+                const soloDigitos = String(sol.telefono || '').replace(/\D/g, '');
+                const numWsp = soloDigitos.startsWith('0')
+                  ? '593' + soloDigitos.slice(1)
+                  : soloDigitos.startsWith('593')
+                  ? soloDigitos
+                  : soloDigitos
+                  ? '593' + soloDigitos
+                  : '';
+
+                return (
+                  <div key={sol.id} className="bg-white border border-[#f1dce8] rounded-3xl p-5 space-y-3 shadow-xs">
+                    <div className="flex justify-between items-start gap-2 border-b pb-2.5">
+                      <div className="space-y-1">
+                        <h3 className="text-sm font-black text-zinc-900">
+                          {sol.nombre_completo} {sol.instagram ? `(@${sol.instagram})` : ''}
+                        </h3>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-xs font-extrabold text-emerald-700">📱 {sol.telefono}</span>
+                          {numWsp && (
+                            <a
+                              href={`https://wa.me{numWsp}?text=${encodeURIComponent(`¡Holis, ${sol.nombre_completo}! 🎀 Te escribo de *hyuneatelier* sobre tu envío a *${sol.ciudad}* ✨`)}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2 py-0.5 text-[10px] font-extrabold text-white"
+                            >
+                              💬 WhatsApp
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                      <span className={`text-[10px] font-extrabold px-2.5 py-1 rounded-full ${sol.estado_despacho === 'Enviado' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'}`}>
+                        {sol.estado_despacho}
+                      </span>
+                    </div>
+
+                    <p className="text-xs bg-[#fff9fc] border border-pink-100 rounded-xl p-2.5">
+                      <strong>📍 Destino:</strong> {sol.ciudad} — {sol.direccion} <span className="text-pink-700 font-bold">({sol.metodo_envio})</span>
+                    </p>
+
+                    <div className="space-y-1.5">
+                      <p className="text-[10px] font-black uppercase text-zinc-400">📦 Artículos a empacar ({piezas.length})</p>
+                      {piezas.map((linea, i) => {
+                        const esShop = linea.toLowerCase().includes('[tienda') || linea.toLowerCase().includes('shop]');
+                        const limpio = linea.replace(/^\[[^\]]+\]\s*/, '').replace(/^\d+x\s*/i, '');
+                        const baseNombre = limpio.split('[')[0].split('(')[0].trim().toLowerCase();
+                        const matchVar = limpio.match(/\[([^\]]+)\]/);
+                        const varKey = matchVar ? `${baseNombre}__${matchVar[1].trim().toLowerCase()}` : '';
+                        const foto = (varKey && mapaFotosEnvio[varKey]) || mapaFotosEnvio[baseNombre] || null;
+
+                        return (
+                          <div key={i} className="flex items-center gap-2.5 rounded-xl border border-zinc-100 bg-[#fffcfd] p-2 text-xs">
+                            {foto ? (
+                              <img src={foto} alt="" className="w-10 h-10 rounded-lg object-contain border bg-white shrink-0" />
+                            ) : (
+                              <div className="w-10 h-10 rounded-lg bg-pink-50 border flex items-center justify-center text-sm shrink-0">
+                                {esShop ? '🛍️' : '🧸'}
+                              </div>
+                            )}
+                            <div className="min-w-0 flex-1">
+                              <span className={`text-[9px] font-black uppercase px-1.5 py-0.5 rounded ${esShop ? 'bg-purple-100 text-purple-700' : 'bg-pink-100 text-pink-700'}`}>
+                                {esShop ? 'Shop' : 'GO'}
+                              </span>
+                              <p className="font-bold text-zinc-800 leading-snug mt-0.5">{linea.replace(/^\[[^\]]+\]\s*/, '')}</p>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex gap-2 pt-1">
+                      <input type="text" placeholder={sol.guia_rastreo || 'Guía Servientrega...'} value={guiasTemp[sol.id] ?? (sol.guia_rastreo || '')} onChange={(e) => setGuiasTemp((prev) => ({ ...prev, [sol.id]: e.target.value }))} className="border rounded-xl px-3 py-2 text-xs flex-1 bg-zinc-50" />
+                      <button type="button" onClick={() => handleMarcarEnviado(sol.id)} className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold">🚚 Enviado</button>
+                    </div>
                   </div>
-                  <p className="text-xs"><strong>Destino:</strong> {sol.ciudad} — {sol.direccion} ({sol.metodo_envio})</p>
-                  <pre className="whitespace-pre-line font-sans text-[11px] bg-zinc-50 p-3 rounded-xl border">{sol.articulos_incluidos}</pre>
-                  <div className="flex gap-2">
-                    <input type="text" placeholder={sol.guia_rastreo || 'Guía Servientrega...'} value={guiasTemp[sol.id] ?? (sol.guia_rastreo || '')} onChange={(e) => setGuiasTemp((prev) => ({ ...prev, [sol.id]: e.target.value }))} className="border rounded-xl px-3 py-2 text-xs flex-1 bg-zinc-50" />
-                    <button type="button" onClick={() => handleMarcarEnviado(sol.id)} className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold">🚚 Enviado</button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}
+
         {perfilModalJoiner && (
           <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
             <div className="bg-white border border-pink-100 rounded-3xl max-w-2xl w-full max-h-[88vh] overflow-y-auto p-5 sm:p-6 space-y-4 shadow-2xl">
