@@ -13,9 +13,9 @@ const PRECIOS_ENVIO: Record<string, number> = {
 
 function abrirChatLia(texto: string) {
   const miNumero = ['593', '999', '530', '327'].join('');
-  const datos = new URLSearchParams({ phone: miNumero, text: texto });
-  return 'https://whatsapp.com?' + datos.toString();
+  return `https://wa.me/${miNumero}?text=${encodeURIComponent(texto)}`;
 }
+
 
 type ItemEscritorio = {
   idUnico: string;
