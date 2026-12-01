@@ -59,18 +59,22 @@ export default function Masterlist() {
   const [formMetodoEnvio, setFormMetodoEnvio] = useState('Servientrega a Domicilio');
   const [procesando, setProcesando] = useState(false);
 
-  async function abrirGo(goId: number, forzarRecarga = false) {
+    async function abrirGo(goId: number, forzarRecarga = false) {
     setGoSeleccionado(goId);
+    if (typeof window !== 'undefined') {
+      window.history.replaceState(null, '', '/gos?go=' + goId);
+    }
     const yaCargados = productos.filter((p) => Number(p.go_id) === Number(goId));
     if (yaCargados.length > 0 && !forzarRecarga) {
-      setProductoSeleccionado(yaCargados.id);
+      setProductoSeleccionado(yaCargados.at(0)?.id ?? null);
       return;
     }
     const { data: dProds } = await supabase.from('productos').select('*').eq('go_id', goId);
     const lista = dProds || [];
     setProductos((prev) => [...prev.filter((p) => Number(p.go_id) !== Number(goId)), ...lista]);
-    setProductoSeleccionado(lista.length > 0 ? lista.id : null);
+    setProductoSeleccionado(lista.at(0)?.id ?? null);
   }
+
   async function inicializarPagina() {
     try {
       setLoading(true);
@@ -316,9 +320,33 @@ export default function Masterlist() {
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
             <div className="md:col-span-5 flex flex-col gap-3">
-              <button type="button" onClick={() => { setGoSeleccionado(null); setProductoSeleccionado(null); }} className="w-full py-2.5 bg-white text-[#725D6B] font-bold text-xs uppercase rounded-xl border border-[#EEDCE6]">
-                ⬅️ Ver otros catálogos
-              </button>
+                            <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGoSeleccionado(null);
+                    setProductoSeleccionado(null);
+                    if (typeof window !== 'undefined') {
+                      window.history.replaceState(null, '', '/gos');
+                    }
+                  }}
+                  className="py-2.5 px-3 bg-white text-[#725D6B] font-bold text-xs uppercase rounded-xl border border-[#EEDCE6]"
+                >
+                  ⬅️ Ver otros
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const urlGo = window.location.origin + '/gos?go=' + goSeleccionado;
+                    navigator.clipboard?.writeText(urlGo);
+                    alert('🔗 ¡Link del GO copiado!\n' + urlGo);
+                  }}
+                  className="py-2.5 px-3 bg-[#FCE6F0] text-[#B9688D] font-extrabold text-xs uppercase rounded-xl border border-[#F0CFE0]"
+                >
+                  🔗 Copiar link
+                </button>
+              </div>
+
               <div className="bg-white rounded-2xl p-4 border border-[#EEDCE6]/80 flex flex-col gap-3 shadow-2xs">
                 <div className="w-full min-h-[220px] max-h-[440px] bg-[#FFF9FC] rounded-xl flex items-center justify-center p-3 border overflow-hidden">
                   {(activeProducto?.imagen_producto || activeGo?.imagen_general) && <img src={activeProducto?.imagen_producto || activeGo?.imagen_general || ''} alt="" className="block w-full h-full max-h-[400px] object-contain rounded-lg" />}
