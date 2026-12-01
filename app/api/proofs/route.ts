@@ -286,11 +286,20 @@ export async function POST(request: Request) {
       );
     }
 
-    const scope = clean(form.get('scope'), 12).toUpperCase();
-    const safeScope = ['GO', 'SHOP'].includes(scope) ? scope : 'GO';
-    const goTitle = clean(form.get('goTitle'), 240);
+        const scope = clean(form.get('scope'), 12).toUpperCase();
+    const safeScope = ['GO', 'SHOP', 'MIXTO'].includes(scope) ? scope : 'GO';
+    const goTitle = clean(form.get('goTitle'), 600);
     const payerName = clean(form.get('payerName'), 160);
     const amount = Math.round(Number(form.get('amount')) * 100) / 100;
+    let itemsDetalle: any[] = [];
+    try {
+      const rawItems = String(form.get('itemsDetalle') || '');
+      if (rawItems) {
+        const parsed = JSON.parse(rawItems);
+        if (Array.isArray(parsed)) itemsDetalle = parsed.slice(0, 50);
+      }
+    } catch {}
+
 
     if (!Number.isFinite(amount) || amount <= 0) {
       return NextResponse.json(
@@ -308,12 +317,14 @@ export async function POST(request: Request) {
     await uploadToR2(storagePath, bytes, file.type || 'image/jpeg', email, safeScope);
     uploadedKey = storagePath;
 
-    const record = {
+        const record = {
       owner_email: email,
       payer_name: payerName || null,
       scope: safeScope,
       go_title: goTitle || null,
+      items_detalle: itemsDetalle,
       amount,
+
       currency: 'USD',
       storage_path: storagePath,
       storage_provider: 'r2',
@@ -452,19 +463,79 @@ export async function PATCH(request: Request) {
     const reviewer = clean(admin.email, 180).toLowerCase();
 
     // Si se marca como Verificado y aún no había sido acreditado, acreditamos el dinero al pedido del joiner
-    if (status === 'Verificado' && !proof.credited_at) {
+        if (status === 'Verificado' && !proof.credited_at) {
       const joinerEmail = clean(proof.owner_email, 180).toLowerCase();
       const scope = clean(proof.scope, 20).toUpperCase() === 'SHOP' ? 'SHOP' : 'GO';
       const amount = Math.round(Number(proof.amount || 0) * 100) / 100;
-      const targetGoTitle = clean(proof.go_title, 240).toLowerCase();
+      const rawGoTitle = clean(proof.go_title, 600).toLowerCase();
+      const titleParts = rawGoTitle
+        .split(/\s*\+\s*/)
+        .map((t) => t.trim())
+        .filter(Boolean);
+      const detailedItems = Array.isArray(proof.items_detalle) ? proof.items_detalle : [];
 
-      if (joinerEmail && amount > 0) {
+      if (joinerEmail && detailedItems.length > 0) {
+        for (const dItem of detailedItems) {
+          const montoItem = Math.round(Number(dItem.monto || 0) * 100) / 100;
+          if (montoItem <= 0) continue;
+          if (String(dItem.origen || '').toUpperCase() === 'SHOP') {
+            const pedId = String(dItem.idUnico || '').replace(/^shop-/, '');
+            if (pedId) {
+              const pRef = db.collection('pedidos').doc(pedId);
+              const pSnap = await pRef.get();
+              if (pSnap.exists) {
+                const ord = pSnap.data() || {};
+                const cur = Math.round(Number(ord.monto_abonado || 0) * 100) / 100;
+                const tot = Math.round(Number(ord.total_pagar || 0) * 100) / 100;
+                const next = Math.round((cur + montoItem) * 100) / 100;
+                await pRef.set(
+                  {
+                    monto_abonado: next,
+                    ...(next + 0.005 >= tot ? { estado_pago: 'Pagado', fecha_pago: now.slice(0, 10) } : {}),
+                  },
+                  { merge: true }
+                );
+              }
+            }
+          } else if (dItem.claimKey) {
+            const trackingId = `${dItem.claimKey}-${Buffer.from(joinerEmail).toString('base64url')}`;
+            const tRef = db.collection('seguimiento_claims').doc(trackingId);
+            const tSnap = await tRef.get();
+            const tData = tSnap.exists ? tSnap.data() || {} : {};
+            const cur = Math.round(Number(tData.monto_abonado || 0) * 100) / 100;
+            const prodId = String(dItem.claimKey).split('-').at(0);
+            const prodSnap = prodId ? await db.collection('productos').doc(prodId).get() : null;
+            const prodData = prodSnap?.exists ? prodSnap.data() || {} : {};
+            const claimsObj = parseObject(prodData.claims_integrantes);
+            const slotObj = claimsObj[dItem.slot];
+            let qty = 1;
+            if (typeof slotObj === 'object' && slotObj) {
+              const mk = Object.keys(slotObj).find((m) => clean(m, 180).toLowerCase() === joinerEmail);
+              if (mk) qty = Math.max(1, Number(slotObj[mk] || 1));
+            }
+            const tot = Math.round(Number(prodData.precio || 0) * qty * 100) / 100;
+            const next = Math.round((cur + montoItem) * 100) / 100;
+            await tRef.set(
+              {
+                claim_key: dItem.claimKey,
+                user_email: joinerEmail,
+                integrante: dItem.slot || '',
+                producto_nombre: dItem.productoNombre || prodData.nombre_producto || '',
+                monto_abonado: next,
+                ...(tot > 0 && next + 0.005 >= tot ? { estado_pago: 'Pagado', fecha_pago: now.slice(0, 10) } : {}),
+              },
+              { merge: true }
+            );
+          }
+        }
+      } else if (joinerEmail && amount > 0) {
         const allocations: Array<{
           ref: any;
           current: number;
           due: number;
           meta?: Record<string, any>;
         }> = [];
+
 
         if (scope === 'GO') {
           const gosSnap = await db.collection('gos').get();
