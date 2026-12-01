@@ -395,14 +395,35 @@ export default function ShopAdmin() {
   const removeVariant = (index: number) => {
     setVariants((current) => current.filter((_, i) => i !== index));
   };
+    const comprimirFotoShop = async (file: File): Promise<File> => {
+    if (!file.type.startsWith('image/') || file.type === 'image/gif') return file;
+    try {
+      const bmp = await createImageBitmap(file);
+      const scale = Math.min(1, 1400 / Math.max(bmp.width, bmp.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(bmp.width * scale));
+      canvas.height = Math.max(1, Math.round(bmp.height * scale));
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return file;
+      ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+      bmp.close();
+      const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/webp', 0.82));
+      if (blob) return new File([blob], 'shop.webp', { type: 'image/webp' });
+      return file;
+    } catch {
+      return file;
+    }
+  };
+
   const uploadCover = async (file: File) => {
     setSaving(true);
     setError('');
     setNotice('');
     try {
       const token = await getToken();
+      const optimizada = await comprimirFotoShop(file);
       const data = new FormData();
-      data.append('file', file);
+      data.append('file', optimizada);
       data.append('folder', 'shop');
 
       const response = await fetch('/api/media/upload', {
@@ -415,13 +436,45 @@ export default function ShopAdmin() {
         throw new Error(result.error || 'No se pudo subir la imagen.');
       }
       setForm((current) => ({ ...current, imagen_producto: result.secure_url }));
-      setNotice('¡Portada subida correctamente! Presiona Guardar cambios ♡');
+      setNotice('✅ ¡Foto subida! Ahora dale clic abajo a "Guardar cambios" ♡');
     } catch (error: any) {
       setError(error.message || 'No se pudo subir la portada.');
     } finally {
       setSaving(false);
     }
   };
+
+  const uploadVariantImage = async (index: number, file: File) => {
+    setSaving(true);
+    setError('');
+    setNotice('');
+    try {
+      const token = await getToken();
+      const optimizada = await comprimirFotoShop(file);
+      const data = new FormData();
+      data.append('file', optimizada);
+      data.append('folder', 'shop');
+
+      const response = await fetch('/api/media/upload', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: data,
+      });
+      const result = await response.json();
+      if (!response.ok || !result.secure_url) {
+        throw new Error(result.error || 'No se pudo subir la imagen.');
+      }
+      setVariants((current) =>
+        current.map((variant, i) => (i === index ? { ...variant, imagen: result.secure_url } : variant))
+      );
+      setNotice('✅ ¡Foto de PC subida! Ahora dale clic abajo a "Guardar cambios" ♡');
+    } catch (error: any) {
+      setError(error.message || 'No se pudo subir la foto de la variante.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
 
   const uploadVariantImage = async (index: number, file: File) => {
     setSaving(true);
@@ -530,8 +583,8 @@ export default function ShopAdmin() {
         variantes: variantesLimpias,
       };
 
-      const isEditing = Boolean(editing);
-      const response = await fetch('/api/data/tienda_productos', {
+            const isEditing = Boolean(editing);
+      let response = await fetch('/api/data/tienda_productos', {
         method: isEditing ? 'PATCH' : 'POST',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify(
@@ -540,8 +593,17 @@ export default function ShopAdmin() {
             : { records: [{ ...values, fotos_extra: [] }] }
         ),
       });
-      const result = await response.json();
+      let result = await response.json();
+      if (isEditing && response.ok && result.data?.count === 0) {
+        response = await fetch('/api/data/tienda_productos', {
+          method: 'PATCH',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ filters: [['__id', String(editing!.id)]], values }),
+        });
+        result = await response.json();
+      }
       if (!response.ok) throw new Error(result.error || 'No se pudo guardar el producto.');
+
 
       setShowForm(false);
       setEditing(null);
@@ -930,13 +992,17 @@ export default function ShopAdmin() {
       {showForm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#352532]/40 p-3 backdrop-blur-sm">
           <div className="my-auto w-full max-w-2xl rounded-[28px] border border-[#f0e3eb] bg-white p-5 shadow-2xl sm:p-7 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="text-[10px] font-black uppercase tracking-[.2em] text-[#bd83a0]">Hyuneatelier Shop</p>
                 <h2 className="mt-1 text-2xl font-black">{editing ? 'Editar producto / set' : 'Agregar producto / set'}</h2>
               </div>
               <button onClick={() => setShowForm(false)} disabled={saving} className="rounded-full bg-[#faf2f6] px-3 py-2 text-sm font-bold">✕</button>
             </div>
+            {saving && <div className="mt-3 rounded-xl bg-amber-50 border border-amber-200 p-2.5 text-xs font-bold text-amber-800">⏳ Procesando y subiendo foto… espera un segundito ♡</div>}
+            {error && <div className="mt-3 rounded-xl bg-rose-50 border border-rose-200 p-2.5 text-xs font-bold text-rose-700">{error}</div>}
+            {notice && <div className="mt-3 rounded-xl bg-emerald-50 border border-emerald-200 p-2.5 text-xs font-bold text-emerald-800">{notice}</div>}
+
 
             <div className="mt-5 grid gap-4 sm:grid-cols-2">
               <label className="sm:col-span-2">
