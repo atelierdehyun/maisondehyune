@@ -160,18 +160,37 @@ export default function ShopAdmin() {
   useEffect(() => {
     load();
   }, [load]);
-  const resolverFotoShop = (ped: any): string | null => {
+    const obtenerMetaShop = (ped: any) => {
     const rawProd = String(ped.producto_nombre || '').replace(/^\d+x\s*/i, '');
     const baseNom = rawProd.split('[').at(0)?.split('(').at(0)?.trim().toLowerCase() || '';
     const matchVar = rawProd.match(/\[([^\]]+)\]/);
     const varNom = matchVar ? String(matchVar.at(1) || '').trim().toLowerCase() : '';
-    const prodCat = items.find((it) => String(it.nombre_producto || '').trim().toLowerCase() === baseNom);
-    const varCat = prodCat?.variantes?.find((v) => String(v.nombre || '').trim().toLowerCase() === varNom);
-    if (varCat?.imagen) return varCat.imagen;
-    if (prodCat?.imagen_producto) return prodCat.imagen_producto;
-    if (ped.imagen_producto && String(ped.imagen_producto).startsWith('http')) return ped.imagen_producto;
-    return null;
+
+    const prodCat =
+      items.find((it) => String(it.nombre_producto || '').trim().toLowerCase() === baseNom) ||
+      items.find((it) => {
+        const n = String(it.nombre_producto || '').trim().toLowerCase();
+        return n && baseNom && (n.includes(baseNom) || baseNom.includes(n));
+      });
+
+    const varCat = prodCat?.variantes?.find(
+      (v) => String(v.nombre || '').trim().toLowerCase() === varNom
+    );
+
+    const foto =
+      varCat?.imagen ||
+      prodCat?.imagen_producto ||
+      (ped.imagen_producto && String(ped.imagen_producto).startsWith('http') ? ped.imagen_producto : null);
+
+    return {
+      foto,
+      integrante: varCat?.integrante || prodCat?.integrante || '',
+      era: prodCat?.era || '',
+      version: varCat?.nombre || prodCat?.tipo_pc || ped.detalles || '',
+      grupo: prodCat?.grupo || '',
+    };
   };
+
 
   const abrirMiniPerfilShop = async (correoRaw: string, nombreFallback: string, telefonoFallback = '') => {
     const correo = correoRaw.toLowerCase().trim();
@@ -240,23 +259,32 @@ export default function ShopAdmin() {
         });
       });
 
-      pedsList.forEach((ped: any) => {
+            pedsList.forEach((ped: any) => {
         if (ped.estado_confirmacion === 'Cancelado') return;
         const total = Number(ped.total_pagar || 0);
         const abonado = ped.estado_pago === 'Pagado' ? total : Number(ped.monto_abonado || 0);
+        const meta = obtenerMetaShop(ped);
+        const detallesTexto = [
+          meta.integrante && `🎤 ${meta.integrante}`,
+          meta.era && `💿 ${meta.era}`,
+          meta.version && `✨ ${meta.version}`,
+        ]
+          .filter(Boolean)
+          .join(' · ');
         itemsCompletos.push({
           origen: 'SHOP',
-          grupoTitulo: 'Tienda / Shop',
+          grupoTitulo: meta.grupo ? `Shop · ${meta.grupo}` : 'Tienda / Shop',
           productoNombre: ped.producto_nombre || ped.detalles || 'Artículo Tienda',
-          slot: ped.estado_envio || 'En bodega',
+          slot: detallesTexto || ped.estado_envio || 'En bodega',
           cantidad: 1,
           total,
           abonado,
           estadoPago: ped.estado_pago || (abonado >= total && total > 0 ? 'Pagado' : 'Sin pagar'),
           estadoLogistica: ped.estado_envio || 'En bodega',
-          imagenUrl: resolverFotoShop(ped),
+          imagenUrl: meta.foto,
         });
       });
+
 
       setPerfilModalShop((prev) => (prev && prev.correo === correo ? { ...prev, cargando: false, items: itemsCompletos } : prev));
     } catch {
@@ -739,7 +767,7 @@ export default function ShopAdmin() {
                                     <span className="text-xs font-extrabold text-emerald-700">📱 {tel}</span>
                                     {numWsp && (
                                       <a
-                                        href={`https://wa.me{numWsp}?text=${encodeURIComponent(`¡Holis, ${nombreCliente}! 🎀 Te escribo de *hyuneatelier* sobre tus compras en Shop ✨`)}`}
+                                        href={'https://wa.me/' + numWsp + '?text=' + encodeURIComponent('¡Holis, ' + nombreCliente + '! 🎀 Te escribo de *hyuneatelier* sobre tus compras en Shop ✨')}
                                         target="_blank"
                                         rel="noopener noreferrer"
                                         className="rounded-lg bg-emerald-600 px-2 py-0.5 text-[10px] font-extrabold text-white"
@@ -760,14 +788,14 @@ export default function ShopAdmin() {
                               </div>
                             </div>
 
-                            <div className="space-y-2">
+                                                        <div className="space-y-2">
                               {grupo.pedidos.map((ped) => {
-                                const fotoFinal = resolverFotoShop(ped);
+                                const meta = obtenerMetaShop(ped);
                                 return (
-                                  <div key={ped.id} className="flex items-center gap-3 bg-white border rounded-2xl p-2">
-                                    {fotoFinal ? (
+                                  <div key={ped.id} className="flex items-center gap-3 bg-white border rounded-2xl p-2.5">
+                                    {meta.foto ? (
                                       <img
-                                        src={fotoFinal}
+                                        src={meta.foto}
                                         alt=""
                                         onError={(e) => { e.currentTarget.style.display = 'none'; }}
                                         className="w-12 h-12 rounded-xl object-contain border shrink-0 bg-white"
@@ -775,15 +803,20 @@ export default function ShopAdmin() {
                                     ) : (
                                       <div className="w-12 h-12 rounded-xl bg-pink-50 flex items-center justify-center text-lg shrink-0">🛍️</div>
                                     )}
-                                    <div className="min-w-0 flex-1">
+                                    <div className="min-w-0 flex-1 space-y-0.5">
                                       <p className="text-xs font-black text-zinc-900">{ped.producto_nombre}</p>
-                                      {ped.detalles && <p className="text-[10px] text-zinc-500 truncate">{ped.detalles}</p>}
+                                      <div className="flex flex-wrap gap-1">
+                                        {meta.integrante && <span className="rounded bg-pink-50 px-1.5 py-0.5 text-[10px] font-extrabold text-pink-700">🎤 {meta.integrante}</span>}
+                                        {meta.era && <span className="rounded bg-purple-50 px-1.5 py-0.5 text-[10px] font-bold text-purple-700">💿 {meta.era}</span>}
+                                        {meta.version && <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">✨ {meta.version}</span>}
+                                      </div>
                                       <p className="text-xs font-black text-[#b34c80]">${Number(ped.total_pagar || 0).toFixed(2)} USD · <span className="text-[10px] font-bold text-zinc-500">{ped.estado_pago}</span></p>
                                     </div>
                                   </div>
                                 );
                               })}
                             </div>
+
 
                             {proofsCliente.length > 0 && (
                               <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-2.5 space-y-2">
@@ -858,11 +891,17 @@ export default function ShopAdmin() {
                         {perfilModalShop.items.map((it, idx) => (
                           <div key={idx} className="rounded-2xl border p-3 flex items-center justify-between gap-3 bg-[#fffcfd]">
                             <div className="flex items-center gap-3 min-w-0">
-                              {it.imagenUrl ? (
-                                <img src={it.imagenUrl} alt="" className="w-12 h-12 rounded-xl object-contain border bg-white shrink-0" />
+                                                            {it.imagenUrl ? (
+                                <img
+                                  src={it.imagenUrl}
+                                  alt=""
+                                  onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                                  className="w-12 h-12 rounded-xl object-contain border bg-white shrink-0"
+                                />
                               ) : (
                                 <div className="w-12 h-12 rounded-xl bg-pink-50 border flex items-center justify-center shrink-0">🧸</div>
                               )}
+
                               <div className="min-w-0">
                                 <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded-full ${it.origen === 'SHOP' ? 'bg-purple-100 text-purple-700' : 'bg-pink-100 text-pink-700'}`}>
                                   {it.grupoTitulo}
