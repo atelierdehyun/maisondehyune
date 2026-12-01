@@ -4,6 +4,14 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { firebaseAuth } from '@/lib/firebaseClient';
 
+type ShopVariant = {
+  nombre: string;
+  integrante?: string | null;
+  precio: number;
+  stock: number;
+  imagen?: string | null;
+};
+
 type ShopProduct = {
   id: number | string;
   nombre_producto?: string;
@@ -21,14 +29,6 @@ type ShopProduct = {
   cantidad_disponible?: number;
   variantes?: ShopVariant[] | null;
   due_date?: string;
-};
-
-type ShopVariant = {
-  nombre: string;
-  integrante?: string | null;
-  precio: number;
-  stock: number;
-  imagen?: string | null;
 };
 
 type EditableVariant = {
@@ -66,7 +66,6 @@ const emptyForm: ProductForm = {
   imagen_producto: '',
   destacado: false,
 };
-
 export default function ShopAdmin() {
   const [vistaShop, setVistaShop] = useState<'catalogo' | 'pedidos'>('catalogo');
   const [items, setItems] = useState<ShopProduct[]>([]);
@@ -74,7 +73,7 @@ export default function ShopAdmin() {
   const [perfilesJoiners, setPerfilesJoiners] = useState<any[]>([]);
   const [comprobantesShop, setComprobantesShop] = useState<any[]>([]);
   const [revisandoProofId, setRevisandoProofId] = useState<string | null>(null);
-      const [perfilModalShop, setPerfilModalShop] = useState<{
+  const [perfilModalShop, setPerfilModalShop] = useState<{
     correo: string;
     nombre: string;
     telefono: string;
@@ -94,11 +93,78 @@ export default function ShopAdmin() {
     }>;
   } | null>(null);
 
+  const [busy, setBusy] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [search, setSearch] = useState('');
+  const [groupFilter, setGroupFilter] = useState('TODOS');
+  const [stockFilter, setStockFilter] = useState('TODOS');
+  const [showForm, setShowForm] = useState(false);
+  const [editing, setEditing] = useState<ShopProduct | null>(null);
+  const [form, setForm] = useState<ProductForm>(emptyForm);
+  const [variants, setVariants] = useState<EditableVariant[]>([]);
+
+  const getToken = useCallback(async () => {
+    await firebaseAuth.authStateReady();
+    const token = await firebaseAuth.currentUser?.getIdToken();
+    if (!token) throw new Error('Inicia sesión con tu cuenta administradora.');
+    return token;
+  }, []);
+
+  const load = useCallback(async () => {
+    setBusy(true);
+    setError('');
+    try {
+      const token = await getToken();
+      const [resProds, resPeds, resPerfiles, resOps] = await Promise.all([
+        fetch('/api/data/tienda_productos?order=%5B%22id%22%2Cfalse%5D', {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: 'no-store',
+        }),
+        fetch('/api/data/pedidos?order=%5B%22id%22%2Cfalse%5D', {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: 'no-store',
+        }),
+        fetch('/api/data/perfiles_joiners', {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: 'no-store',
+        }),
+        fetch('/api/admin/operations?collections=comprobantes_pago&limit=200', {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: 'no-store',
+        }),
+      ]);
+
+      const jProds = await resProds.json();
+      if (!resProds.ok) throw new Error(jProds.error || 'No se pudo cargar el catálogo.');
+      setItems(Array.isArray(jProds.data) ? jProds.data : []);
+
+      const jPeds = await resPeds.json().catch(() => ({}));
+      const listaPeds = Array.isArray(jPeds.data) ? jPeds.data : [];
+      setPedidosShop(listaPeds.filter((p: any) => String(p.tipo_servicio || '').toUpperCase() === 'SHOP'));
+
+      const jPerfiles = await resPerfiles.json().catch(() => ({}));
+      setPerfilesJoiners(Array.isArray(jPerfiles.data) ? jPerfiles.data : []);
+
+      const jOps = await resOps.json().catch(() => ({}));
+      const listaProofs = Array.isArray(jOps?.data?.comprobantes_pago) ? jOps.data.comprobantes_pago : [];
+      setComprobantesShop(listaProofs.filter((c: any) => ['SHOP', 'MIXTO'].includes(String(c.scope || '').toUpperCase())));
+    } catch (err: any) {
+      setError(err.message || 'No se pudo cargar el catálogo.');
+    } finally {
+      setBusy(false);
+    }
+  }, [getToken]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
   const resolverFotoShop = (ped: any): string | null => {
     const rawProd = String(ped.producto_nombre || '').replace(/^\d+x\s*/i, '');
-    const baseNom = rawProd.split('[').split('(').trim().toLowerCase();
+    const baseNom = rawProd.split('[').at(0)?.split('(').at(0)?.trim().toLowerCase() || '';
     const matchVar = rawProd.match(/\[([^\]]+)\]/);
-    const varNom = matchVar ? matchVar.trim().toLowerCase() : '';
+    const varNom = matchVar ? String(matchVar.at(1) || '').trim().toLowerCase() : '';
     const prodCat = items.find((it) => String(it.nombre_producto || '').trim().toLowerCase() === baseNom);
     const varCat = prodCat?.variantes?.find((v) => String(v.nombre || '').trim().toLowerCase() === varNom);
     if (varCat?.imagen) return varCat.imagen;
@@ -197,153 +263,6 @@ export default function ShopAdmin() {
       setPerfilModalShop((prev) => (prev ? { ...prev, cargando: false } : null));
     }
   };
-
-
-    try {
-      const token = await getToken();
-      const [resGos, resProdsGo, resSegs, resPeds] = await Promise.all([
-        fetch('/api/data/gos', { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' }),
-        fetch('/api/data/productos', { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' }),
-        fetch(`/api/data/seguimiento_claims?filters=${encodeURIComponent(JSON.stringify([['user_email', correo]]))}`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' }),
-        fetch(`/api/data/pedidos?filters=${encodeURIComponent(JSON.stringify([['user_email', correo]]))}`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' }),
-      ]);
-
-      const gosList = (await resGos.json().catch(() => ({})))?.data || [];
-      const prodsGoList = (await resProdsGo.json().catch(() => ({})))?.data || [];
-      const segsList = (await resSegs.json().catch(() => ({})))?.data || [];
-      const pedsList = (await resPeds.json().catch(() => ({})))?.data || [];
-
-      const mapaSeg: Record<string, any> = {};
-      segsList.forEach((s: any) => { if (s?.claim_key) mapaSeg[s.claim_key] = s; });
-
-      const itemsCompletos: any[] = [];
-      prodsGoList.forEach((p: any) => {
-        const claims = p?.claims_integrantes || {};
-        const goInfo = gosList.find((g: any) => Number(g.id) === Number(p.go_id));
-        const goTitulo = goInfo?.title || 'Group Order';
-        const goEstado = goInfo?.estado_logistica || 'Esperando cierre';
-
-        Object.entries(claims).forEach(([slot, rawClaim]: [string, any]) => {
-          if (!rawClaim) return;
-          let qty = 0;
-          if (typeof rawClaim === 'string' && rawClaim.toLowerCase().trim() === correo) qty = 1;
-          else if (typeof rawClaim === 'object') {
-            const fk = Object.keys(rawClaim).find((m) => m.toLowerCase().trim() === correo);
-            if (fk) qty = Number(rawClaim[fk] || 0);
-          }
-          if (qty > 0) {
-            const claimKey = `${p.id}-${slot}`;
-            const seg = mapaSeg[claimKey];
-            const total = Number(p.precio || 0) * qty;
-            const abonado = seg?.estado_pago === 'Pagado' ? total : Number(seg?.monto_abonado || 0);
-            itemsCompletos.push({
-              origen: 'GO',
-              grupoTitulo: goTitulo,
-              productoNombre: p.nombre_producto || 'Artículo GO',
-              slot,
-              cantidad: qty,
-              total,
-              abonado,
-              estadoPago: seg?.estado_pago || (abonado >= total && total > 0 ? 'Pagado' : 'Sin pagar'),
-              estadoLogistica: goEstado,
-              imagenUrl: p.imagen_producto || null,
-            });
-          }
-        });
-      });
-
-      pedsList.forEach((ped: any) => {
-        if (ped.estado_confirmacion === 'Cancelado') return;
-        const total = Number(ped.total_pagar || 0);
-        const abonado = ped.estado_pago === 'Pagado' ? total : Number(ped.monto_abonado || 0);
-        itemsCompletos.push({
-          origen: 'SHOP',
-          grupoTitulo: 'Tienda / Shop',
-          productoNombre: ped.producto_nombre || ped.detalles || 'Artículo Tienda',
-          slot: ped.estado_envio || 'En bodega',
-          cantidad: 1,
-          total,
-          abonado,
-          estadoPago: ped.estado_pago || (abonado >= total && total > 0 ? 'Pagado' : 'Sin pagar'),
-          estadoLogistica: ped.estado_envio || 'En bodega',
-          imagenUrl: resolverFotoShop(ped),
-        });
-      });
-
-      setPerfilModalShop((prev) => (prev && prev.correo === correo ? { ...prev, cargando: false, items: itemsCompletos } : prev));
-    } catch {
-      setPerfilModalShop((prev) => (prev ? { ...prev, cargando: false } : null));
-    }
-  };
-
-
-  const [busy, setBusy] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
-  const [search, setSearch] = useState('');
-  const [groupFilter, setGroupFilter] = useState('TODOS');
-  const [stockFilter, setStockFilter] = useState('TODOS');
-  const [showForm, setShowForm] = useState(false);
-  const [editing, setEditing] = useState<ShopProduct | null>(null);
-  const [form, setForm] = useState<ProductForm>(emptyForm);
-  const [variants, setVariants] = useState<EditableVariant[]>([]);
-
-  const getToken = useCallback(async () => {
-    await firebaseAuth.authStateReady();
-    const token = await firebaseAuth.currentUser?.getIdToken();
-    if (!token) throw new Error('Inicia sesión con tu cuenta administradora.');
-    return token;
-  }, []);
-
-  const load = useCallback(async () => {
-    setBusy(true);
-    setError('');
-    try {
-      const token = await getToken();
-      const [resProds, resPeds, resPerfiles, resOps] = await Promise.all([
-        fetch('/api/data/tienda_productos?order=%5B%22id%22%2Cfalse%5D', {
-          headers: { Authorization: `Bearer ${token}` },
-          cache: 'no-store',
-        }),
-        fetch('/api/data/pedidos?order=%5B%22id%22%2Cfalse%5D', {
-          headers: { Authorization: `Bearer ${token}` },
-          cache: 'no-store',
-        }),
-        fetch('/api/data/perfiles_joiners', {
-          headers: { Authorization: `Bearer ${token}` },
-          cache: 'no-store',
-        }),
-        fetch('/api/admin/operations?collections=comprobantes_pago&limit=200', {
-          headers: { Authorization: `Bearer ${token}` },
-          cache: 'no-store',
-        }),
-      ]);
-
-      const jProds = await resProds.json();
-      if (!resProds.ok) throw new Error(jProds.error || 'No se pudo cargar el catálogo.');
-      setItems(Array.isArray(jProds.data) ? jProds.data : []);
-
-      const jPeds = await resPeds.json().catch(() => ({}));
-      const listaPeds = Array.isArray(jPeds.data) ? jPeds.data : [];
-      setPedidosShop(listaPeds.filter((p: any) => String(p.tipo_servicio || '').toUpperCase() === 'SHOP'));
-
-      const jPerfiles = await resPerfiles.json().catch(() => ({}));
-      setPerfilesJoiners(Array.isArray(jPerfiles.data) ? jPerfiles.data : []);
-
-      const jOps = await resOps.json().catch(() => ({}));
-      const listaProofs = Array.isArray(jOps?.data?.comprobantes_pago) ? jOps.data.comprobantes_pago : [];
-      setComprobantesShop(listaProofs.filter((c: any) => String(c.scope || '').toUpperCase() === 'SHOP'));
-    } catch (err: any) {
-      setError(err.message || 'No se pudo cargar el catálogo.');
-    } finally {
-      setBusy(false);
-    }
-  }, [getToken]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
   const groups = useMemo(
     () =>
       Array.from(
@@ -584,7 +503,7 @@ export default function ShopAdmin() {
       };
 
       const isEditing = Boolean(editing);
-      let response = await fetch('/api/data/tienda_productos', {
+      const response = await fetch('/api/data/tienda_productos', {
         method: isEditing ? 'PATCH' : 'POST',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify(
@@ -593,7 +512,7 @@ export default function ShopAdmin() {
             : { records: [{ ...values, fotos_extra: [] }] }
         ),
       });
-      let result = await response.json();
+      const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'No se pudo guardar el producto.');
 
       setShowForm(false);
@@ -607,7 +526,6 @@ export default function ShopAdmin() {
       setSaving(false);
     }
   };
-
   const deleteProduct = async (item: ShopProduct) => {
     if (!window.confirm(`¿Eliminar "${item.nombre_producto || 'este producto'}" del catálogo?`)) return;
     setSaving(true);
@@ -654,7 +572,7 @@ export default function ShopAdmin() {
       });
       if (!res.ok) throw new Error('No se pudo actualizar el comprobante.');
       await load();
-      alert(status === 'Verificado' ? '✅ ¡Comprobante de Shop verificado y pago acreditado!' : '❌ Comprobante rechazado.');
+      alert(status === 'Verificado' ? '✅ ¡Comprobante verificado y pago acreditado!' : '❌ Comprobante rechazado.');
     } catch (err: any) {
       alert(err?.message || 'Error al revisar comprobante.');
     } finally {
@@ -776,7 +694,7 @@ export default function ShopAdmin() {
             </div>
           </section>
         )}
-                {vistaShop === 'pedidos' && (
+        {vistaShop === 'pedidos' && (
           <section className="rounded-[28px] border border-[#f0e3eb] bg-white p-5 sm:p-7 space-y-4">
             {(() => {
               const agrupados: Record<string, { correo: string; pedidos: any[]; total: number; pagado: boolean }> = {};
@@ -896,7 +814,79 @@ export default function ShopAdmin() {
             })()}
           </section>
         )}
+        {perfilModalShop && (
+          <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="bg-white border border-pink-100 rounded-3xl max-w-2xl w-full max-h-[88vh] overflow-y-auto p-5 sm:p-6 space-y-4 shadow-2xl">
+              <div className="flex justify-between items-start gap-3 border-b pb-3">
+                <div>
+                  <p className="text-[10px] font-black uppercase tracking-widest text-pink-500">Perfil del Cliente</p>
+                  <h3 className="text-lg font-black text-zinc-900">{perfilModalShop.nombre}</h3>
+                  <div className="flex flex-wrap items-center gap-2 mt-1">
+                    {perfilModalShop.telefono && <span className="text-xs font-extrabold text-emerald-700">📱 {perfilModalShop.telefono}</span>}
+                    {perfilModalShop.instagram && <span className="text-xs font-bold text-pink-600">{perfilModalShop.instagram}</span>}
+                  </div>
+                </div>
+                <button type="button" onClick={() => setPerfilModalShop(null)} className="rounded-full bg-zinc-100 px-3 py-1.5 text-xs font-black text-zinc-600">✕ Cerrar</button>
+              </div>
 
+              {perfilModalShop.cargando ? (
+                <p className="text-xs text-center text-zinc-400 py-8">Cargando todos sus GOs y compras en Shop...</p>
+              ) : (
+                (() => {
+                  const totalGlobal = perfilModalShop.items.reduce((s, it) => s + it.total, 0);
+                  const abonadoGlobal = perfilModalShop.items.reduce((s, it) => s + it.abonado, 0);
+                  const pendienteGlobal = Math.max(0, totalGlobal - abonadoGlobal);
+                  return (
+                    <div className="space-y-4">
+                      <div className="grid grid-cols-3 gap-2">
+                        <div className="rounded-2xl bg-[#fff7fa] border border-pink-100 p-3 text-center">
+                          <p className="text-base font-black text-zinc-900">${totalGlobal.toFixed(2)}</p>
+                          <p className="text-[10px] font-bold uppercase text-zinc-400">Total pedidos</p>
+                        </div>
+                        <div className="rounded-2xl bg-emerald-50 border border-emerald-100 p-3 text-center">
+                          <p className="text-base font-black text-emerald-700">${abonadoGlobal.toFixed(2)}</p>
+                          <p className="text-[10px] font-bold uppercase text-emerald-700">Pagado / Abonado</p>
+                        </div>
+                        <div className="rounded-2xl bg-amber-50 border border-amber-100 p-3 text-center">
+                          <p className="text-base font-black text-amber-800">${pendienteGlobal.toFixed(2)}</p>
+                          <p className="text-[10px] font-bold uppercase text-amber-800">Pendiente</p>
+                        </div>
+                      </div>
+
+                      <div className="space-y-2">
+                        <p className="text-xs font-black text-zinc-800">📦 Todos sus GOs y compras en Shop ({perfilModalShop.items.length})</p>
+                        {perfilModalShop.items.map((it, idx) => (
+                          <div key={idx} className="rounded-2xl border p-3 flex items-center justify-between gap-3 bg-[#fffcfd]">
+                            <div className="flex items-center gap-3 min-w-0">
+                              {it.imagenUrl ? (
+                                <img src={it.imagenUrl} alt="" className="w-12 h-12 rounded-xl object-contain border bg-white shrink-0" />
+                              ) : (
+                                <div className="w-12 h-12 rounded-xl bg-pink-50 border flex items-center justify-center shrink-0">🧸</div>
+                              )}
+                              <div className="min-w-0">
+                                <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded-full ${it.origen === 'SHOP' ? 'bg-purple-100 text-purple-700' : 'bg-pink-100 text-pink-700'}`}>
+                                  {it.grupoTitulo}
+                                </span>
+                                <p className="text-xs font-black text-zinc-900 truncate mt-0.5">{it.productoNombre}</p>
+                                <p className="text-[11px] text-zinc-500">{it.slot} · x{it.cantidad} · {it.estadoLogistica}</p>
+                              </div>
+                            </div>
+                            <div className="text-right shrink-0">
+                              <p className="text-xs font-black text-zinc-900">${it.total.toFixed(2)}</p>
+                              <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${it.estadoPago === 'Pagado' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'}`}>
+                                {it.estadoPago}
+                              </span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()
+              )}
+            </div>
+          </div>
+        )}
       </div>
       {showForm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#352532]/40 p-3 backdrop-blur-sm">
@@ -938,6 +928,7 @@ export default function ShopAdmin() {
                 <span className="mb-1.5 block text-xs font-bold">Descripción</span>
                 <textarea value={form.descripcion} onChange={(e) => setForm({ ...form, descripcion: e.target.value })} rows={2} className="w-full rounded-xl border border-[#eee3eb] px-4 py-3 text-sm" />
               </label>
+
               <section className="sm:col-span-2 rounded-2xl border border-[#f0e3eb] bg-[#fffafd] p-4 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <div>
@@ -959,7 +950,17 @@ export default function ShopAdmin() {
                       <input type="number" min="0" step="1" value={variant.stock} onChange={(e) => updateVariant(index, 'stock', e.target.value)} placeholder="Stock" className="rounded-xl border px-3 py-2 text-xs font-bold" />
                     </div>
                     <label className="flex cursor-pointer items-center justify-center rounded-xl border border-dashed border-[#d9a6bf] bg-[#fff7fb] px-3 py-2 text-xs font-semibold text-[#a64d78]">
-                      <input type="file" accept="image/*" className="hidden" disabled={saving} onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadVariantImage(index, f); e.target.value = ''; }} />
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        disabled={saving}
+                        onChange={(e) => {
+                          const f = e.target.files ? e.target.files.item(0) : null;
+                          if (f) uploadVariantImage(index, f);
+                          e.target.value = '';
+                        }}
+                      />
                       ♡ Foto de esta PC
                     </label>
                     {variant.imagen && <img src={variant.imagen} alt="" className="max-h-24 rounded-xl object-contain" />}
@@ -970,7 +971,17 @@ export default function ShopAdmin() {
               <div className="sm:col-span-2 space-y-2">
                 <span className="block text-xs font-bold">Imagen principal (foto general del set o producto)</span>
                 <label className="flex cursor-pointer items-center justify-center rounded-xl border border-dashed border-[#d9a6bf] bg-[#fff7fb] px-4 py-4 text-sm font-semibold text-[#a64d78]">
-                  <input type="file" accept="image/*" className="hidden" disabled={saving} onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadCover(f); e.target.value = ''; }} />
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    disabled={saving}
+                    onChange={(e) => {
+                      const f = e.target.files ? e.target.files.item(0) : null;
+                      if (f) uploadCover(f);
+                      e.target.value = '';
+                    }}
+                  />
                   ♡ Seleccionar foto desde mi dispositivo
                 </label>
                 {form.imagen_producto && <img src={form.imagen_producto} alt="" className="max-h-40 rounded-xl object-contain" />}
