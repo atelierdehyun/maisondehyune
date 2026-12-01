@@ -54,9 +54,11 @@ export default function MiEscritorioJoiner() {
   const [avisosGo, setAvisosGo] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const [seleccionadosPago, setSeleccionadosPago] = useState<Record<string, boolean>>({});
+    const [seleccionadosPago, setSeleccionadosPago] = useState<Record<string, boolean>>({});
+  const [abonosPorItem, setAbonosPorItem] = useState<Record<string, string>>({});
   const [titularTransferencia, setTitularTransferencia] = useState('');
   const [montoAbono, setMontoAbono] = useState('');
+
   const [comprobanteFile, setComprobanteFile] = useState<File | null>(null);
   const [subiendoComprobante, setSubiendoComprobante] = useState(false);
   const [mensajeComprobante, setMensajeComprobante] = useState('');
@@ -438,25 +440,75 @@ export default function MiEscritorioJoiner() {
                 {itemsSinPagar.length > 0 && (
                   <section className="rounded-[26px] border border-[#CFE6D9] bg-gradient-to-br from-[#F0FAF4] via-white to-[#FFF8F0] p-4 sm:p-5 shadow-sm space-y-3">
                     <h3 className="text-lg font-black text-[#435B4E]">Saldo pendiente: ${totalPendientePagar.toFixed(2)} USD</h3>
-                    <div className="space-y-2 rounded-2xl border border-[#E2EEE6] bg-white/80 p-3">
+                                        <div className="space-y-2 rounded-2xl border border-[#E2EEE6] bg-white/80 p-3">
+                      <p className="text-[11px] font-extrabold text-[#5B7466]">Marca qué vas a pagar hoy y cuánto abonas a cada artículo:</p>
                       {itemsSinPagar.map((it) => {
                         const marcado = haySeleccionManualPago ? !!seleccionadosPago[it.idUnico] : true;
+                        const saldoItem = Math.max(0, it.precioTotal - Number(it.montoAbonado || 0));
+                        const valorInput = abonosPorItem[it.idUnico] ?? saldoItem.toFixed(2);
                         return (
-                          <label key={it.idUnico} className="flex cursor-pointer items-center justify-between gap-3 rounded-xl px-2 py-1.5 text-xs">
-                            <span className="flex min-w-0 items-center gap-2">
-                              <input type="checkbox" checked={marcado} onChange={(e) => {
-                                const base: Record<string, boolean> = {};
-                                itemsSinPagar.forEach((x) => { base[x.idUnico] = haySeleccionManualPago ? !!seleccionadosPago[x.idUnico] : true; });
-                                base[it.idUnico] = e.target.checked;
-                                setSeleccionadosPago(base);
-                              }} className="h-4 w-4 accent-[#78A997]" />
-                              <span className="truncate font-bold text-[#594B56]">{it.productoNombre} ({it.goTitulo})</span>
-                            </span>
-                            <span className="shrink-0 font-black text-[#5B7466]">${it.precioTotal.toFixed(2)}</span>
-                          </label>
+                          <div key={it.idUnico} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#EDF4F0] bg-white px-2.5 py-2 text-xs">
+                            <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
+                              <input
+                                type="checkbox"
+                                checked={marcado}
+                                onChange={(e) => {
+                                  const base: Record<string, boolean> = {};
+                                  itemsSinPagar.forEach((x) => {
+                                    base[x.idUnico] = haySeleccionManualPago ? !!seleccionadosPago[x.idUnico] : true;
+                                  });
+                                  base[it.idUnico] = e.target.checked;
+                                  setSeleccionadosPago(base);
+                                  const nuevosAbonos = { ...abonosPorItem };
+                                  if (e.target.checked && nuevosAbonos[it.idUnico] === undefined) {
+                                    nuevosAbonos[it.idUnico] = saldoItem.toFixed(2);
+                                  }
+                                  setAbonosPorItem(nuevosAbonos);
+                                  const sumaNueva = itemsSinPagar
+                                    .filter((x) => base[x.idUnico])
+                                    .reduce((s, x) => {
+                                      const salX = Math.max(0, x.precioTotal - Number(x.montoAbonado || 0));
+                                      const v = Number(nuevosAbonos[x.idUnico] ?? salX);
+                                      return s + (Number.isFinite(v) && v > 0 ? v : 0);
+                                    }, 0);
+                                  setMontoAbono(sumaNueva > 0 ? sumaNueva.toFixed(2) : '');
+                                }}
+                                className="h-4 w-4 accent-[#78A997]"
+                              />
+                              {it.imagenUrl && <img src={it.imagenUrl} alt="" className="w-8 h-8 rounded-lg object-contain border shrink-0" />}
+                              <div className="min-w-0">
+                                <p className="truncate font-bold text-[#594B56]">{it.productoNombre} ({it.detalleSlot})</p>
+                                <p className="text-[10px] text-[#9B8492] truncate">{it.goTitulo} · Debe ${saldoItem.toFixed(2)}</p>
+                              </div>
+                            </label>
+                            {marcado && (
+                              <div className="flex items-center gap-1 shrink-0">
+                                <span className="text-[10px] font-bold text-[#5B7466]">Abono $:</span>
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  min="0"
+                                  max={saldoItem}
+                                  value={valorInput}
+                                  onChange={(e) => {
+                                    const nextAbonos = { ...abonosPorItem, [it.idUnico]: e.target.value };
+                                    setAbonosPorItem(nextAbonos);
+                                    const sumaNueva = itemsAPagarHoy.reduce((s, x) => {
+                                      const salX = Math.max(0, x.precioTotal - Number(x.montoAbonado || 0));
+                                      const v = Number(nextAbonos[x.idUnico] ?? salX);
+                                      return s + (Number.isFinite(v) && v > 0 ? v : 0);
+                                    }, 0);
+                                    setMontoAbono(sumaNueva > 0 ? sumaNueva.toFixed(2) : '');
+                                  }}
+                                  className="w-20 rounded-lg border border-[#CFE6D9] bg-[#F8FCFA] px-2 py-1 text-right font-black text-[#435B4E]"
+                                />
+                              </div>
+                            )}
+                          </div>
                         );
                       })}
                     </div>
+
                     <input type="text" placeholder="Nombre del titular de la cuenta que transfiere" value={titularTransferencia} onChange={(e) => setTitularTransferencia(e.target.value)} className="w-full rounded-xl border border-[#DCE9E0] bg-white px-3 py-2.5 text-xs" />
                     <input type="number" step="0.01" value={montoAbono} onChange={(e) => setMontoAbono(e.target.value)} placeholder={'Monto a abonar (ej. ' + totalPendientePagar.toFixed(2) + ')'} className="w-full rounded-xl border border-[#DCE9E0] bg-white px-3 py-2.5 text-xs" />
 
@@ -487,14 +539,33 @@ export default function MiEscritorioJoiner() {
                               }
                             } catch {}
                           }
-                          const scopes = new Set(itemsAPagarHoy.map((i) => i.origen));
-                          const resumenGos = Array.from(new Set(itemsAPagarHoy.map((i) => i.goTitulo))).join(' + ');
+                                                    const scopes = new Set(itemsAPagarHoy.map((i) => i.origen));
+                          const detallesLista = itemsAPagarHoy.map((i) => {
+                            const saldoI = Math.max(0, i.precioTotal - Number(i.montoAbonado || 0));
+                            const abonoI = Math.round(Number(abonosPorItem[i.idUnico] ?? saldoI) * 100) / 100;
+                            const claimBase = i.origen === 'GO' ? i.idUnico.replace(`-${usuarioEmail}`, '') : i.idUnico;
+                            return {
+                              idUnico: i.idUnico,
+                              claimKey: claimBase,
+                              origen: i.origen,
+                              goTitulo: i.goTitulo,
+                              productoNombre: i.productoNombre,
+                              slot: i.detalleSlot,
+                              imagenUrl: i.imagenUrl || null,
+                              monto: abonoI > 0 ? abonoI : saldoI,
+                            };
+                          });
+                          const resumenGos = detallesLista
+                            .map((d) => `${d.productoNombre} (${d.slot}) $${d.monto.toFixed(2)} [${d.goTitulo}]`)
+                            .join(' + ');
                           const form = new FormData();
                           form.append('file', archivoFinal, nombreFinal);
-                          form.append('scope', scopes.has('GO') ? 'GO' : 'SHOP');
+                          form.append('scope', scopes.size > 1 ? 'MIXTO' : scopes.has('GO') ? 'GO' : 'SHOP');
                           form.append('amount', String(importeTransferencia));
                           form.append('goTitle', resumenGos || 'Pedido hyuneatelier');
+                          form.append('itemsDetalle', JSON.stringify(detallesLista));
                           if (titularTransferencia.trim()) form.append('payerName', titularTransferencia.trim());
+
                           const response = await fetch('/api/proofs', { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form });
                           const raw = await response.text();
                           let resJson: any = {};
