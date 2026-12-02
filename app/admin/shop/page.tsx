@@ -617,6 +617,68 @@ export default function ShopAdmin() {
       setSaving(false);
     }
   };
+  const quitarPedidoShop = async (ped: any, nombreCliente: string) => {
+    if (!window.confirm(`¿Quitar "${ped.producto_nombre || 'este artículo'}" del pedido de ${nombreCliente} y devolver su stock?`)) return;
+    setSaving(true);
+    setError('');
+    try {
+      const token = await getToken();
+      let resDel = await fetch('/api/data/pedidos', {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ filters: [['id', ped.id]] }),
+      });
+      const jsonDel = await resDel.json().catch(() => ({}));
+      if (resDel.ok && jsonDel?.data?.count === 0) {
+        resDel = await fetch('/api/data/pedidos', {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ filters: [['__id', String(ped.id)]] }),
+        });
+      }
+      if (!resDel.ok) throw new Error('No se pudo quitar el pedido.');
+
+      const matchCant = String(ped.producto_nombre || '').match(/^(\d+)x\s*/i);
+      const cantDevuelta = matchCant ? Math.max(1, Number(matchCant[1])) : 1;
+      const rawProd = String(ped.producto_nombre || '').replace(/^\d+x\s*/i, '');
+      const baseNom = rawProd.split('[').at(0)?.split('(').at(0)?.trim().toLowerCase() || '';
+      const matchVar = rawProd.match(/\[([^\]]+)\]/);
+      const varNom = matchVar ? String(matchVar.at(1) || '').trim().toLowerCase() : '';
+
+      const prodCat = items.find((it) => String(it.nombre_producto || '').trim().toLowerCase() === baseNom);
+      if (prodCat) {
+        const vars = Array.isArray(prodCat.variantes) ? [...prodCat.variantes] : [];
+        let nuevoStockTotal = Number(prodCat.cantidad_disponible || 0) + cantDevuelta;
+        if (vars.length > 0 && varNom) {
+          const idxV = vars.findIndex((v) => String(v.nombre || '').trim().toLowerCase() === varNom);
+          if (idxV >= 0) {
+            vars[idxV] = { ...vars[idxV], stock: Number(vars[idxV].stock || 0) + cantDevuelta };
+            nuevoStockTotal = vars.reduce((s, v) => s + Math.max(0, Number(v.stock || 0)), 0);
+          }
+        }
+        await fetch('/api/data/tienda_productos', {
+          method: 'PATCH',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            filters: [['id', prodCat.id]],
+            values: {
+              cantidad_disponible: nuevoStockTotal,
+              estado_pago: nuevoStockTotal > 0 ? 'INSTOCK' : 'SOLD OUT',
+              ...(vars.length > 0 ? { variantes: vars } : {}),
+            },
+          }),
+        });
+      }
+
+      setNotice(`✅ Se quitó "${ped.producto_nombre}" y se devolvió el stock.`);
+      await load();
+    } catch (err: any) {
+      setError(err?.message || 'Error al quitar el pedido.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
 
   const verComprobanteShop = async (proofId: string) => {
     try {
@@ -854,11 +916,22 @@ export default function ShopAdmin() {
                                         {meta.era && <span className="rounded bg-purple-50 px-1.5 py-0.5 text-[10px] font-bold text-purple-700">💿 {meta.era}</span>}
                                         {meta.version && <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">✨ {meta.version}</span>}
                                       </div>
-                                      <p className="text-xs font-black text-[#b34c80]">${Number(ped.total_pagar || 0).toFixed(2)} USD · <span className="text-[10px] font-bold text-zinc-500">{ped.estado_pago}</span></p>
+                                                                            <div className="flex items-center justify-between gap-2 pt-0.5">
+                                        <p className="text-xs font-black text-[#b34c80]">${Number(ped.total_pagar || 0).toFixed(2)} USD · <span className="text-[10px] font-bold text-zinc-500">{ped.estado_pago}</span></p>
+                                        <button
+                                          type="button"
+                                          disabled={saving}
+                                          onClick={() => quitarPedidoShop(ped, nombreCliente)}
+                                          className="rounded-lg border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-extrabold text-rose-600 hover:bg-rose-100 disabled:opacity-50"
+                                        >
+                                          🗑️ Quitar
+                                        </button>
+                                      </div>
                                     </div>
                                   </div>
                                 );
                               })}
+
                             </div>
 
 
