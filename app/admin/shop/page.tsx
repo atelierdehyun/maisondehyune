@@ -517,29 +517,15 @@ export default function ShopAdmin() {
     setNotice('');
     try {
       const token = await getToken();
-            const variantesLimpias: ShopVariant[] = [];
-      for (const variant of variants) {
-        const integrantesLista = variant.integrante
-          .split(',')
-          .map((s) => s.trim())
-          .filter(Boolean);
+                  const variantesLimpias = variants.map((variant) => ({
+        nombre: variant.nombre.trim(),
+        integrante: variant.integrante.trim() || null,
+        precio: Number(variant.precio),
+        stock: Number(variant.stock),
+        imagen: variant.imagen.trim() || null,
+      }));
 
-        if (integrantesLista.length > 1) {
-          for (const miembro of integrantesLista) {
-            const nombreBase = variant.nombre.trim();
-            const etiqueta =
-              nombreBase.toLowerCase() === 'por integrante' || !nombreBase
-                ? miembro
-                : `${nombreBase} — ${miembro}`;
-            variantesLimpias.push({
-              nombre: etiqueta,
-              integrante: miembro,
-              precio: Number(variant.precio),
-              stock: Number(variant.stock),
-              imagen: variant.imagen.trim() || null,
-            });
-          }
-        } else {
+        else {
           variantesLimpias.push({
             nombre: variant.nombre.trim(),
             integrante: integrantesLista.at(0) || null,
