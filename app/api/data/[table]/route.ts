@@ -126,7 +126,7 @@ const globalForCache = globalThis as unknown as {
 const tableCache =
   globalForCache.__hyuneTableCache ??
   (globalForCache.__hyuneTableCache = new Map<string, CacheEntry>());
-const CACHE_TTL_MS = 120_000;
+const CACHE_TTL_MS = 600_000;
 
 function clearTableCache(table: string) {
   for (const key of Array.from(tableCache.keys())) {
