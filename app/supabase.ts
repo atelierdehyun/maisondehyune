@@ -45,17 +45,9 @@ async function request(
 
     const cacheKey = `${currentEmail || 'anon'}:${table}:${qs}`;
 
-        if (method === 'GET') {
-      const hit = clientCache.get(cacheKey);
-      if (hit && hit.exp > Date.now()) {
-        const d = hit.data;
-        return { data: single && Array.isArray(d) ? (d[0] ?? null) : d, error: null };
-      }
-    }
-
-
-    const response = await fetch(`/api/data/${encodeURIComponent(table)}${qs}`, {
+            const response = await fetch(`/api/data/${encodeURIComponent(table)}${qs}`, {
       method,
+      cache: 'no-store',
       headers: {
         'Content-Type': 'application/json',
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -66,10 +58,8 @@ async function request(
     const json = await response.json();
     if (!response.ok) return { data: null, error: { message: json.error || `HTTP ${response.status}` } };
 
-        const data = json.data ?? null;
-      if (method === 'GET') {
-    clientCache.set(cacheKey, { exp: Date.now() + 15_000, data });
-  }
+    const data = json.data ?? null;
+
 
 
 
