@@ -23,7 +23,7 @@ const publicRead = new Set([
 
 const adminEmail = 'liahwang1852@gmail.com';
 
-export const revalidate = 60;
+export const dynamic = 'force-dynamic';
 
 const normalizeName = (value: any) =>
   String(value || '')
@@ -126,7 +126,7 @@ const globalForCache = globalThis as unknown as {
 const tableCache =
   globalForCache.__hyuneTableCache ??
   (globalForCache.__hyuneTableCache = new Map<string, CacheEntry>());
-const CACHE_TTL_MS = 60_000;
+const CACHE_TTL_MS = 0;
 
 function clearTableCache(table: string) {
   for (const key of Array.from(tableCache.keys())) {
@@ -521,8 +521,14 @@ async function mutate(
       }
     }
 
-    const snap = await query.get();
+        const snap = await query.get();
     let docs = snap.docs;
+
+    if (docs.length === 0 && filters.length === 1 && filters[0][0] === 'id') {
+      const altSnap = await db.collection(table).where('id', '==', filters[0][1]).get();
+      docs = altSnap.docs;
+    }
+
 
     if (!admin) {
       docs = docs.filter(
