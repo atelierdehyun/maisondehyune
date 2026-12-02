@@ -6,15 +6,26 @@ export const dynamic = 'force-dynamic';
 
 const normalizeEmail = (value: unknown) => String(value ?? '').trim().toLowerCase();
 
-/**
- * Joiner-only feed. Membership is verified against the existing GO product
- * claims; a client-supplied GO id is never trusted.
- */
+const globalUpdates = globalThis as unknown as {
+  __hyuneUpdatesCache?: Map<string, { ts: number; data: any[] }>;
+  __hyuneProdGoMap?: { ts: number; map: Map<string, string> };
+};
+const updatesCache =
+  globalUpdates.__hyuneUpdatesCache ??
+  (globalUpdates.__hyuneUpdatesCache = new Map<string, { ts: number; data: any[] }>());
+
 export async function GET(request: Request) {
   try {
     const user = await requireUser(request);
     const email = normalizeEmail(user.email);
     if (!email) throw new Error('UNAUTHORIZED');
+
+    const hit = updatesCache.get(email);
+    if (hit && Date.now() - hit.ts < 300_000) {
+      return NextResponse.json({ data: hit.data }, {
+        headers: { 'Cache-Control': 'private, max-age=180' },
+      });
+    }
 
     const tracking = await db.collection('seguimiento_claims')
       .where('user_email', '==', email).get();
@@ -31,18 +42,30 @@ export async function GET(request: Request) {
       }
     }
 
+    if (!globalUpdates.__hyuneProdGoMap || Date.now() - globalUpdates.__hyuneProdGoMap.ts > 600_000) {
+      globalUpdates.__hyuneProdGoMap = { ts: Date.now(), map: new Map<string, string>() };
+    }
+    const prodGoMap = globalUpdates.__hyuneProdGoMap.map;
+
+    const missingIds = Array.from(productMembership.entries())
+      .filter(([pid, active]) => active && !prodGoMap.has(String(pid)))
+      .map(([pid]) => String(pid));
+
+    if (missingIds.length > 0) {
+      const refs = missingIds.map((pid) => db.collection('productos').doc(pid));
+      const snaps = await db.getAll(...refs);
+      for (const snap of snaps) {
+        if (snap.exists) {
+          prodGoMap.set(snap.id, String(snap.data()?.go_id ?? '').trim());
+        }
+      }
+    }
+
     const goIds = new Set<string>();
-    await Promise.all(Array.from(productMembership.entries()).map(async ([productId, isActiveClaim]) => {
-      const product = await db.collection('productos').doc(String(productId)).get();
-      if (!product.exists) return;
-      const data = product.data() || {};
-      const goId = String(data.go_id ?? '').trim();
-      // seguimiento_claims is the canonical per-Joiner record created by the
-      // claim flow and retained for migrated historical claims. Requiring the
-      // product's current claims_integrantes map as well hid valid legacy GOs
-      // whose imported map is empty or represented in an older format.
+    for (const [productId, isActiveClaim] of Array.from(productMembership.entries())) {
+      const goId = prodGoMap.get(String(productId));
       if (goId && isActiveClaim) goIds.add(goId);
-    }));
+    }
 
     const ids = Array.from(goIds);
     const updates: any[] = [];
@@ -53,8 +76,11 @@ export async function GET(request: Request) {
       updates.push(...snap.docs.map((doc) => ({ id: doc.id, ...doc.data() })));
     }
     updates.sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+
+    updatesCache.set(email, { ts: Date.now(), data: updates });
+
     return NextResponse.json({ data: updates }, {
-      headers: { 'Cache-Control': 'private, no-store' },
+      headers: { 'Cache-Control': 'private, max-age=180' },
     });
   } catch (error: any) {
     const message = error?.message || 'ERROR';
