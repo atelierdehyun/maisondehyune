@@ -115,7 +115,29 @@ export default function AtelierShop() {
     ? productos
     : productos.filter((p) => (p.grupo || p.due_date || 'Otros').toUpperCase() === filtroGrupo);
 
-  const integrantesDisponibles = Array.from(new Set(prodsDelGrupo.map((p) => p.integrante || 'Grupal / Todos')));
+    const extraerIntegrantes = (p: ProductoShop): string[] => {
+    const lista = new Set<string>();
+    const agregar = (raw?: string | null) => {
+      if (!raw) return;
+      raw
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .forEach((nombre) => lista.add(nombre));
+    };
+    agregar(p.integrante);
+    (p.variantes || []).forEach((v: any) => agregar(v?.integrante));
+    if (lista.size === 0) lista.add('Grupal / Todos');
+    return Array.from(lista);
+  };
+
+  const integrantesDisponibles = Array.from(
+    new Set(
+      prodsDelGrupo
+        .flatMap((p) => extraerIntegrantes(p))
+        .filter((n) => !['ot8', 'ot7', 'ot6', 'ot5'].includes(n.toLowerCase()))
+    )
+  );
   const erasDisponibles = Array.from(
     new Set(prodsDelGrupo.map((p) => (p.era || '').toUpperCase().trim()).filter(Boolean))
   );
@@ -124,16 +146,26 @@ export default function AtelierShop() {
   );
 
   const productosFiltrados = prodsDelGrupo.filter((p) => {
-    const integProd = p.integrante || 'Grupal / Todos';
+    const listaInteg = extraerIntegrantes(p).map((x) => x.toLowerCase());
     const eraProd = (p.era || '').toUpperCase().trim();
     const tipoProd = p.tipo_pc || p.categoria || 'Álbum PC';
-    if (filtroIntegrante !== 'TODOS' && integProd !== filtroIntegrante) return false;
+
+    if (filtroIntegrante !== 'TODOS') {
+      const buscado = filtroIntegrante.toLowerCase().trim();
+      const esSetGrupal = listaInteg.some((x) =>
+        ['ot8', 'ot7', 'ot6', 'ot5', 'grupal / todos', 'grupal', 'todos'].includes(x)
+      );
+      if (!listaInteg.includes(buscado) && !esSetGrupal) return false;
+    }
     if (filtroEra !== 'TODOS' && eraProd !== filtroEra) return false;
     if (filtroTipoPc !== 'TODOS' && tipoProd !== filtroTipoPc) return false;
     if (busqueda) {
       const termino = busqueda.toLowerCase().trim();
+      const varsTexto = (p.variantes || [])
+        .map((v: any) => `${v?.nombre || ''} ${v?.integrante || ''}`)
+        .join(' ');
       const camposBusqueda = [
-        p.nombre_producto, p.grupo, p.integrante, p.era,
+        p.nombre_producto, p.grupo, p.integrante, varsTexto, p.era,
         p.tipo_pc, p.categoria, p.badge_especial, p.descripcion, p.due_date,
       ].filter(Boolean).join(' ').toLowerCase();
       if (!camposBusqueda.includes(termino)) return false;
@@ -141,6 +173,7 @@ export default function AtelierShop() {
     if (soloWishlist && !wishlistIds.some((id) => String(id) === String(p.id))) return false;
     return true;
   });
+
 
   const productosDestacados = productos.filter(
     (p) => p.destacado && p.estado_pago !== 'SOLD OUT' && p.cantidad_disponible > 0
