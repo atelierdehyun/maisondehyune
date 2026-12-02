@@ -67,9 +67,10 @@ async function request(
     if (!response.ok) return { data: null, error: { message: json.error || `HTTP ${response.status}` } };
 
         const data = json.data ?? null;
-    if (method === 'GET') {
-      clientCache.set(cacheKey, { exp: Date.now() + 180_000, data });
-    }
+      if (method === 'GET') {
+    clientCache.set(cacheKey, { exp: Date.now() + 15_000, data });
+  }
+
 
 
     return { data: single && Array.isArray(data) ? (data[0] ?? null) : data, error: null };
