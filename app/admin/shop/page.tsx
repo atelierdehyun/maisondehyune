@@ -828,10 +828,62 @@ export default function ShopAdmin() {
                       </div>
                     </div>
 
+                                       {(() => {
+                      const nomProd = String(item.nombre_producto || '').trim().toLowerCase();
+                      const compradores = pedidosShop
+                        .filter((ped) => {
+                          if (ped.estado_confirmacion === 'Cancelado') return false;
+                          const rawP = String(ped.producto_nombre || '').replace(/^\d+x\s*/i, '');
+                          const baseP = rawP.split('[').at(0)?.split('(').at(0)?.trim().toLowerCase() || '';
+                          return baseP === nomProd || (nomProd && baseP && (baseP.includes(nomProd) || nomProd.includes(baseP)));
+                        })
+                        .sort((a, b) => String(a.created_at || a.id || '').localeCompare(String(b.created_at || b.id || '')));
+
+                      if (compradores.length === 0) return null;
+                      return (
+                        <div className="mx-4 mb-3 rounded-2xl border border-pink-100 bg-[#fff7fb] p-2.5 space-y-1.5">
+                          <p className="text-[10px] font-black uppercase text-[#a4567d]">
+                            🙋‍♀️ Quién lo pidió ({compradores.length}):
+                          </p>
+                          {compradores.map((ped, ci) => {
+                            const mailC = String(ped.user_email || '').toLowerCase().trim();
+                            const pf = perfilesJoiners.find((x) => String(x.user_email || '').toLowerCase().trim() === mailC);
+                            const nomC = pf?.nombre_completo || mailC.split('@').at(0) || 'Joiner';
+                            const matchVar = String(ped.producto_nombre || '').match(/\[([^\]]+)\]/);
+                            const varTxt = matchVar ? String(matchVar.at(1) || '') : '';
+                            return (
+                              <div key={ped.id || ci} className="flex items-center justify-between gap-1.5 rounded-xl bg-white border border-pink-100 px-2 py-1 text-[10px]">
+                                <div className="min-w-0">
+                                  <p className="font-black text-zinc-900 truncate">
+                                    {ci + 1}. {nomC} {varTxt ? `(${varTxt})` : ''}
+                                  </p>
+                                  <p className="text-[9px] text-zinc-400">
+                                    {ped.created_at
+                                      ? new Date(ped.created_at).toLocaleString('es-EC', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+                                      : 'Pedido registrado'} · {ped.estado_pago}
+                                  </p>
+                                </div>
+                                <button
+                                  type="button"
+                                  disabled={saving}
+                                  onClick={() => quitarPedidoShop(ped, nomC, false)}
+                                  title="Eliminar duplicado sin sumar stock"
+                                  className="shrink-0 rounded-lg bg-rose-50 border border-rose-200 px-1.5 py-0.5 text-[9px] font-extrabold text-rose-600 hover:bg-rose-100"
+                                >
+                                  🗑️ Quitar
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      );
+                    })()}
+
                     <div className="p-4 pt-0 flex gap-2">
                       <button onClick={() => openEdit(item)} disabled={saving} className="flex-1 rounded-xl bg-[#f8e8f0] hover:bg-[#f0d5e3] py-2.5 text-xs font-black text-[#a4567d]">✏️ Editar</button>
                       <button onClick={() => deleteProduct(item)} disabled={saving} className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs font-bold text-rose-600">🗑️</button>
                     </div>
+
                   </article>
                 );
               })}
