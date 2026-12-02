@@ -525,17 +525,6 @@ export default function ShopAdmin() {
         imagen: variant.imagen.trim() || null,
       }));
 
-        else {
-          variantesLimpias.push({
-            nombre: variant.nombre.trim(),
-            integrante: integrantesLista.at(0) || null,
-            precio: Number(variant.precio),
-            stock: Number(variant.stock),
-            imagen: variant.imagen.trim() || null,
-          });
-        }
-      }
-
 
       const tieneVariantes = variantesLimpias.length > 0;
       const integrantesSet = Array.from(
