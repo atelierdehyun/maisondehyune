@@ -126,7 +126,7 @@ const globalForCache = globalThis as unknown as {
 const tableCache =
   globalForCache.__hyuneTableCache ??
   (globalForCache.__hyuneTableCache = new Map<string, CacheEntry>());
-const CACHE_TTL_MS = 600_000;
+const CACHE_TTL_MS = 60_000;
 
 function clearTableCache(table: string) {
   for (const key of Array.from(tableCache.keys())) {
@@ -276,17 +276,15 @@ export async function GET(
       );
     }
 
-        const cacheableGlobal = ['gos', 'tienda_productos', 'integrantes_fotos'].includes(table) && filters.length === 0;
-    return NextResponse.json(
-      { data: rows },
-      {
-        headers: {
-          'Cache-Control': cacheableGlobal
-            ? 'public, s-maxage=300, stale-while-revalidate=600'
-            : 'private, no-store',
-        },
-      }
-    );
+          return NextResponse.json(
+    { data: rows },
+    {
+      headers: {
+        'Cache-Control': 'no-store',
+      },
+    }
+  );
+
 
   } catch (e: any) {
     const m = e.message || 'ERROR';
