@@ -43,7 +43,10 @@ type GrupoGoEscritorio = {
 };
 export default function MiEscritorioJoiner() {
   const [vista, setVista] = useState<'pedidos' | 'bodega'>('pedidos');
-  const [usuarioEmail, setUsuarioEmail] = useState('');
+    const [usuarioEmail, setUsuarioEmail] = useState('');
+  const [esAdminPreview, setEsAdminPreview] = useState(false);
+  const [listaJoinersPreview, setListaJoinersPreview] = useState<Array<{ user_email: string; nombre_completo?: string }>>([]);
+  const [joinerSimulado, setJoinerSimulado] = useState('');
   const [nombreJoiner, setNombreJoiner] = useState('');
   const [instagramJoiner, setInstagramJoiner] = useState('');
   const [guardandoNombre, setGuardandoNombre] = useState(false);
@@ -75,16 +78,27 @@ export default function MiEscritorioJoiner() {
   const [fotoExtraWspUrl, setFotoExtraWspUrl] = useState('');
   const [subiendoFotoExtraWsp, setSubiendoFotoExtraWsp] = useState(false);
 
-  async function cargarMisPedidos() {
+    async function cargarMisPedidos(overrideEmail?: string) {
     setLoading(true);
     try {
       const { data: { session } } = await supabase.auth.getSession();
-      const email = session?.user?.email?.toLowerCase().trim() || '';
+      const rawEmail = session?.user?.email?.toLowerCase().trim() || '';
+      let email = rawEmail;
+
+      if (rawEmail === 'liahwang1852@gmail.com') {
+        setEsAdminPreview(true);
+        let lista = listaJoinersPreview;
+        if (lista.length === 0) {
+          const { data: allPerfs } = await supabase.from('perfiles_joiners').select('user_email, nombre_completo');
+          lista = (allPerfs || []).filter((p: any) => p?.user_email && p.user_email !== 'liahwang1852@gmail.com');
+          setListaJoinersPreview(lista);
+        }
+        const elegido = (overrideEmail || joinerSimulado || lista.at(0)?.user_email || '').toLowerCase().trim();
+        if (elegido && elegido !== joinerSimulado) setJoinerSimulado(elegido);
+        email = elegido;
+      }
+
       setUsuarioEmail(email);
-      if (email === 'liahwang1852@gmail.com') {
-  window.location.replace('/admin');
-  return;
-}
 
 
       if (email && session?.access_token) {
@@ -371,9 +385,37 @@ export default function MiEscritorioJoiner() {
   const importeTransferencia = montoAbono.trim() === '' ? totalPendientePagar : Number(montoAbono);
   const importeValido = Number.isFinite(importeTransferencia) && importeTransferencia > 0 && importeTransferencia <= totalPendientePagar + 0.005;
 
-  return (
+    return (
     <div className="min-h-screen bg-[#FFF9FC] font-sans text-[#51434D] pb-24">
+      {esAdminPreview && (
+        <div className="bg-[#b85d8a] px-4 py-2 text-white">
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-black">👁️ Modo Admin · Viendo escritorio de:</span>
+              <select
+                value={joinerSimulado}
+                onChange={(e) => {
+                  const sel = e.target.value;
+                  setJoinerSimulado(sel);
+                  cargarMisPedidos(sel);
+                }}
+                className="rounded-lg bg-white px-2.5 py-1 text-xs font-extrabold text-[#493843]"
+              >
+                {listaJoinersPreview.map((j) => (
+                  <option key={j.user_email} value={j.user_email}>
+                    {j.nombre_completo ? `${j.nombre_completo} (${j.user_email})` : j.user_email}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <Link href="/admin/centro" className="rounded-lg bg-white/20 px-3 py-1 font-extrabold hover:bg-white/30">
+              ← Volver a Pagos / Admin
+            </Link>
+          </div>
+        </div>
+      )}
       <header className="sticky top-0 z-30 border-b border-[#F2DCE8] bg-[#FFFCFE]/95 backdrop-blur-md">
+
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#FCE6F0] text-xl">🎀</div>
