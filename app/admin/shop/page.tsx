@@ -1,5 +1,5 @@
 'use client';
-
+import ShopCompradoresModal from '@/components/ShopCompradoresModal';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { firebaseAuth } from '@/lib/firebaseClient';
@@ -67,6 +67,7 @@ const emptyForm: ProductForm = {
   destacado: false,
 };
 export default function ShopAdmin() {
+  const [productoCompradores, setProductoCompradores] = useState<any | null>(null);
   const [vistaShop, setVistaShop] = useState<'catalogo' | 'pedidos'>('catalogo');
   const [items, setItems] = useState<ShopProduct[]>([]);
   const [pedidosShop, setPedidosShop] = useState<any[]>([]);
@@ -868,11 +869,19 @@ export default function ShopAdmin() {
                       );
                     })()}
 
-                    <div className="p-4 pt-0 flex gap-2">
+                                      <div className="p-4 pt-0 space-y-2">
+                    <button
+                      type="button"
+                      onClick={() => setProductoCompradores(item)}
+                      className="w-full rounded-xl border border-[#e3efe9] bg-[#f4fbf8] hover:bg-[#e7f5ee] py-2 text-xs font-extrabold text-[#4c7a65]"
+                    >
+                      👥 Ver compradores y duplicados ›
+                    </button>
+                    <div className="flex gap-2">
                       <button onClick={() => openEdit(item)} disabled={saving} className="flex-1 rounded-xl bg-[#f8e8f0] hover:bg-[#f0d5e3] py-2.5 text-xs font-black text-[#a4567d]">✏️ Editar</button>
                       <button onClick={() => deleteProduct(item)} disabled={saving} className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs font-bold text-rose-600">🗑️</button>
                     </div>
-
+                  </div>
                   </article>
                 );
               })}
@@ -1224,6 +1233,10 @@ export default function ShopAdmin() {
           </div>
         </div>
       )}
+          <ShopCompradoresModal
+        producto={productoCompradores}
+        onClose={() => setProductoCompradores(null)}
+      />
     </main>
   );
 }
