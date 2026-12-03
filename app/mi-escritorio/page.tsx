@@ -486,8 +486,9 @@ const [tabPagos, setTabPagos] = useState<'TODOS' | 'GO' | 'SHOP'>('TODOS');
     );
   }
 
-  const hoy = new Date();
+    const hoy = new Date();
   hoy.setHours(0, 0, 0, 0);
+
   const diasParaVencer = (dueDate?: string | null): number | null => {
     if (!dueDate) return null;
     const limite = new Date(dueDate + 'T00:00:00');
@@ -495,30 +496,44 @@ const [tabPagos, setTabPagos] = useState<'TODOS' | 'GO' | 'SHOP'>('TODOS');
     return Math.ceil((limite.getTime() - hoy.getTime()) / (1000 * 60 * 60 * 24));
   };
 
-  const itemsUrgentes = todosLosItems.filter((i) => {
-    if (i.estadoPago === 'Pagado' || i.estadoConfirmacion === 'Cancelado' || !i.dueDate) return false;
+  const todosLosItems = grupos.flatMap((g) => g.items).filter((i) => i.estadoConfirmacion !== 'Cancelado');
+  const itemsSinPagar = todosLosItems.filter((i) => i.estadoPago !== 'Pagado');
+  const itemsPagadosTodos = todosLosItems.filter((i) => i.estadoPago === 'Pagado' && i.estadoEnvio !== 'Enviado');
+  const itemsPagadosEnBodega = itemsPagadosTodos.filter((i) => i.origen === 'SHOP' || i.estadoLogistica === 'Llegó a hyuneatelier');
+  const itemsPagadosEnCamino = itemsPagadosTodos.filter((i) => i.origen === 'GO' && i.estadoLogistica !== 'Llegó a hyuneatelier');
+  const itemsMarcados = itemsPagadosEnBodega.filter((i) => seleccionadosEnvio[i.idUnico]);
+  const costoEnvioElegido = PRECIOS_ENVIO[envioMetodo] ?? 0;
+
+  const itemsUrgentes = itemsSinPagar.filter((i) => {
     const d = diasParaVencer(i.dueDate);
     return d !== null && d <= 3;
   });
 
+  const diasProximoVenc = itemsSinPagar
+    .map((i) => diasParaVencer(i.dueDate))
+    .filter((d): d is number => d !== null)
+    .sort((a, b) => a - b)
+    .at(0) ?? null;
+
   const inicialAvatar = (nombreJoiner || usuarioEmail).slice(0, 2).toUpperCase();
-  const itemsSinPagar = todosLosItems.filter((i) => i.estadoPago !== 'Pagado' && i.estadoConfirmacion !== 'Cancelado');
   const haySeleccionManualPago = Object.values(seleccionadosPago).some(Boolean);
   const itemsAPagarHoy = haySeleccionManualPago ? itemsSinPagar.filter((i) => seleccionadosPago[i.idUnico]) : itemsSinPagar;
   const totalAbonadoPendientes = itemsAPagarHoy.reduce((acc, i) => acc + Number(i.montoAbonado || 0), 0);
   const totalPendientePagar = Math.max(0, itemsAPagarHoy.reduce((acc, i) => acc + i.precioTotal, 0) - totalAbonadoPendientes);
   const importeTransferencia = montoAbono.trim() === '' ? totalPendientePagar : Number(montoAbono);
   const importeValido = Number.isFinite(importeTransferencia) && importeTransferencia > 0 && importeTransferencia <= totalPendientePagar + 0.005;
-    const diasProximoVenc = itemsSinPagar
-    .map((i) => diasParaVencer(i.dueDate))
-    .filter((d): d is number => d !== null)
-    .sort((a, b) => a - b)
-    .at(0) ?? null;
+
+  const totalAbonoMarcados = itemsAPagarHoy.reduce((sum, it) => {
+    const sal = Math.max(0, it.precioTotal - Number(it.montoAbonado || 0));
+    const val = Number(abonosPorItem[it.idUnico] ?? sal);
+    return sum + (Number.isFinite(val) && val > 0 ? val : 0);
+  }, 0);
 
   const itemsCompraVisibles = todosLosItems.filter((i) => (tabCompras === 'TODOS' ? true : i.origen === tabCompras));
   const itemsPagoVisibles = itemsSinPagar.filter((i) => (tabPagos === 'TODOS' ? true : i.origen === tabPagos));
   const bodegaGo = itemsPagadosEnBodega.filter((i) => i.origen === 'GO');
   const bodegaShop = itemsPagadosEnBodega.filter((i) => i.origen === 'SHOP');
+
 
   return (
     <div className="min-h-screen bg-[#FFF9FC] font-sans text-[#4F3D49] pb-32">
@@ -840,15 +855,15 @@ const [tabPagos, setTabPagos] = useState<'TODOS' | 'GO' | 'SHOP'>('TODOS');
                 )}
               </div>
             )}
-            {seccionActiva === 'pagar' && (
+                        {seccionActiva === 'pagar' && (
               <div className="space-y-4">
-                <div className="rounded-[26px] border border-[#F0D7E4] bg-[#FCEAF2]/55 p-4 text-xs text-[#6E5564]">
-                  Sube tu comprobante y asigna el monto a los artículos que estás pagando. Puedes incluir GOs y compras de Shop en un solo pago.
+                <div className="rounded-[26px] border border-[#CDE6D9] bg-[#E8F6EF]/70 p-4 text-xs text-[#3D6B56]">
+                  💳 <strong>Registrar un pago:</strong> Marca los artículos que vas a pagar hoy (de <strong>GOs</strong> o <strong>Shop</strong>) y escribe cuánto abonas a cada uno.
                 </div>
 
-                <section className="rounded-[26px] border border-[#F0DFE8] bg-white p-4 sm:p-5 shadow-sm space-y-3.5">
+                <section className="rounded-[26px] border border-[#E2EFE8] bg-white p-4 sm:p-5 shadow-sm space-y-3.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h2 className="text-sm font-black text-[#493744]">1. Selecciona los artículos</h2>
+                    <h2 className="text-sm font-black text-[#3B5E4E]">1. Tus artículos pendientes de pago ({itemsSinPagar.length})</h2>
                     <div className="flex gap-1.5">
                       {(['TODOS', 'GO', 'SHOP'] as const).map((t) => (
                         <button
@@ -856,21 +871,27 @@ const [tabPagos, setTabPagos] = useState<'TODOS' | 'GO' | 'SHOP'>('TODOS');
                           type="button"
                           onClick={() => setTabPagos(t)}
                           className={`rounded-full px-3 py-1 text-[11px] font-extrabold ${
-                            tabPagos === t ? 'bg-[#D982A7] text-white' : 'bg-[#FFF5F8] text-[#806B79]'
+                            tabPagos === t
+                              ? t === 'SHOP'
+                                ? 'bg-[#7B64B4] text-white'
+                                : t === 'GO'
+                                ? 'bg-[#D982A7] text-white'
+                                : 'bg-[#57927E] text-white'
+                              : 'bg-[#F6FBF8] text-[#5B7466] border border-[#DCEBE3]'
                           }`}
                         >
                           {t === 'TODOS'
                             ? `Todos (${itemsSinPagar.length})`
                             : t === 'GO'
-                            ? `GOs (${itemsSinPagar.filter((i) => i.origen === 'GO').length})`
-                            : `Shop (${itemsSinPagar.filter((i) => i.origen === 'SHOP').length})`}
+                            ? `🧸 GOs (${itemsSinPagar.filter((i) => i.origen === 'GO').length})`
+                            : `🛍️ Shop (${itemsSinPagar.filter((i) => i.origen === 'SHOP').length})`}
                         </button>
                       ))}
                     </div>
                   </div>
 
                   {itemsPagoVisibles.length === 0 ? (
-                    <p className="py-4 text-center text-xs text-[#967E8D]">No tienes pagos pendientes en esta sección 🎉</p>
+                    <p className="py-6 text-center text-xs text-[#6B8276]">¡No tienes artículos pendientes de pago aquí! 🎉</p>
                   ) : (
                     <div className="space-y-2.5">
                       {itemsPagoVisibles.map((it) => {
@@ -879,15 +900,16 @@ const [tabPagos, setTabPagos] = useState<'TODOS' | 'GO' | 'SHOP'>('TODOS');
                         const saldoItem = Math.max(0, it.precioTotal - abonPrev);
                         const valorInput = abonosPorItem[it.idUnico] ?? saldoItem.toFixed(2);
                         const restanteDespues = Math.max(0, saldoItem - Math.max(0, Number(valorInput || 0)));
+                        const esShop = it.origen === 'SHOP';
 
                         return (
                           <div
                             key={it.idUnico}
                             className={`rounded-2xl border p-3 text-xs space-y-2 transition ${
-                              marcado ? 'border-[#D982A7] bg-[#FFF8FB]' : 'border-[#F0DFE8] bg-white opacity-70'
+                              marcado ? 'border-[#78A997] bg-[#F5FBF8]' : 'border-[#EAE6F2] bg-white opacity-75'
                             }`}
                           >
-                            <label className="flex items-center gap-2.5 cursor-pointer">
+                            <label className="flex items-center gap-3 cursor-pointer">
                               <input
                                 type="checkbox"
                                 checked={marcado}
@@ -904,27 +926,32 @@ const [tabPagos, setTabPagos] = useState<'TODOS' | 'GO' | 'SHOP'>('TODOS');
                                   }
                                   setAbonosPorItem(nuevosAbonos);
                                 }}
-                                className="h-4 w-4 accent-[#D982A7]"
+                                className="h-4 w-4 accent-[#57927E]"
                               />
                               <div className="min-w-0 flex-1">
-                                <span className="rounded-full bg-[#FCEAF2] px-2 py-0.5 text-[9px] font-black text-[#B9688D]">
-                                  {it.origen} · {it.goTitulo}
-                                </span>
-                                <p className="mt-1 font-black text-[#493744] truncate">{it.productoNombre} ({it.detalleSlot})</p>
-                                <p className="text-[11px] text-[#806B79]">
+                                <div className="flex flex-wrap gap-1.5">
+                                  <span className={`rounded-full px-2 py-0.5 text-[9px] font-black ${esShop ? 'bg-[#F2EEFC] text-[#6F58A8]' : 'bg-[#FCEAF2] text-[#C4658E]'}`}>
+                                    {esShop ? '🛍️ SHOP' : '🧸 GO'} · {it.goTitulo}
+                                  </span>
+                                  <span className="rounded-full bg-[#FFF6E0] px-2 py-0.5 text-[9px] font-extrabold text-[#B4781E]">
+                                    {it.detalleSlot}
+                                  </span>
+                                </div>
+                                <p className="mt-1 font-black text-[#493744] truncate">{it.productoNombre}</p>
+                                <p className="text-[11px] text-[#6B8276]">
                                   Abonado: ${abonPrev.toFixed(2)} / ${it.precioTotal.toFixed(2)} ·{' '}
-                                  <strong className="text-[#B9688D]">Falta: ${saldoItem.toFixed(2)}</strong>
+                                  <strong className="text-[#B4781E]">Falta: ${saldoItem.toFixed(2)}</strong>
                                 </p>
                               </div>
                             </label>
 
                             {marcado && (
-                              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#F5E7EF] pt-2">
-                                <span className="text-[11px] font-bold text-[#806B79]">
-                                  Abono de este pago {restanteDespues > 0.005 ? `(quedará faltando $${restanteDespues.toFixed(2)})` : '(completa el pago ✓)'}:
+                              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#DCEBE3] pt-2">
+                                <span className="text-[11px] font-bold text-[#4C7A65]">
+                                  {restanteDespues > 0.005 ? `🟡 Abono parcial (faltará $${restanteDespues.toFixed(2)})` : '🟢 Completa el pago'}
                                 </span>
                                 <div className="flex items-center gap-1">
-                                  <span className="font-black text-[#B9688D]">$</span>
+                                  <span className="font-black text-[#468A6E]">$</span>
                                   <input
                                     type="number"
                                     step="0.01"
@@ -932,7 +959,7 @@ const [tabPagos, setTabPagos] = useState<'TODOS' | 'GO' | 'SHOP'>('TODOS');
                                     max={saldoItem}
                                     value={valorInput}
                                     onChange={(e) => setAbonosPorItem((prev) => ({ ...prev, [it.idUnico]: e.target.value }))}
-                                    className="w-24 rounded-xl border border-[#EBC9D9] bg-white px-2.5 py-1 text-right font-black text-[#493744]"
+                                    className="w-24 rounded-xl border border-[#9BC2B0] bg-white px-2.5 py-1 text-right font-black text-[#3B5E4E]"
                                   />
                                 </div>
                               </div>
@@ -943,31 +970,31 @@ const [tabPagos, setTabPagos] = useState<'TODOS' | 'GO' | 'SHOP'>('TODOS');
                     </div>
                   )}
                 </section>
-                <section className="rounded-[26px] border border-[#F0DFE8] bg-white p-4 sm:p-5 shadow-sm space-y-3.5 text-xs">
-                  <div className="flex items-center justify-between rounded-2xl bg-[#FCEAF2] px-4 py-3">
-                    <span className="font-black text-[#493744]">Total de este comprobante</span>
-                    <span className="text-lg font-black text-[#B9688D]">${totalAbonoMarcados.toFixed(2)}</span>
+                <section className="rounded-[26px] border border-[#E2EFE8] bg-white p-4 sm:p-5 shadow-sm space-y-3.5 text-xs">
+                  <div className="flex items-center justify-between rounded-2xl bg-[#E8F6EF] px-4 py-3">
+                    <span className="font-black text-[#3B5E4E]">Total de este comprobante</span>
+                    <span className="text-lg font-black text-[#468A6E]">${totalAbonoMarcados.toFixed(2)} USD</span>
                   </div>
 
-                  <div className="rounded-2xl border border-[#E7DDF0] bg-[#F8F5FC] p-3 text-[11px] text-[#71677F]">
-                    <strong>Banco Pichincha · Ahorros:</strong> 2213367970 · Titular: Isabel Revollar · CI: 1752806388
+                  <div className="rounded-2xl border border-[#E7DDF0] bg-[#F6F3FC] p-3 text-[11px] text-[#5F5282]">
+                    <strong>🏦 Banco Pichincha · Ahorros:</strong> 2213367970 · Titular: Isabel Revollar · CI: 1752806388
                   </div>
 
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <label className="text-[10px] font-extrabold text-[#806B79]">Fecha de pago *</label>
-                      <input type="date" value={fechaPagoInput} onChange={(e) => setFechaPagoInput(e.target.value)} className="mt-0.5 w-full rounded-xl border border-[#EADDE5] px-3 py-2 font-bold" />
+                      <label className="text-[10px] font-extrabold text-[#5B7466]">Fecha de pago *</label>
+                      <input type="date" value={fechaPagoInput} onChange={(e) => setFechaPagoInput(e.target.value)} className="mt-0.5 w-full rounded-xl border border-[#D4E6DC] px-3 py-2 font-bold" />
                     </div>
                     <div>
-                      <label className="text-[10px] font-extrabold text-[#806B79]">N.° comprobante *</label>
-                      <input type="text" placeholder="Ej. TRF-458732" value={numeroComprobante} onChange={(e) => setNumeroComprobante(e.target.value)} className="mt-0.5 w-full rounded-xl border border-[#EADDE5] px-3 py-2 font-bold" />
+                      <label className="text-[10px] font-extrabold text-[#5B7466]">N.° comprobante *</label>
+                      <input type="text" placeholder="Ej. TRF-458732" value={numeroComprobante} onChange={(e) => setNumeroComprobante(e.target.value)} className="mt-0.5 w-full rounded-xl border border-[#D4E6DC] px-3 py-2 font-bold" />
                     </div>
                   </div>
 
-                  <input type="text" placeholder="Titular de la transferencia *" value={titularTransferencia} onChange={(e) => setTitularTransferencia(e.target.value)} className="w-full rounded-xl border border-[#EADDE5] px-3 py-2.5" />
+                  <input type="text" placeholder="Titular de la transferencia *" value={titularTransferencia} onChange={(e) => setTitularTransferencia(e.target.value)} className="w-full rounded-xl border border-[#D4E6DC] px-3 py-2.5" />
 
-                  <div className="rounded-2xl border border-dashed border-[#EBC9D9] bg-[#FFF9FC] p-3.5 space-y-2">
-                    <label className="block font-extrabold text-[#B9688D]">Comprobante de pago (PNG, JPG o PDF) *</label>
+                  <div className="rounded-2xl border border-dashed border-[#9BC2B0] bg-[#F6FBF8] p-3.5 space-y-2">
+                    <label className="block font-extrabold text-[#468A6E]">Comprobante de pago (PNG, JPG o PDF) *</label>
                     <input type="file" accept="image/*,application/pdf" onChange={(e) => { setComprobanteFile(e.target.files?.[0] || null); setMensajeComprobante(''); }} className="block w-full text-[11px]" />
                     <button
                       type="button"
@@ -1009,15 +1036,16 @@ const [tabPagos, setTabPagos] = useState<'TODOS' | 'GO' | 'SHOP'>('TODOS');
                           await cargarMisPedidos();
                         } catch (err: any) { setMensajeComprobante('⚠️ ' + (err?.message || 'Error al subir.')); } finally { setSubiendoComprobante(false); }
                       }}
-                      className="w-full rounded-full bg-[#D982A7] py-3 text-xs font-black text-white disabled:opacity-50"
+                      className="w-full rounded-full bg-[#57927E] py-3 text-xs font-black text-white disabled:opacity-50"
                     >
                       {subiendoComprobante ? 'Enviando…' : `📨 Enviar comprobante ($${totalAbonoMarcados.toFixed(2)})`}
                     </button>
-                    {mensajeComprobante && <p className="text-[11px] font-bold text-[#B9688D]">{mensajeComprobante}</p>}
+                    {mensajeComprobante && <p className="text-[11px] font-bold text-[#468A6E]">{mensajeComprobante}</p>}
                   </div>
                 </section>
               </div>
             )}
+
 
                         {seccionActiva === 'bodega' && (
               <div className="space-y-4">
