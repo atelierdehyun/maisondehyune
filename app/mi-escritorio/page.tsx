@@ -1,5 +1,6 @@
 'use client';
-import { useState, useEffect } from 'react';
+
+import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../supabase';
 import Link from 'next/link';
 
@@ -13,9 +14,8 @@ const PRECIOS_ENVIO: Record<string, number> = {
 
 function abrirChatLia(texto: string) {
   const miNumero = ['593', '999', '530', '327'].join('');
-  return `https://wa.me/${miNumero}?text=${encodeURIComponent(texto)}`;
+  return `https://wa.me{miNumero}?text=${encodeURIComponent(texto)}`;
 }
-
 
 type ItemEscritorio = {
   idUnico: string;
@@ -41,24 +41,28 @@ type GrupoGoEscritorio = {
   items: ItemEscritorio[];
   totalGrupo: number;
 };
+
 export default function MiEscritorioJoiner() {
   const [vista, setVista] = useState<'pedidos' | 'bodega'>('pedidos');
-    const [usuarioEmail, setUsuarioEmail] = useState('');
+  const [usuarioEmail, setUsuarioEmail] = useState('');
   const [esAdminPreview, setEsAdminPreview] = useState(false);
-  const [listaJoinersPreview, setListaJoinersPreview] = useState<Array<{ user_email: string; nombre_completo?: string }>>([]);
+  const [listaJoinersPreview, setListaJoinersPreview] = useState<Array<{ user_email: string; nombre_completo?: string; usuario_red?: string }>>([]);
   const [joinerSimulado, setJoinerSimulado] = useState('');
+
   const [nombreJoiner, setNombreJoiner] = useState('');
   const [instagramJoiner, setInstagramJoiner] = useState('');
   const [guardandoNombre, setGuardandoNombre] = useState(false);
 
   const [grupos, setGrupos] = useState<GrupoGoEscritorio[]>([]);
   const [solicitudesPrevias, setSolicitudesPrevias] = useState<any[]>([]);
-  const [wishlistProds, setWishlistProds] = useState<any[]>([]);
-  const [avisosGo, setAvisosGo] = useState<any[]>([]);
+  const [invitacionesCompartidas, setInvitacionesCompartidas] = useState<any[]>([]);
+  const [comprobantesPropios, setComprobantesPropios] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
-    const [seleccionadosPago, setSeleccionadosPago] = useState<Record<string, boolean>>({});
+  const [seleccionadosPago, setSeleccionadosPago] = useState<Record<string, boolean>>({});
   const [abonosPorItem, setAbonosPorItem] = useState<Record<string, string>>({});
+  const [fechaPagoInput, setFechaPagoInput] = useState(() => new Date().toISOString().slice(0, 10));
+  const [numeroComprobante, setNumeroComprobante] = useState('');
   const [titularTransferencia, setTitularTransferencia] = useState('');
   const [montoAbono, setMontoAbono] = useState('');
 
@@ -66,99 +70,86 @@ export default function MiEscritorioJoiner() {
   const [subiendoComprobante, setSubiendoComprobante] = useState(false);
   const [mensajeComprobante, setMensajeComprobante] = useState('');
 
+  const [itemCeder, setItemCeder] = useState<ItemEscritorio | null>(null);
+  const [destinoCeder, setDestinoCeder] = useState('');
+  const [cediendo, setCediento] = useState(false);
+
   const [seleccionadosEnvio, setSeleccionadosEnvio] = useState<Record<string, boolean>>({});
+  const [esEnvioCompartido, setEsEnvioCompartido] = useState(false);
+  const [companeraCompartido, setCompaneraCompartido] = useState('');
+  const [incluirFueraPagina, setIncluirFueraPagina] = useState(false);
+
   const [envioNombre, setEnvioNombre] = useState('');
   const [envioTelefono, setEnvioTelefono] = useState('');
   const [envioCiudad, setEnvioCiudad] = useState('');
   const [envioDireccion, setEnvioDireccion] = useState('');
   const [envioMetodo, setEnvioMetodo] = useState('Quito ($3.50)');
-    const [enviandoSolicitud, setEnviandoSolicitud] = useState(false);
+  const [enviandoSolicitud, setEnviandoSolicitud] = useState(false);
   const [urlWhatsappEnvio, setUrlWhatsappEnvio] = useState('');
   const [itemsExtraWsp, setItemsExtraWsp] = useState<string[]>(['']);
   const [fotoExtraWspUrl, setFotoExtraWspUrl] = useState('');
   const [subiendoFotoExtraWsp, setSubiendoFotoExtraWsp] = useState(false);
-
-    async function cargarMisPedidos(overrideEmail?: string) {
+  const cargarMisPedidos = useCallback(async (overrideEmail?: string) => {
     setLoading(true);
     try {
       const { data: { session } } = await supabase.auth.getSession();
       const rawEmail = session?.user?.email?.toLowerCase().trim() || '';
       let email = rawEmail;
 
+      let allPerfs = listaJoinersPreview;
+      if (allPerfs.length === 0 && session?.access_token) {
+        const { data: perfsData } = await supabase.from('perfiles_joiners').select('user_email, nombre_completo, usuario_red');
+        allPerfs = (perfsData || []).filter((p: any) => p?.user_email);
+        setListaJoinersPreview(allPerfs);
+      }
+
       if (rawEmail === 'liahwang1852@gmail.com') {
         setEsAdminPreview(true);
-        let lista = listaJoinersPreview;
-        if (lista.length === 0) {
-          const { data: allPerfs } = await supabase.from('perfiles_joiners').select('user_email, nombre_completo');
-          lista = (allPerfs || []).filter((p: any) => p?.user_email && p.user_email !== 'liahwang1852@gmail.com');
-          setListaJoinersPreview(lista);
-        }
-        const elegido = (overrideEmail || joinerSimulado || lista.at(0)?.user_email || '').toLowerCase().trim();
+        const soloJoiners = allPerfs.filter((p) => p.user_email !== 'liahwang1852@gmail.com');
+        const elegido = (overrideEmail || joinerSimulado || soloJoiners.at(0)?.user_email || '').toLowerCase().trim();
         if (elegido && elegido !== joinerSimulado) setJoinerSimulado(elegido);
         email = elegido;
       }
 
       setUsuarioEmail(email);
 
-
       if (email && session?.access_token) {
-        try {
-          const response = await fetch('/api/joiner/updates', {
-            headers: { Authorization: `Bearer ${session.access_token}` },
-            cache: 'no-store',
-          });
-          const payload = await response.json();
-          setAvisosGo(response.ok && Array.isArray(payload.data) ? payload.data : []);
-        } catch {
-          setAvisosGo([]);
-        }
-
-        const [{ data: perfil }, { data: segs }, { data: peds }, { data: sols }, { data: wishRows }] = await Promise.all([
+        const [{ data: perfil }, { data: segs }, { data: peds }, { data: sols }, { data: todosProdsUsuario }] = await Promise.all([
           supabase.from('perfiles_joiners').select('*').eq('user_email', email).maybeSingle(),
           supabase.from('seguimiento_claims').select('*').eq('user_email', email),
           supabase.from('pedidos').select('*').eq('user_email', email).order('id', { ascending: false }),
-          supabase.from('solicitudes_envio').select('*').eq('user_email', email).order('id', { ascending: false }),
-          supabase.from('wishlist_joiners').select('producto_id').eq('user_email', email),
+          supabase.from('solicitudes_envio').select('*').order('id', { ascending: false }),
+          supabase.from('productos').select('id, nombre_producto, precio, go_id, imagen_producto, due_date, claims_integrantes, gos(title, estado_logistica)'),
         ]);
 
-        let prods: any[] = [];
-        const { data: todosProdsUsuario } = await supabase
-          .from('productos')
-          .select('id, nombre_producto, precio, go_id, imagen_producto, due_date, claims_integrantes, gos(title, estado_logistica)');
-
-        if (Array.isArray(todosProdsUsuario)) {
-          prods = todosProdsUsuario.filter((p: any) => {
-            const claims = p?.claims_integrantes;
-            if (!claims || typeof claims !== 'object') return false;
-            return Object.values(claims).some((slotVal: any) => {
-              if (!slotVal) return false;
-              if (typeof slotVal === 'string') return slotVal.toLowerCase().trim() === email;
-              if (typeof slotVal === 'object') {
-                return Object.entries(slotVal).some(
-                  ([mail, qty]) => mail.toLowerCase().trim() === email && Number(qty) > 0
-                );
-              }
-              return false;
-            });
+        try {
+          const rComps = await fetch('/api/data/comprobantes_pago', {
+            headers: { Authorization: `Bearer ${session.access_token}` },
+            cache: 'no-store',
           });
-        }
+          const jComps = await rComps.json().catch(() => ({}));
+          if (Array.isArray(jComps?.data)) {
+            setComprobantesPropios(jComps.data.filter((c: any) => String(c.owner_email || '').toLowerCase().trim() === email));
+          }
+        } catch {}
+
         if (perfil) {
           setNombreJoiner(perfil.nombre_completo || '');
+          setTitularTransferencia(perfil.nombre_completo || '');
           setEnvioNombre(perfil.nombre_completo || '');
           setInstagramJoiner(perfil.usuario_red || '');
           if (perfil.telefono) setEnvioTelefono(perfil.telefono);
         }
-        if (Array.isArray(sols)) setSolicitudesPrevias(sols);
 
-        if (Array.isArray(wishRows) && wishRows.length > 0) {
-          const ids = wishRows.map((w: any) => w.producto_id);
-          const { data: prodsW } = await supabase
-            .from('tienda_productos')
-            .select('id, nombre_producto, imagen_producto, integrante')
-            .in('id', ids);
-          setWishlistProds(Array.isArray(prodsW) ? prodsW : []);
-        }
-
+        const solsList = Array.isArray(sols) ? sols : [];
+        setSolicitudesPrevias(solsList.filter((s: any) => String(s.user_email || '').toLowerCase().trim() === email));
+        setInvitacionesCompartidas(
+          solsList.filter(
+            (s: any) =>
+              String(s.companera_email || '').toLowerCase().trim() === email &&
+              s.estado_despacho === 'Esperando aceptación de compañera'
+          )
+        );
         const mapaSeg: Record<string, any> = {};
         if (Array.isArray(segs)) segs.forEach((s: any) => { if (s?.claim_key) mapaSeg[s.claim_key] = s; });
 
@@ -170,8 +161,9 @@ export default function MiEscritorioJoiner() {
           mapaGrupos[tituloGrupo].items.push(item);
           mapaGrupos[tituloGrupo].totalGrupo += item.precioTotal;
         };
-        if (Array.isArray(prods)) {
-          prods.forEach((p: any) => {
+
+        if (Array.isArray(todosProdsUsuario)) {
+          todosProdsUsuario.forEach((p: any) => {
             const claims = p?.claims_integrantes || {};
             const goObj = Array.isArray(p?.gos) ? p.gos.at(0) : p?.gos;
             const goTitle = goObj?.title || 'Group Order';
@@ -182,41 +174,31 @@ export default function MiEscritorioJoiner() {
               const claimKey = p.id + '-' + integrante;
               const seg = mapaSeg[claimKey];
 
-              if (typeof dataClaim === 'string' && dataClaim.toLowerCase().trim() === email) {
-                agregarItem(goTitle, 'GO', {
-                  idUnico: claimKey, origen: 'GO', goTitulo: goTitle,
-                  productoNombre: p.nombre_producto || 'Artículo GO', imagenUrl: p.imagen_producto || null,
-                  detalleSlot: integrante, cantidad: 1, precioTotal: Number(p.precio || 0),
-                  dueDate: p.due_date || null, estadoConfirmacion: seg?.estado_confirmacion || 'Pendiente',
-                  estadoPago: seg?.estado_pago || 'Sin pagar', fechaPago: seg?.fecha_pago || '',
-                  montoAbonado: Number(seg?.monto_abonado || 0), estadoLogistica: goEstadoLog,
-                });
-                            } else if (typeof dataClaim === 'object' && dataClaim !== null) {
-                const totalPorCorreo = Object.entries(dataClaim).reduce((acc, [mailC, cant]: [string, any]) => {
-                  if (String(mailC).toLowerCase().trim() === email && Number(cant) > 0) {
-                    return acc + Number(cant);
-                  }
-                  return acc;
+              let qty = 0;
+              if (typeof dataClaim === 'string' && dataClaim.toLowerCase().trim() === email) qty = 1;
+              else if (typeof dataClaim === 'object' && dataClaim !== null) {
+                qty = Object.entries(dataClaim).reduce((acc, [mailC, cant]: [string, any]) => {
+                  return String(mailC).toLowerCase().trim() === email && Number(cant) > 0 ? acc + Number(cant) : acc;
                 }, 0);
+              }
 
-                if (totalPorCorreo > 0) {
-                  agregarItem(goTitle, 'GO', {
-                    idUnico: claimKey + '-' + email,
-                    origen: 'GO',
-                    goTitulo: goTitle,
-                    productoNombre: p.nombre_producto || 'Artículo GO',
-                    imagenUrl: p.imagen_producto || null,
-                    detalleSlot: integrante,
-                    cantidad: totalPorCorreo,
-                    precioTotal: Number(p.precio || 0) * totalPorCorreo,
-                    dueDate: p.due_date || null,
-                    estadoConfirmacion: seg?.estado_confirmacion || 'Pendiente',
-                    estadoPago: seg?.estado_pago || 'Sin pagar',
-                    fechaPago: seg?.fecha_pago || '',
-                    montoAbonado: Number(seg?.monto_abonado || 0),
-                    estadoLogistica: goEstadoLog,
-                  });
-                }
+              if (qty > 0) {
+                agregarItem(goTitle, 'GO', {
+                  idUnico: claimKey + '-' + email,
+                  origen: 'GO',
+                  goTitulo: goTitle,
+                  productoNombre: p.nombre_producto || 'Artículo GO',
+                  imagenUrl: p.imagen_producto || null,
+                  detalleSlot: integrante,
+                  cantidad: qty,
+                  precioTotal: Number(p.precio || 0) * qty,
+                  dueDate: p.due_date || null,
+                  estadoConfirmacion: seg?.estado_confirmacion || 'Pendiente',
+                  estadoPago: seg?.estado_pago || 'Sin pagar',
+                  fechaPago: seg?.fecha_pago || '',
+                  montoAbonado: Number(seg?.monto_abonado || 0),
+                  estadoLogistica: goEstadoLog,
+                });
               }
             });
           });
@@ -225,22 +207,37 @@ export default function MiEscritorioJoiner() {
         if (Array.isArray(peds)) {
           peds.forEach((ped: any) => {
             agregarItem('Tienda / Shop', 'SHOP', {
-              idUnico: 'shop-' + ped.id, origen: 'SHOP', goTitulo: 'Tienda / Shop',
+              idUnico: 'shop-' + ped.id,
+              origen: 'SHOP',
+              goTitulo: 'Tienda / Shop',
               productoNombre: ped.producto_nombre || ped.detalles || 'Compra Tienda',
-              imagenUrl: ped.imagen_producto || null, detalleSlot: ped.estado_envio || 'En bodega',
-              cantidad: 1, precioTotal: Number(ped.total_pagar || 0), dueDate: null,
+              imagenUrl: ped.imagen_producto || null,
+              detalleSlot: ped.estado_envio || 'En bodega',
+              cantidad: 1,
+              precioTotal: Number(ped.total_pagar || 0),
+              dueDate: null,
               estadoConfirmacion: ped.estado_confirmacion || 'Pendiente',
-              estadoPago: ped.estado_pago || 'Sin pagar', fechaPago: ped.fecha_pago || '',
-              estadoEnvio: ped.estado_envio || 'En bodega', montoAbonado: Number(ped.monto_abonado || 0),
+              estadoPago: ped.estado_pago || 'Sin pagar',
+              fechaPago: ped.fecha_pago || '',
+              estadoEnvio: ped.estado_envio || 'En bodega',
+              montoAbonado: Number(ped.monto_abonado || 0),
             });
           });
         }
+
         setGrupos(Object.values(mapaGrupos));
       }
-    } catch (err) { console.error(err); } finally { setLoading(false); }
-  }
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setLoading(false);
+    }
+  }, [joinerSimulado, listaJoinersPreview]);
 
-  useEffect(() => { cargarMisPedidos(); }, []);
+  useEffect(() => {
+    cargarMisPedidos();
+  }, []);
+
   async function handleGuardarMiPerfil(e: React.FormEvent) {
     e.preventDefault();
     if (!usuarioEmail || !nombreJoiner.trim()) return;
@@ -256,19 +253,120 @@ export default function MiEscritorioJoiner() {
     );
     setGuardandoNombre(false);
     if (error) alert('Error al guardar: ' + error.message);
-    else { alert('✅ ¡Tus datos quedaron guardados!'); cargarMisPedidos(); }
+    else {
+      alert('✅ ¡Tus datos quedaron guardados!');
+      cargarMisPedidos();
+    }
+  }
+  const resolverEmailJoiner = (entrada: string): string => {
+    const limpio = entrada.trim().toLowerCase();
+    if (!limpio) return '';
+    if (limpio.includes('@') && limpio.includes('.')) return limpio;
+    const igBuscado = limpio.replace(/^@/, '');
+    const encontrado = listaJoinersPreview.find(
+      (p) => String(p.usuario_red || '').toLowerCase().replace(/^@/, '').trim() === igBuscado
+    );
+    return encontrado?.user_email ? encontrado.user_email.toLowerCase().trim() : '';
+  };
+
+  async function handleConfirmarCederItem(e: React.FormEvent) {
+    e.preventDefault();
+    if (!itemCeder) return;
+    const emailNuevo = resolverEmailJoiner(destinoCeder);
+    if (!emailNuevo || emailNuevo === usuarioEmail) {
+      return alert('Escribe el correo o @instagram válido de la joiner que recibirá el artículo.');
+    }
+    setCediento(true);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      if (!token) throw new Error('Inicia sesión nuevamente.');
+      const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
+
+      if (itemCeder.origen === 'SHOP' && itemCeder.idUnico.startsWith('shop-')) {
+        const idPed = Number(itemCeder.idUnico.replace('shop-', ''));
+        await fetch('/api/data/pedidos', {
+          method: 'PATCH',
+          headers,
+          body: JSON.stringify({ filters: [['id', idPed]], values: { user_email: emailNuevo } }),
+        });
+      } else if (itemCeder.origen === 'GO') {
+        const sinMail = itemCeder.idUnico.replace(`-${usuarioEmail}`, '');
+        const guionIdx = sinMail.indexOf('-');
+        const prodIdRaw = sinMail.slice(0, guionIdx);
+        const prodId = Number.isNaN(Number(prodIdRaw)) ? prodIdRaw : Number(prodIdRaw);
+        const { data: prodActual } = await supabase.from('productos').select('claims_integrantes').eq('id', prodId).maybeSingle();
+        const claims = { ...(prodActual?.claims_integrantes || {}) };
+        const slotVal = claims[itemCeder.detalleSlot];
+
+        if (typeof slotVal === 'string') {
+          claims[itemCeder.detalleSlot] = emailNuevo;
+        } else if (slotVal && typeof slotVal === 'object') {
+          const objSlot = { ...slotVal };
+          const cantMover = Number(objSlot[usuarioEmail] || itemCeder.cantidad || 1);
+          delete objSlot[usuarioEmail];
+          objSlot[emailNuevo] = Number(objSlot[emailNuevo] || 0) + cantMover;
+          claims[itemCeder.detalleSlot] = objSlot;
+        }
+
+        await fetch('/api/data/productos', {
+          method: 'PATCH',
+          headers,
+          body: JSON.stringify({ filters: [['id', prodId]], values: { claims_integrantes: claims } }),
+        });
+
+        await fetch('/api/data/seguimiento_claims', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            action: 'upsert',
+            records: [{ claim_key: sinMail, user_email: usuarioEmail, estado_confirmacion: 'Cancelado' }],
+          }),
+        });
+      }
+
+      alert(`✅ ¡Artículo cedido exitosamente a ${emailNuevo}!`);
+      setItemCeder(null);
+      setDestinoCeder('');
+      await cargarMisPedidos();
+    } catch (err: any) {
+      alert(err?.message || 'Error al ceder el artículo.');
+    } finally {
+      setCediento(false);
+    }
   }
 
-  const todosLosItems = grupos.flatMap((g) => g.items);
-  const itemsPagadosTodos = todosLosItems.filter(
-    (i) => i.estadoPago === 'Pagado' && i.estadoConfirmacion !== 'Cancelado' && i.estadoEnvio !== 'Enviado'
-  );
-  const itemsPagadosEnBodega = itemsPagadosTodos.filter((i) => i.origen === 'SHOP' || i.estadoLogistica === 'Llegó a hyuneatelier');
-  const itemsPagadosEnCamino = itemsPagadosTodos.filter((i) => i.origen === 'GO' && i.estadoLogistica !== 'Llegó a hyuneatelier');
-  const itemsMarcados = itemsPagadosEnBodega.filter((i) => seleccionadosEnvio[i.idUnico]);
-  const costoEnvioElegido = PRECIOS_ENVIO[envioMetodo] ?? 0;
+  async function responderInvitacionCompartida(sol: any, aceptar: boolean) {
+    setEnviandoSolicitud(true);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      if (!token) throw new Error('Inicia sesión nuevamente.');
+      const nuevoTexto = aceptar
+        ? `${sol.articulos_incluidos || ''}\n✅ Aceptado por compañera: ${nombreJoiner || usuarioEmail} (@${instagramJoiner.replace('@', '')})`
+        : sol.articulos_incluidos;
 
-    async function subirFotoCompraPreviaWsp(file: File) {
+      await fetch('/api/data/solicitudes_envio', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          filters: [['id', sol.id]],
+          values: {
+            estado_despacho: aceptar ? 'Pendiente' : 'Rechazado por compañera',
+            articulos_incluidos: nuevoTexto,
+          },
+        }),
+      });
+      alert(aceptar ? '✅ ¡Aceptaste el envío compartido!' : '❌ Rechazaste la invitación de envío.');
+      await cargarMisPedidos();
+    } catch (err: any) {
+      alert(err?.message || 'Error al responder invitación.');
+    } finally {
+      setEnviandoSolicitud(false);
+    }
+  }
+
+  async function subirFotoCompraPreviaWsp(file: File) {
     setSubiendoFotoExtraWsp(true);
     try {
       const { data: { session } } = await supabase.auth.getSession();
@@ -291,32 +389,45 @@ export default function MiEscritorioJoiner() {
       setSubiendoFotoExtraWsp(false);
     }
   }
+  const todosLosItems = grupos.flatMap((g) => g.items);
+  const itemsPagadosTodos = todosLosItems.filter(
+    (i) => i.estadoPago === 'Pagado' && i.estadoConfirmacion !== 'Cancelado' && i.estadoEnvio !== 'Enviado'
+  );
+  const itemsPagadosEnBodega = itemsPagadosTodos.filter((i) => i.origen === 'SHOP' || i.estadoLogistica === 'Llegó a hyuneatelier');
+  const itemsPagadosEnCamino = itemsPagadosTodos.filter((i) => i.origen === 'GO' && i.estadoLogistica !== 'Llegó a hyuneatelier');
+  const itemsMarcados = itemsPagadosEnBodega.filter((i) => seleccionadosEnvio[i.idUnico]);
+  const costoEnvioElegido = PRECIOS_ENVIO[envioMetodo] ?? 0;
 
   async function handleSolicitarEnvioAcumulado(e: React.FormEvent) {
     e.preventDefault();
-    const extrasLimpios = itemsExtraWsp.map((t) => t.trim()).filter(Boolean);
+    const extrasLimpios = incluirFueraPagina ? itemsExtraWsp.map((t) => t.trim()).filter(Boolean) : [];
     if (itemsMarcados.length === 0 && extrasLimpios.length === 0) {
-      return alert('Marca al menos 1 artículo pagado en bodega o agrega tus compras previas de WhatsApp 📦');
-    }
-    const scopesSeleccionados = new Set(itemsMarcados.map((item) => item.origen));
-    if (scopesSeleccionados.size > 1) {
-      return alert('GO y Shop tienen envíos independientes. Solicita primero una sección y luego la otra.');
+      return alert('Marca al menos 1 artículo pagado en bodega o agrega tus compras realizadas fuera de la página 📦');
     }
     if (!envioNombre || !envioTelefono || !envioCiudad || !envioDireccion) {
       return alert('Completa todos tus datos de dirección y teléfono 🚚');
     }
 
+    let emailCompanera = '';
+    if (esEnvioCompartido) {
+      emailCompanera = resolverEmailJoiner(companeraCompartido);
+      if (!emailCompanera || emailCompanera === usuarioEmail) {
+        return alert('Ingresa el correo o @instagram válido de la joiner con quien compartirás el envío.');
+      }
+    }
+
     setEnviandoSolicitud(true);
-    const lineasWeb = itemsMarcados.map((i) => '• [' + i.goTitulo + '] ' + i.productoNombre + ' (' + i.detalleSlot + ')');
-    const lineasWsp = extrasLimpios.map((txt) => '• [Compra previa WhatsApp] ' + txt);
-    if (fotoExtraWspUrl) {
-      lineasWsp.push('• [Foto compra previa WhatsApp] ' + fotoExtraWspUrl);
+    const lineasWeb = itemsMarcados.map((i) => `• [${i.origen} · ${i.goTitulo}] ${i.productoNombre} (${i.detalleSlot})`);
+    const lineasWsp = extrasLimpios.map((txt) => `• [Compra fuera de la página] ${txt}`);
+    if (incluirFueraPagina && fotoExtraWspUrl) {
+      lineasWsp.push(`• [Foto compra fuera de la página] ${fotoExtraWspUrl}`);
     }
     const listaTexto = [...lineasWeb, ...lineasWsp].join('\n');
-    const tipoServicioEnvio = itemsMarcados.length > 0 ? itemsMarcados.origen : 'WHATSAPP';
+    const tipoServicioEnvio = esEnvioCompartido ? 'COMPARTIDO' : 'CONSOLIDADO';
 
     const { error } = await supabase.from('solicitudes_envio').insert([{
       user_email: usuarioEmail,
+      companera_email: esEnvioCompartido ? emailCompanera : null,
       tipo_servicio: tipoServicioEnvio,
       nombre_completo: envioNombre.trim(),
       instagram: instagramJoiner.replace('@', '').trim(),
@@ -326,9 +437,8 @@ export default function MiEscritorioJoiner() {
       metodo_envio: envioMetodo,
       costo_envio: costoEnvioElegido,
       articulos_incluidos: listaTexto,
-      estado_despacho: 'Pendiente',
+      estado_despacho: esEnvioCompartido ? 'Esperando aceptación de compañera' : 'Pendiente',
     }]);
-
 
     if (!error) {
       for (const it of itemsMarcados) {
@@ -337,23 +447,28 @@ export default function MiEscritorioJoiner() {
           await supabase.from('pedidos').update({ estado_envio: 'Envío solicitado' }).eq('id', idPed);
         }
       }
-      const msgWsp =
-        '¡Holis, Lia! Quiero solicitar el envío de mis compras acumuladas en bodega:\n\n' +
-        '• *Nombre:* ' + envioNombre + ' (@' + instagramJoiner.replace('@', '') + ')\n' +
-        '• *Teléfono:* ' + envioTelefono + '\n' +
-        '• *Destino:* ' + envioCiudad + ' — ' + envioDireccion + '\n' +
-        '• *Método:* ' + envioMetodo + '\n\n' +
-        '*Artículos a enviar:*\n' + listaTexto + '\n\n' +
-        '• *Costo de envío:* $' + costoEnvioElegido.toFixed(2) + ' USD\n\n' +
-        'Confirmo que sigo a @atelierdehyun.';
-      const urlWsp = abrirChatLia(msgWsp);
-      setUrlWhatsappEnvio(urlWsp);
+      if (esEnvioCompartido) {
+        alert(`✅ Invitación enviada a ${emailCompanera}. Ella debe aceptarla desde su escritorio para confirmar el envío.`);
+      } else {
+        const msgWsp =
+          '¡Holis, Lia! Quiero solicitar el envío de mis compras acumuladas en bodega:\n\n' +
+          '• *Nombre:* ' + envioNombre + ' (@' + instagramJoiner.replace('@', '') + ')\n' +
+          '• *Teléfono:* ' + envioTelefono + '\n' +
+          '• *Destino:* ' + envioCiudad + ' — ' + envioDireccion + '\n' +
+          '• *Método:* ' + envioMetodo + '\n\n' +
+          '*Artículos a enviar:*\n' + listaTexto + '\n\n' +
+          '• *Costo de envío:* $' + costoEnvioElegido.toFixed(2) + ' USD\n\n' +
+          'Confirmo que sigo a @hyuneatelier.';
+        const urlWsp = abrirChatLia(msgWsp);
+        setUrlWhatsappEnvio(urlWsp);
+        window.location.href = urlWsp;
+      }
       setSeleccionadosEnvio({});
       await cargarMisPedidos();
-      window.location.href = urlWsp;
     } else alert('Error: ' + error.message);
     setEnviandoSolicitud(false);
   }
+
   if (loading) {
     return <div className="min-h-screen bg-[#FAF8F9] flex items-center justify-center font-mono text-xs text-zinc-400">✧ cargando tu cuenta y bodega... 🎀</div>;
   }
@@ -369,11 +484,17 @@ export default function MiEscritorioJoiner() {
 
   const hoy = new Date();
   hoy.setHours(0, 0, 0, 0);
-  const itemsCancelados = todosLosItems.filter((i) => i.estadoConfirmacion === 'Cancelado');
+  const diasParaVencer = (dueDate?: string | null): number | null => {
+    if (!dueDate) return null;
+    const limite = new Date(dueDate + 'T00:00:00');
+    if (Number.isNaN(limite.getTime())) return null;
+    return Math.ceil((limite.getTime() - hoy.getTime()) / (1000 * 60 * 60 * 24));
+  };
+
   const itemsUrgentes = todosLosItems.filter((i) => {
     if (i.estadoPago === 'Pagado' || i.estadoConfirmacion === 'Cancelado' || !i.dueDate) return false;
-    const limite = new Date(i.dueDate + 'T00:00:00');
-    return Math.ceil((limite.getTime() - hoy.getTime()) / (1000 * 60 * 60 * 24)) <= 3;
+    const d = diasParaVencer(i.dueDate);
+    return d !== null && d <= 3;
   });
 
   const inicialAvatar = (nombreJoiner || usuarioEmail).slice(0, 2).toUpperCase();
@@ -384,8 +505,7 @@ export default function MiEscritorioJoiner() {
   const totalPendientePagar = Math.max(0, itemsAPagarHoy.reduce((acc, i) => acc + i.precioTotal, 0) - totalAbonadoPendientes);
   const importeTransferencia = montoAbono.trim() === '' ? totalPendientePagar : Number(montoAbono);
   const importeValido = Number.isFinite(importeTransferencia) && importeTransferencia > 0 && importeTransferencia <= totalPendientePagar + 0.005;
-
-    return (
+  return (
     <div className="min-h-screen bg-[#FFF9FC] font-sans text-[#51434D] pb-24">
       {esAdminPreview && (
         <div className="bg-[#b85d8a] px-4 py-2 text-white">
@@ -401,11 +521,13 @@ export default function MiEscritorioJoiner() {
                 }}
                 className="rounded-lg bg-white px-2.5 py-1 text-xs font-extrabold text-[#493843]"
               >
-                {listaJoinersPreview.map((j) => (
-                  <option key={j.user_email} value={j.user_email}>
-                    {j.nombre_completo ? `${j.nombre_completo} (${j.user_email})` : j.user_email}
-                  </option>
-                ))}
+                {listaJoinersPreview
+                  .filter((j) => j.user_email !== 'liahwang1852@gmail.com')
+                  .map((j) => (
+                    <option key={j.user_email} value={j.user_email}>
+                      {j.nombre_completo ? `${j.nombre_completo} (${j.user_email})` : j.user_email}
+                    </option>
+                  ))}
               </select>
             </div>
             <Link href="/admin/centro" className="rounded-lg bg-white/20 px-3 py-1 font-extrabold hover:bg-white/30">
@@ -414,8 +536,8 @@ export default function MiEscritorioJoiner() {
           </div>
         </div>
       )}
-      <header className="sticky top-0 z-30 border-b border-[#F2DCE8] bg-[#FFFCFE]/95 backdrop-blur-md">
 
+      <header className="sticky top-0 z-30 border-b border-[#F2DCE8] bg-[#FFFCFE]/95 backdrop-blur-md">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#FCE6F0] text-xl">🎀</div>
@@ -430,12 +552,34 @@ export default function MiEscritorioJoiner() {
           </nav>
         </div>
       </header>
+
       <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 sm:py-8">
+        {invitacionesCompartidas.length > 0 && (
+          <div className="space-y-2">
+            {invitacionesCompartidas.map((inv) => (
+              <div key={inv.id} className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-amber-300 bg-amber-50 p-4 text-xs">
+                <div>
+                  <p className="font-black text-amber-950">🤝 {inv.nombre_completo || inv.user_email} te invitó a compartir envío</p>
+                  <p className="text-[11px] text-amber-800">Destino: {inv.ciudad} — {inv.direccion} ({inv.metodo_envio})</p>
+                </div>
+                <div className="flex gap-2">
+                  <button type="button" disabled={enviandoSolicitud} onClick={() => responderInvitacionCompartida(inv, true)} className="rounded-xl bg-emerald-600 px-3.5 py-2 font-extrabold text-white hover:bg-emerald-700">
+                    ✓ Aceptar envío
+                  </button>
+                  <button type="button" disabled={enviandoSolicitud} onClick={() => responderInvitacionCompartida(inv, false)} className="rounded-xl border border-rose-200 bg-white px-3 py-2 font-extrabold text-rose-600">
+                    ✕ Rechazar
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
         <section className="relative overflow-hidden rounded-[28px] border border-[#F0D7E4] bg-gradient-to-br from-[#FCEAF2] via-[#FFF5F8] to-[#F0F8F4] p-5 shadow-sm sm:p-7">
           <div className="flex flex-col justify-between gap-5 md:flex-row md:items-end">
             <div className="max-w-xl">
               <span className="inline-flex rounded-full border border-[#EBC9D9] bg-white/75 px-3 py-1 text-[10px] font-black uppercase text-[#B76C90]">Tu espacio personal</span>
-              <h1 className="mt-3 text-2xl font-black text-[#493744] sm:text-3xl">{nombreJoiner.trim().split(' ') || 'bienvenida'}! <span className="text-[#D889AA]">♡</span></h1>
+              <h1 className="mt-3 text-2xl font-black text-[#493744] sm:text-3xl">Hola, {nombreJoiner.trim().split(' ').at(0) || 'bienvenida'}! <span className="text-[#D889AA]">♡</span></h1>
               <p className="mt-2 text-xs leading-6 text-[#806B79]">Revisa tus apartados, sube tus comprobantes y reúne tus compras para pedir envío.</p>
             </div>
             <div className="grid grid-cols-3 gap-2 sm:min-w-[330px]">
@@ -445,6 +589,12 @@ export default function MiEscritorioJoiner() {
             </div>
           </div>
         </section>
+
+        {itemsUrgentes.length > 0 && (
+          <div className="rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900">
+            <p className="font-black">🔔 Tienes {itemsUrgentes.length} artículo(s) por vencer pronto — realiza tu pago a tiempo para evitar fee extra por atraso.</p>
+          </div>
+        )}
 
         <div className="grid grid-cols-2 gap-2 rounded-2xl border border-[#F0DFE8] bg-white p-1.5 shadow-sm sm:inline-grid sm:min-w-[390px]">
           <button type="button" onClick={() => setVista('pedidos')} className={`flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-xs font-extrabold ${vista === 'pedidos' ? 'bg-[#D982A7] text-white' : 'text-[#94798A]'}`}>
@@ -476,13 +626,14 @@ export default function MiEscritorioJoiner() {
               <p className="mt-2 rounded-xl bg-white p-2 text-[10px]">Recuerda seguir a <strong>@atelierdehyun</strong> en Instagram para enviar tus proofs.</p>
             </section>
           </aside>
+
           <section className="min-w-0 space-y-4 lg:col-span-8">
             {vista === 'pedidos' ? (
               <>
                 {itemsSinPagar.length > 0 && (
                   <section className="rounded-[26px] border border-[#CFE6D9] bg-gradient-to-br from-[#F0FAF4] via-white to-[#FFF8F0] p-4 sm:p-5 shadow-sm space-y-3">
                     <h3 className="text-lg font-black text-[#435B4E]">Saldo pendiente: ${totalPendientePagar.toFixed(2)} USD</h3>
-                                        <div className="space-y-2 rounded-2xl border border-[#E2EEE6] bg-white/80 p-3">
+                    <div className="space-y-2 rounded-2xl border border-[#E2EEE6] bg-white/80 p-3">
                       <p className="text-[11px] font-extrabold text-[#5B7466]">Marca qué vas a pagar hoy y cuánto abonas a cada artículo:</p>
                       {itemsSinPagar.map((it) => {
                         const marcado = haySeleccionManualPago ? !!seleccionadosPago[it.idUnico] : true;
@@ -496,28 +647,21 @@ export default function MiEscritorioJoiner() {
                                 checked={marcado}
                                 onChange={(e) => {
                                   const base: Record<string, boolean> = {};
-                                  itemsSinPagar.forEach((x) => {
-                                    base[x.idUnico] = haySeleccionManualPago ? !!seleccionadosPago[x.idUnico] : true;
-                                  });
+                                  itemsSinPagar.forEach((x) => { base[x.idUnico] = haySeleccionManualPago ? !!seleccionadosPago[x.idUnico] : true; });
                                   base[it.idUnico] = e.target.checked;
                                   setSeleccionadosPago(base);
                                   const nuevosAbonos = { ...abonosPorItem };
-                                  if (e.target.checked && nuevosAbonos[it.idUnico] === undefined) {
-                                    nuevosAbonos[it.idUnico] = saldoItem.toFixed(2);
-                                  }
+                                  if (e.target.checked && nuevosAbonos[it.idUnico] === undefined) nuevosAbonos[it.idUnico] = saldoItem.toFixed(2);
                                   setAbonosPorItem(nuevosAbonos);
-                                  const sumaNueva = itemsSinPagar
-                                    .filter((x) => base[x.idUnico])
-                                    .reduce((s, x) => {
-                                      const salX = Math.max(0, x.precioTotal - Number(x.montoAbonado || 0));
-                                      const v = Number(nuevosAbonos[x.idUnico] ?? salX);
-                                      return s + (Number.isFinite(v) && v > 0 ? v : 0);
-                                    }, 0);
-                                  setMontoAbono(sumaNueva > 0 ? sumaNueva.toFixed(2) : '');
+                                  const suma = itemsSinPagar.filter((x) => base[x.idUnico]).reduce((s, x) => {
+                                    const salX = Math.max(0, x.precioTotal - Number(x.montoAbonado || 0));
+                                    const v = Number(nuevosAbonos[x.idUnico] ?? salX);
+                                    return s + (Number.isFinite(v) && v > 0 ? v : 0);
+                                  }, 0);
+                                  setMontoAbono(suma > 0 ? suma.toFixed(2) : '');
                                 }}
                                 className="h-4 w-4 accent-[#78A997]"
                               />
-                              {it.imagenUrl && <img src={it.imagenUrl} alt="" className="w-8 h-8 rounded-lg object-contain border shrink-0" />}
                               <div className="min-w-0">
                                 <p className="truncate font-bold text-[#594B56]">{it.productoNombre} ({it.detalleSlot})</p>
                                 <p className="text-[10px] text-[#9B8492] truncate">{it.goTitulo} · Debe ${saldoItem.toFixed(2)}</p>
@@ -535,12 +679,12 @@ export default function MiEscritorioJoiner() {
                                   onChange={(e) => {
                                     const nextAbonos = { ...abonosPorItem, [it.idUnico]: e.target.value };
                                     setAbonosPorItem(nextAbonos);
-                                    const sumaNueva = itemsAPagarHoy.reduce((s, x) => {
+                                    const suma = itemsAPagarHoy.reduce((s, x) => {
                                       const salX = Math.max(0, x.precioTotal - Number(x.montoAbonado || 0));
                                       const v = Number(nextAbonos[x.idUnico] ?? salX);
                                       return s + (Number.isFinite(v) && v > 0 ? v : 0);
                                     }, 0);
-                                    setMontoAbono(sumaNueva > 0 ? sumaNueva.toFixed(2) : '');
+                                    setMontoAbono(suma > 0 ? suma.toFixed(2) : '');
                                   }}
                                   className="w-20 rounded-lg border border-[#CFE6D9] bg-[#F8FCFA] px-2 py-1 text-right font-black text-[#435B4E]"
                                 />
@@ -550,85 +694,86 @@ export default function MiEscritorioJoiner() {
                         );
                       })}
                     </div>
-
-                    <input type="text" placeholder="Nombre del titular de la cuenta que transfiere" value={titularTransferencia} onChange={(e) => setTitularTransferencia(e.target.value)} className="w-full rounded-xl border border-[#DCE9E0] bg-white px-3 py-2.5 text-xs" />
-                    <input type="number" step="0.01" value={montoAbono} onChange={(e) => setMontoAbono(e.target.value)} placeholder={'Monto a abonar (ej. ' + totalPendientePagar.toFixed(2) + ')'} className="w-full rounded-xl border border-[#DCE9E0] bg-white px-3 py-2.5 text-xs" />
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <div>
+                        <label className="text-[10px] font-extrabold text-[#5B7466]">Fecha en que realizaste el pago *</label>
+                        <input type="date" value={fechaPagoInput} onChange={(e) => setFechaPagoInput(e.target.value)} className="mt-0.5 w-full rounded-xl border border-[#DCE9E0] bg-white px-3 py-2 text-xs font-bold" />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-extrabold text-[#5B7466]">N.° de comprobante / referencia *</label>
+                        <input type="text" placeholder="Ej. TRF-458732" value={numeroComprobante} onChange={(e) => setNumeroComprobante(e.target.value)} className="mt-0.5 w-full rounded-xl border border-[#DCE9E0] bg-white px-3 py-2 text-xs font-bold" />
+                      </div>
+                    </div>
+                    <input type="text" placeholder="Nombre del titular de la cuenta que transfiere *" value={titularTransferencia} onChange={(e) => setTitularTransferencia(e.target.value)} className="w-full rounded-xl border border-[#DCE9E0] bg-white px-3 py-2.5 text-xs" />
+                    <input type="number" step="0.01" value={montoAbono} onChange={(e) => setMontoAbono(e.target.value)} placeholder={'Monto total a abonar (ej. ' + totalPendientePagar.toFixed(2) + ')'} className="w-full rounded-xl border border-[#DCE9E0] bg-white px-3 py-2.5 text-xs" />
 
                     <div className="rounded-2xl border border-[#DCE9E0] bg-white p-3 space-y-2">
                       <label className="block text-[11px] font-extrabold text-[#5B7466]">Adjuntar comprobante · Foto o PDF</label>
                       <input type="file" accept="image/*,application/pdf" onChange={(e) => { setComprobanteFile(e.target.files ? e.target.files.item(0) : null); setMensajeComprobante(''); }} className="block w-full text-[11px]" />
-                      <button type="button" disabled={!comprobanteFile || subiendoComprobante || !importeValido} onClick={async () => {
-                        if (!comprobanteFile || !importeValido) return;
-                        const sessionResult = await supabase.auth.getSession();
-                        const token = sessionResult.data.session?.access_token;
-                        if (!token) { alert('Inicia sesión nuevamente.'); return; }
-                        setSubiendoComprobante(true); setMensajeComprobante('');
-                        try {
-                          let archivoFinal: File | Blob = comprobanteFile;
-                          let nombreFinal = comprobanteFile.name;
-                          if (comprobanteFile.type.startsWith('image/')) {
-                            try {
-                              const bmp = await createImageBitmap(comprobanteFile);
-                              const scale = bmp.width > 1400 ? 1400 / bmp.width : 1;
-                              const canvas = document.createElement('canvas');
-                              canvas.width = Math.round(bmp.width * scale);
-                              canvas.height = Math.round(bmp.height * scale);
-                              const ctx = canvas.getContext('2d');
-                              if (ctx) {
-                                ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
-                                const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, 'image/jpeg', 0.82));
-                                if (blob) { archivoFinal = blob; nombreFinal = 'comprobante.jpg'; }
-                              }
-                            } catch {}
-                          }
-                                                    const scopes = new Set(itemsAPagarHoy.map((i) => i.origen));
-                          const detallesLista = itemsAPagarHoy.map((i) => {
-                            const saldoI = Math.max(0, i.precioTotal - Number(i.montoAbonado || 0));
-                            const abonoI = Math.round(Number(abonosPorItem[i.idUnico] ?? saldoI) * 100) / 100;
-                            const claimBase = i.origen === 'GO' ? i.idUnico.replace(`-${usuarioEmail}`, '') : i.idUnico;
-                            return {
-                              idUnico: i.idUnico,
-                              claimKey: claimBase,
-                              origen: i.origen,
-                              goTitulo: i.goTitulo,
-                              productoNombre: i.productoNombre,
-                              slot: i.detalleSlot,
-                              imagenUrl: i.imagenUrl || null,
-                              monto: abonoI > 0 ? abonoI : saldoI,
-                            };
-                          });
-                          const resumenGos = detallesLista
-                            .map((d) => `${d.productoNombre} (${d.slot}) $${d.monto.toFixed(2)} [${d.goTitulo}]`)
-                            .join(' + ');
-                          const form = new FormData();
-                          form.append('file', archivoFinal, nombreFinal);
-                          form.append('scope', scopes.size > 1 ? 'MIXTO' : scopes.has('GO') ? 'GO' : 'SHOP');
-                          form.append('amount', String(importeTransferencia));
-                          form.append('goTitle', resumenGos || 'Pedido hyuneatelier');
-                          form.append('itemsDetalle', JSON.stringify(detallesLista));
-                          if (titularTransferencia.trim()) form.append('payerName', titularTransferencia.trim());
+                      <button
+                        type="button"
+                        disabled={!comprobanteFile || subiendoComprobante || !importeValido}
+                        onClick={async () => {
+                          if (!comprobanteFile || !importeValido) return;
+                          const refLimpia = numeroComprobante.trim();
+                          if (!refLimpia) return setMensajeComprobante('⚠️ Ingresa el N.° de comprobante / referencia.');
+                          if (!fechaPagoInput) return setMensajeComprobante('⚠️ Selecciona la fecha de pago.');
+                          if (!titularTransferencia.trim()) return setMensajeComprobante('⚠️ Ingresa el titular de la transferencia.');
 
-                          const response = await fetch('/api/proofs', { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form });
-                          const raw = await response.text();
-                          let resJson: any = {};
-                          try { resJson = JSON.parse(raw); } catch { throw new Error('Foto muy pesada o error de red. Intenta con captura de pantalla.'); }
-                          if (!response.ok) throw new Error(resJson.error || 'No se pudo subir el comprobante.');
-                          setMensajeComprobante('Comprobante recibido. Ya puedes avisarnos por WhatsApp ♡');
-                          setComprobanteFile(null);
-                        } catch (err: any) { setMensajeComprobante('⚠️ ' + (err?.message || 'Error al subir comprobante.')); } finally { setSubiendoComprobante(false); }
-                      }} className="w-full rounded-xl bg-[#6EAA8D] px-4 py-2.5 text-xs font-black text-white disabled:opacity-50">
-                        {subiendoComprobante ? 'Subiendo comprobante…' : '1. Subir comprobante privado'}
+                          const dup = comprobantesPropios.some(
+                            (c) => String(c.status || '').toLowerCase() !== 'rechazado' && String(c.go_title || '').toLowerCase().includes(`ref: ${refLimpia.toLowerCase()}`)
+                          );
+                          if (dup) return setMensajeComprobante(`⚠️ Ya subiste un comprobante con el número "${refLimpia}".`);
+
+                          const sessionResult = await supabase.auth.getSession();
+                          const token = sessionResult.data.session?.access_token;
+                          if (!token) { alert('Inicia sesión nuevamente.'); return; }
+                          setSubiendoComprobante(true); setMensajeComprobante('');
+                          try {
+                            const scopes = new Set(itemsAPagarHoy.map((i) => i.origen));
+                            const detallesLista = itemsAPagarHoy.map((i) => {
+                              const saldoI = Math.max(0, i.precioTotal - Number(i.montoAbonado || 0));
+                              const abonoI = Math.round(Number(abonosPorItem[i.idUnico] ?? saldoI) * 100) / 100;
+                              const claimBase = i.origen === 'GO' ? i.idUnico.replace(`-${usuarioEmail}`, '') : i.idUnico;
+                              return {
+                                idUnico: i.idUnico,
+                                claimKey: claimBase,
+                                origen: i.origen,
+                                goTitulo: i.goTitulo,
+                                productoNombre: i.productoNombre,
+                                slot: i.detalleSlot,
+                                imagenUrl: i.imagenUrl || null,
+                                monto: abonoI > 0 ? abonoI : saldoI,
+                              };
+                            });
+                            const resumenHeader = `Fecha pago: ${fechaPagoInput} | Ref: ${refLimpia} | Titular: ${titularTransferencia.trim()}`;
+                            const form = new FormData();
+                            form.append('file', comprobanteFile, comprobanteFile.name);
+                            form.append('scope', scopes.size > 1 ? 'MIXTO' : scopes.has('GO') ? 'GO' : 'SHOP');
+                            form.append('amount', String(importeTransferencia));
+                            form.append('goTitle', resumenHeader);
+                            form.append('itemsDetalle', JSON.stringify(detallesLista));
+                            form.append('payerName', titularTransferencia.trim());
+
+                            const response = await fetch('/api/proofs', { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form });
+                            const raw = await response.text();
+                            let resJson: any = {};
+                            try { resJson = JSON.parse(raw); } catch { throw new Error('Foto muy pesada o error de red.'); }
+                            if (!response.ok) throw new Error(resJson.error || 'No se pudo subir el comprobante.');
+                            setMensajeComprobante('✅ Comprobante recibido correctamente en el sistema.');
+                            setComprobanteFile(null);
+                            setNumeroComprobante('');
+                          } catch (err: any) { setMensajeComprobante('⚠️ ' + (err?.message || 'Error al subir comprobante.')); } finally { setSubiendoComprobante(false); }
+                        }}
+                        className="w-full rounded-xl bg-[#6EAA8D] px-4 py-2.5 text-xs font-black text-white disabled:opacity-50"
+                      >
+                        {subiendoComprobante ? 'Subiendo comprobante…' : 'Subir comprobante'}
                       </button>
                       {mensajeComprobante && <p className="text-[11px] font-bold text-[#5B7466]">{mensajeComprobante}</p>}
                     </div>
-
-                    {mensajeComprobante.includes('Comprobante recibido') && (
-                      <a href={abrirChatLia('¡Hola, Lia! Ya subí mi comprobante de pago en hyuneatelier:\n• Nombre: ' + (nombreJoiner || usuarioEmail) + '\n• Titular: ' + (titularTransferencia || nombreJoiner || usuarioEmail) + '\n• Importe: $' + importeTransferencia.toFixed(2) + ' USD\n• Correo: ' + usuarioEmail)} className="flex w-full items-center justify-center rounded-xl bg-[#6EAA8D] px-4 py-3.5 text-xs font-black text-white">
-                        💬 2. Avisar por WhatsApp · ${importeTransferencia.toFixed(2)}
-                      </a>
-                    )}
                   </section>
                 )}
+
                 <div className="space-y-4">
                   {grupos.map((grupo) => (
                     <article key={grupo.titulo} className="rounded-[26px] border border-[#EFDFE8] bg-white p-4 shadow-sm space-y-2">
@@ -636,17 +781,38 @@ export default function MiEscritorioJoiner() {
                         <h3 className="text-sm font-black text-[#594553]">{grupo.titulo}</h3>
                         <span className="text-sm font-black text-[#594553]">${grupo.totalGrupo.toFixed(2)} USD</span>
                       </div>
-                      {grupo.items.map((item) => (
-                        <div key={item.idUnico} className="flex items-center justify-between gap-3 py-2 text-xs">
-                          <div>
-                            <p className="font-black text-[#554451]">
-  {item.productoNombre} {item.cantidad > 1 ? `(x${item.cantidad})` : ''}
-</p>
-                            <p className="text-[11px] text-[#B87595]">{item.detalleSlot} · {item.estadoPago}</p>
+                      {grupo.items.map((item) => {
+                        const dias = diasParaVencer(item.dueDate);
+                        return (
+                          <div key={item.idUnico} className="flex flex-wrap items-center justify-between gap-3 py-2 text-xs border-b last:border-b-0 border-[#faf0f5]">
+                            <div className="min-w-0 flex-1">
+                              <p className="font-black text-[#554451]">
+                                {item.productoNombre} {item.cantidad > 1 ? `(x${item.cantidad})` : ''}
+                              </p>
+                              <p className="text-[11px] text-[#B87595]">
+                                {item.detalleSlot} · {item.estadoPago}
+                                {item.estadoPago !== 'Pagado' && dias !== null && (
+                                  <span className="ml-1.5 font-extrabold text-amber-700">
+                                    · {dias < 0 ? '⚠️ Vencido (aplica fee)' : `Vence en ${dias} días`}
+                                  </span>
+                                )}
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span className="font-black">${item.precioTotal.toFixed(2)}</span>
+                              {item.estadoConfirmacion !== 'Cancelado' && item.estadoEnvio !== 'Enviado' && (
+                                <button
+                                  type="button"
+                                  onClick={() => { setItemCeder(item); setDestinoCeder(''); }}
+                                  className="rounded-lg border border-[#ebd5e2] bg-[#fff5fa] px-2.5 py-1 text-[10px] font-extrabold text-[#a4567d] hover:bg-[#fae8f1]"
+                                >
+                                  🔄 Ceder
+                                </button>
+                              )}
+                            </div>
                           </div>
-                          <span className="font-black">${item.precioTotal.toFixed(2)}</span>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </article>
                   ))}
                 </div>
@@ -659,83 +825,76 @@ export default function MiEscritorioJoiner() {
                   return (
                     <label key={item.idUnico} className="flex cursor-pointer items-center gap-3 rounded-2xl border border-[#E9EEE9] p-3 text-xs">
                       <input type="checkbox" checked={marcado} onChange={(e) => setSeleccionadosEnvio((prev) => ({ ...prev, [item.idUnico]: e.target.checked }))} className="h-4 w-4 accent-[#78A997]" />
-                      <span className="flex-1 font-bold">{item.productoNombre} ({item.goTitulo})</span>
+                      <span className="flex-1 font-bold">[{item.origen}] {item.productoNombre} ({item.goTitulo})</span>
                       <span className="rounded-full bg-[#E1F1E7] px-2.5 py-1 text-[9px] font-black text-[#54856D]">Listo ✓</span>
                     </label>
                   );
                 })}
-                {itemsPagadosEnCamino.length > 0 && (
-                  <div className="pt-3 border-t space-y-1 text-xs text-zinc-500">
-                    <p className="font-bold">En camino ({itemsPagadosEnCamino.length}):</p>
-                    {itemsPagadosEnCamino.map((item) => <p key={item.idUnico}>✈️ {item.productoNombre} — {item.estadoLogistica}</p>)}
+
+                <form onSubmit={handleSolicitarEnvioAcumulado} className="space-y-3 pt-4 border-t">
+                  <div className="grid grid-cols-2 gap-2">
+                    <button type="button" onClick={() => setEsEnvioCompartido(false)} className={`rounded-xl py-2.5 text-xs font-extrabold border ${!esEnvioCompartido ? 'bg-[#78A997] text-white border-[#78A997]' : 'bg-white text-[#5B7466]'}`}>
+                      🚚 Envío individual
+                    </button>
+                    <button type="button" onClick={() => setEsEnvioCompartido(true)} className={`rounded-xl py-2.5 text-xs font-extrabold border ${esEnvioCompartido ? 'bg-[#b85d8a] text-white border-[#b85d8a]' : 'bg-white text-[#8b647a]'}`}>
+                      🤝 Envío compartido
+                    </button>
                   </div>
-                )}
-                                <form onSubmit={handleSolicitarEnvioAcumulado} className="space-y-3 pt-4 border-t">
-                  <div className="rounded-2xl border border-[#DCEBE3] bg-[#F6FBF8] p-3.5 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <div>
-                        <p className="text-xs font-black text-[#435B4E]">➕ ¿Compraste artículos antes por WhatsApp?</p>
-                        <p className="text-[11px] text-[#6B8276]">Enlístalos aquí y sube una foto opcional para juntarlos en este mismo envío.</p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setItemsExtraWsp((prev) => [...prev, ''])}
-                        className="rounded-xl bg-[#78A997] px-3 py-1.5 text-[11px] font-extrabold text-white shrink-0"
-                      >
-                        + Añadir ítem
-                      </button>
-                    </div>
 
-                    <div className="space-y-1.5">
-                      {itemsExtraWsp.map((textoItem, idx) => (
-                        <div key={idx} className="flex items-center gap-1.5">
+                  {esEnvioCompartido && (
+                    <div className="rounded-2xl border border-pink-200 bg-[#fff5fa] p-3 space-y-1">
+                      <label className="text-[11px] font-black text-[#a4567d]">Correo o @instagram de la joiner con quien compartes *</label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="Ej. @amiga_go o amiga@gmail.com"
+                        value={companeraCompartido}
+                        onChange={(e) => setCompaneraCompartido(e.target.value)}
+                        className="w-full rounded-xl border border-[#ebd5e2] bg-white px-3 py-2 text-xs font-bold"
+                      />
+                      <p className="text-[10px] text-[#8d7684]">Ella deberá aceptar la invitación en su escritorio antes de que pase a despacho.</p>
+                    </div>
+                  )}
+
+                  <div className="rounded-2xl border border-[#DCEBE3] bg-[#F6FBF8] p-3.5 space-y-2">
+                    <label className="flex items-center gap-2 text-xs font-black text-[#435B4E] cursor-pointer">
+                      <input type="checkbox" checked={incluirFueraPagina} onChange={(e) => setIncluirFueraPagina(e.target.checked)} className="h-4 w-4 accent-[#78A997]" />
+                      <span>☑️ Incluir compras realizadas fuera de la página (IG / Google Form)</span>
+                    </label>
+
+                    {incluirFueraPagina && (
+                      <div className="space-y-2 pt-1">
+                        {itemsExtraWsp.map((textoItem, idx) => (
+                          <div key={idx} className="flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              placeholder={`Artículo externo ${idx + 1} (ej: PC Sunoo IG / Google Form)`}
+                              value={textoItem}
+                              onChange={(e) => setItemsExtraWsp((prev) => prev.map((v, i) => (i === idx ? e.target.value : v)))}
+                              className="flex-1 rounded-xl border border-[#D4E6DC] bg-white px-3 py-2 text-xs"
+                            />
+                            {idx === itemsExtraWsp.length - 1 && (
+                              <button type="button" onClick={() => setItemsExtraWsp((prev) => [...prev, ''])} className="rounded-xl bg-[#78A997] px-3 py-2 text-xs font-extrabold text-white">+</button>
+                            )}
+                          </div>
+                        ))}
+                        <label className="flex cursor-pointer items-center justify-center rounded-xl border border-dashed border-[#9BC2B0] bg-white px-3 py-2 text-xs font-bold text-[#4C7A65]">
                           <input
-                            type="text"
-                            placeholder={`Artículo ${idx + 1} (ej: PC Sunoo Ate, Álbum Karma...)`}
-                            value={textoItem}
-                            onChange={(e) =>
-                              setItemsExtraWsp((prev) =>
-                                prev.map((v, i) => (i === idx ? e.target.value : v))
-                              )
-                            }
-                            className="flex-1 rounded-xl border border-[#D4E6DC] bg-white px-3 py-2 text-xs"
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            disabled={subiendoFotoExtraWsp}
+                            onChange={(e) => {
+                              const f = e.target.files ? e.target.files.item(0) : null;
+                              if (f) subirFotoCompraPreviaWsp(f);
+                              e.target.value = '';
+                            }}
                           />
-                          {itemsExtraWsp.length > 1 && (
-                            <button
-                              type="button"
-                              onClick={() => setItemsExtraWsp((prev) => prev.filter((_, i) => i !== idx))}
-                              className="rounded-xl bg-rose-50 px-2.5 py-2 text-xs font-bold text-rose-600"
-                            >
-                              ✕
-                            </button>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-
-                    <div className="space-y-1.5 pt-1">
-                      <label className="flex cursor-pointer items-center justify-center rounded-xl border border-dashed border-[#9BC2B0] bg-white px-3 py-2 text-xs font-bold text-[#4C7A65]">
-                        <input
-                          type="file"
-                          accept="image/*"
-                          className="hidden"
-                          disabled={subiendoFotoExtraWsp}
-                          onChange={(e) => {
-                            const f = e.target.files ? e.target.files.item(0) : null;
-                            if (f) subirFotoCompraPreviaWsp(f);
-                            e.target.value = '';
-                          }}
-                        />
-                        {subiendoFotoExtraWsp ? 'Subiendo foto…' : '📸 Adjuntar foto de compras anteriores (opcional)'}
-                      </label>
-                      {fotoExtraWspUrl && (
-                        <div className="flex items-center gap-2 bg-white border rounded-xl p-2">
-                          <img src={fotoExtraWspUrl} alt="" className="w-12 h-12 rounded-lg object-contain border" />
-                          <span className="text-[11px] font-bold text-emerald-700 flex-1">✅ Foto adjuntada</span>
-                          <button type="button" onClick={() => setFotoExtraWspUrl('')} className="text-xs font-bold text-rose-500 px-2">Quitar</button>
-                        </div>
-                      )}
-                    </div>
+                          {subiendoFotoExtraWsp ? 'Subiendo foto…' : '📸 Adjuntar foto de compras fuera de la página (opcional)'}
+                        </label>
+                        {fotoExtraWspUrl && <p className="text-[11px] font-bold text-emerald-700">✅ Foto adjuntada</p>}
+                      </div>
+                    )}
                   </div>
 
                   <input type="text" required placeholder="Nombre quien recibe *" value={envioNombre} onChange={(e) => setEnvioNombre(e.target.value)} className="w-full rounded-xl border px-3 py-2.5 text-xs" />
@@ -746,22 +905,63 @@ export default function MiEscritorioJoiner() {
                     <option value="Provincias ($6.50)">Provincias ($6.50)</option>
                     <option value="Selva o Galápagos ($7.50)">Selva o Galápagos ($7.50)</option>
                   </select>
-                  <textarea required rows={2} placeholder="Dirección exacta *" value={envioDireccion} onChange={(e) => setEnvioDireccion(e.target.value)} className="w-full rounded-xl border px-3 py-2.5 text-xs" />
+                  <textarea required rows={2} placeholder="Dirección exacta o agencia Servientrega *" value={envioDireccion} onChange={(e) => setEnvioDireccion(e.target.value)} className="w-full rounded-xl border px-3 py-2.5 text-xs" />
                   <button
                     type="submit"
-                    disabled={enviandoSolicitud || (itemsMarcados.length === 0 && itemsExtraWsp.every((t) => !t.trim()))}
+                    disabled={enviandoSolicitud || (itemsMarcados.length === 0 && (!incluirFueraPagina || itemsExtraWsp.every((t) => !t.trim())))}
                     className="w-full rounded-full bg-[#78A997] py-3.5 text-xs font-black uppercase text-white disabled:opacity-50"
                   >
-                    {enviandoSolicitud ? 'Enviando…' : 'Confirmar solicitud de envío ♡'}
+                    {enviandoSolicitud ? 'Registrando formulario…' : 'Registrar formulario de envío ♡'}
                   </button>
-                  {urlWhatsappEnvio && <a href={urlWhatsappEnvio} className="block text-center rounded-full bg-[#25D366] py-3.5 text-xs font-black uppercase text-white">💬 Abrir WhatsApp ➔</a>}
                 </form>
 
+                {solicitudesPrevias.length > 0 && (
+                  <div className="space-y-2 border-t pt-3">
+                    <p className="text-xs font-black text-[#435B4E]">Mis formularios de envío ({solicitudesPrevias.length})</p>
+                    {solicitudesPrevias.map((sol) => (
+                      <div key={sol.id} className="rounded-2xl border border-[#E4EDE7] bg-[#F9FCFA] p-3 text-xs space-y-1">
+                        <div className="flex justify-between font-black">
+                          <span>{sol.tipo_servicio} · {sol.ciudad}</span>
+                          <span className="text-[#54856D]">{sol.estado_despacho}</span>
+                        </div>
+                        <p className="text-[11px] text-[#6B8276] whitespace-pre-line">{sol.articulos_incluidos}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </section>
             )}
           </section>
         </div>
       </main>
+
+      {itemCeder && (
+        <div onClick={() => setItemCeder(null)} className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <form onClick={(e) => e.stopPropagation()} onSubmit={handleConfirmarCederItem} className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl space-y-4">
+            <h3 className="text-base font-black text-[#493843]">🔄 Ceder artículo a otra joiner</h3>
+            <p className="text-xs text-[#8f7b87]">
+              Vas a transferir <strong>{itemCeder.productoNombre} ({itemCeder.detalleSlot})</strong> a otra cuenta registrada.
+            </p>
+            <div>
+              <label className="text-xs font-bold text-[#7a6773]">Correo electrónico o @instagram de quien recibe *</label>
+              <input
+                type="text"
+                required
+                placeholder="Ej. amiga@gmail.com o @cami_skz"
+                value={destinoCeder}
+                onChange={(e) => setDestinoCeder(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-[#eedce6] px-3 py-2.5 text-xs font-bold"
+              />
+            </div>
+            <div className="flex gap-2">
+              <button type="button" onClick={() => setItemCeder(null)} className="flex-1 rounded-xl border border-zinc-200 py-2.5 text-xs font-bold">Cancelar</button>
+              <button type="submit" disabled={cediendo} className="flex-1 rounded-xl bg-[#b85d8a] py-2.5 text-xs font-black text-white">
+                {cediendo ? 'Transfiriendo…' : 'Confirmar cesión'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
