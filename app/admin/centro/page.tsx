@@ -94,13 +94,31 @@ export default function PagosAdminPage() {
         fetch('/api/data/pedidos', { headers, cache: 'no-store' }),
         fetch('/api/data/tienda_productos', { headers, cache: 'no-store' }),
       ]);
-          const opsData = await rOps.json().catch(() => ({}));
-    const listaComps =
-      opsData?.collections?.comprobantes_pago ??
-      opsData?.comprobantes_pago ??
-      opsData?.data ??
-      [];
-    setProofs(Array.isArray(listaComps) ? listaComps : []);
+                const opsData = await rOps.json().catch(() => ({}));
+      const extraerComprobantes = (obj: any): ProofRecord[] => {
+        if (Array.isArray(obj)) return obj;
+        if (!obj || typeof obj !== 'object') return [];
+        if (Array.isArray(obj.comprobantes_pago)) return obj.comprobantes_pago;
+        if (Array.isArray(obj.data)) return obj.data;
+        if (obj.data && Array.isArray(obj.data.comprobantes_pago)) return obj.data.comprobantes_pago;
+        if (obj.collections && Array.isArray(obj.collections.comprobantes_pago)) return obj.collections.comprobantes_pago;
+        if (obj.results && Array.isArray(obj.results.comprobantes_pago)) return obj.results.comprobantes_pago;
+        for (const val of Object.values(obj)) {
+          if (Array.isArray(val) && val.length > 0 && (val[0] as any)?.owner_email) return val as ProofRecord[];
+          if (val && typeof val === 'object' && Array.isArray((val as any).comprobantes_pago)) {
+            return (val as any).comprobantes_pago;
+          }
+        }
+        return [];
+      };
+      let listaComps = extraerComprobantes(opsData);
+      if (listaComps.length === 0) {
+        const rDirect = await fetch('/api/data/comprobantes_pago', { headers, cache: 'no-store' });
+        const jDirect = await rDirect.json().catch(() => ({}));
+        if (Array.isArray(jDirect?.data)) listaComps = jDirect.data;
+      }
+      setProofs(listaComps);
+
       setPerfiles((await rPerf.json().catch(() => ({})))?.data || []);
       setGos((await rGos.json().catch(() => ({})))?.data || []);
       setProductosGo((await rProdsGo.json().catch(() => ({})))?.data || []);
