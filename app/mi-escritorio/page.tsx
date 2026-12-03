@@ -395,6 +395,12 @@ const [tabPagos, setTabPagos] = useState<'TODOS' | 'GO' | 'SHOP'>('TODOS');
   }
   const todosLosItems = grupos.flatMap((g) => g.items).filter((i) => i.estadoConfirmacion !== 'Cancelado');
 const itemsSinPagar = todosLosItems.filter((i) => i.estadoPago !== 'Pagado');
+const itemsPagadosTodos = todosLosItems.filter((i) => i.estadoPago === 'Pagado' && i.estadoEnvio !== 'Enviado');
+const itemsPagadosEnBodega = itemsPagadosTodos.filter((i) => i.origen === 'SHOP' || i.estadoLogistica === 'Llegó a hyuneatelier');
+const itemsPagadosEnCamino = itemsPagadosTodos.filter((i) => i.origen === 'GO' && i.estadoLogistica !== 'Llegó a hyuneatelier');
+const itemsMarcados = itemsPagadosEnBodega.filter((i) => seleccionadosEnvio[i.idUnico]);
+const costoEnvioElegido = PRECIOS_ENVIO[envioMetodo] ?? 0;
+
 
   async function handleSolicitarEnvioAcumulado(e: React.FormEvent) {
     e.preventDefault();
