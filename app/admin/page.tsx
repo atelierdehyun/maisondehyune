@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { firebaseAuth } from '@/lib/firebaseClient';
+import AdminShell from '@/components/AdminShell';
 
 type ResumenCanal = {
   unidades: number;
@@ -26,6 +27,9 @@ export default function AdminDashboard() {
   const [resumenShop, setResumenShop] = useState<ResumenCanal>({ unidades: 0, total: 0, cobrado: 0, pendiente: 0 });
   const [desgloseGos, setDesgloseGos] = useState<FilaDesglose[]>([]);
   const [desgloseShop, setDesgloseShop] = useState<FilaDesglose[]>([]);
+  const [pagosPendientes, setPagosPendientes] = useState<any[]>([]);
+  const [enviosPendientes, setEnviosPendientes] = useState<any[]>([]);
+  const [enBodegaCount, setEnBodegaCount] = useState(0);
 
   const cargarCuentas = useCallback(async () => {
     setCargando(true);
@@ -36,18 +40,29 @@ export default function AdminDashboard() {
       if (!token) throw new Error('Inicia sesión con tu cuenta administradora.');
 
       const headers = { Authorization: `Bearer ${token}` };
-      const [resGos, resProds, resSegs, resPeds] = await Promise.all([
+      const [resGos, resProds, resSegs, resPeds, resComps, resEnvios] = await Promise.all([
         fetch('/api/data/gos', { headers, cache: 'no-store' }),
         fetch('/api/data/productos', { headers, cache: 'no-store' }),
         fetch('/api/data/seguimiento_claims', { headers, cache: 'no-store' }),
         fetch('/api/data/pedidos', { headers, cache: 'no-store' }),
+        fetch('/api/data/comprobantes_pago', { headers, cache: 'no-store' }),
+        fetch('/api/data/solicitudes_envio', { headers, cache: 'no-store' }),
       ]);
 
       const gosList = (await resGos.json().catch(() => ({})))?.data || [];
       const prodsList = (await resProds.json().catch(() => ({})))?.data || [];
       const segsList = (await resSegs.json().catch(() => ({})))?.data || [];
       const pedsList = (await resPeds.json().catch(() => ({})))?.data || [];
+      const compsList = (await resComps.json().catch(() => ({})))?.data || [];
+      const enviosList = (await resEnvios.json().catch(() => ({})))?.data || [];
 
+      setPagosPendientes(
+        compsList.filter((c: any) => !['verificado', 'aprobado', 'rechazado'].includes(String(c.status || '').toLowerCase()))
+      );
+      setEnviosPendientes(
+        enviosList.filter((s: any) => !['enviado', 'entregado', 'rechazado por compañera'].includes(String(s.estado_despacho || '').toLowerCase()))
+      );
+      setEnBodegaCount(pedsList.filter((p: any) => p.estado_pago === 'Pagado' && p.estado_envio !== 'Enviado').length);
       const mapaSeg: Record<string, any> = {};
       segsList.forEach((s: any) => {
         if (s?.claim_key && s?.user_email) {
@@ -155,6 +170,7 @@ export default function AdminDashboard() {
       setCargando(false);
     }
   }, []);
+
   useEffect(() => {
     cargarCuentas();
   }, [cargarCuentas]);
@@ -163,60 +179,102 @@ export default function AdminDashboard() {
   const granTotal = resumenGo.total + resumenShop.total;
   const granCobrado = resumenGo.cobrado + resumenShop.cobrado;
   const granPendiente = resumenGo.pendiente + resumenShop.pendiente;
-
   return (
-    <main className="min-h-screen bg-[#fff9fc] px-4 py-7 text-[#594653] sm:px-7 lg:px-9">
-      <div className="mx-auto max-w-5xl space-y-6">
-        <header className="flex flex-wrap items-center justify-between gap-4 rounded-[30px] border border-[#f0e3eb] bg-white px-5 py-6 shadow-sm sm:px-8">
-          <div className="flex items-center gap-3">
-            <span className="grid h-12 w-12 place-items-center rounded-2xl bg-[#faeaf2] text-2xl">🎀</span>
-            <div>
-              <p className="text-[10px] font-black uppercase tracking-[.22em] text-[#c17b9d]">Hyuneatelier · workspace</p>
-              <h1 className="text-2xl font-black tracking-tight text-[#514653] sm:text-3xl">Centro de administración</h1>
-              <p className="mt-1 text-sm text-[#9a8793]">Tus espacios de trabajo y resumen de ventas en tiempo real.</p>
-            </div>
+    <AdminShell pagosPendientes={pagosPendientes.length} enviosPendientes={enviosPendientes.length}>
+      <div className="space-y-6">
+        <header className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-black tracking-tight text-[#493744] sm:text-3xl">¡Hola, Isa! ♡</h1>
+            <p className="mt-0.5 text-xs sm:text-sm text-[#8d7684]">
+              Aquí puedes gestionar pedidos, pagos, envíos y tus joiners.
+            </p>
           </div>
           <button
             type="button"
             onClick={cargarCuentas}
             disabled={cargando}
-            className="rounded-2xl bg-[#f8e8f0] px-4 py-2.5 text-xs font-black text-[#a4567d] hover:bg-[#f2d8e6] disabled:opacity-50"
+            className="rounded-2xl border border-[#f0dce7] bg-white px-4 py-2.5 text-xs font-black text-[#a4567d] shadow-sm hover:bg-[#fff5fa] disabled:opacity-50"
           >
-            {cargando ? 'Calculando…' : '↻ Actualizar cuentas'}
+            {cargando ? 'Actualizando…' : '↻ Actualizar todo'}
           </button>
         </header>
 
-        <section className="grid gap-4 md:grid-cols-2">
-          <Link
-            href="/admin/shop"
-            className="group rounded-[28px] border border-[#f0e3eb] bg-white p-5 shadow-[0_5px_20px_rgba(89,58,75,.04)] transition hover:-translate-y-1 hover:shadow-[0_12px_30px_rgba(89,58,75,.09)]"
-          >
-            <div className="flex items-center justify-between">
-              <span className="grid h-12 w-12 place-items-center rounded-2xl bg-[#faeaf2] text-2xl">🛍️</span>
-              <span className="text-xs font-black text-[#a4567d]">{resumenShop.unidades} vendidos · ${resumenShop.total.toFixed(2)}</span>
-            </div>
-            <h2 className="mt-4 text-lg font-black text-[#a4567d]">SHOP</h2>
-            <p className="mt-1 text-sm text-[#8c7b87]">Productos, precios, stock, fotografías y pedidos de la tienda.</p>
-            <p className="mt-4 border-t border-[#f5edf1] pt-3 text-xs font-bold text-[#b16d90]">Abrir Shop ↗</p>
+        <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+          <Link href="/admin/centro" className="rounded-3xl border border-[#f0dce7] bg-white p-4 shadow-sm hover:border-[#d982a7]">
+            <p className="text-[11px] font-bold text-[#8d7684]">💳 Pagos por verificar</p>
+            <p className="mt-1.5 text-2xl font-black text-[#b85d8a]">{pagosPendientes.length}</p>
           </Link>
-
-          <Link
-            href="/admin/gos"
-            className="group rounded-[28px] border border-[#f0e3eb] bg-white p-5 shadow-[0_5px_20px_rgba(89,58,75,.04)] transition hover:-translate-y-1 hover:shadow-[0_12px_30px_rgba(89,58,75,.09)]"
-          >
-            <div className="flex items-center justify-between">
-              <span className="grid h-12 w-12 place-items-center rounded-2xl bg-[#eaf6f0] text-2xl">📦</span>
-              <span className="text-xs font-black text-[#528c72]">{resumenGo.unidades} claims · ${resumenGo.total.toFixed(2)}</span>
-            </div>
-            <h2 className="mt-4 text-lg font-black text-[#528c72]">GOs</h2>
-            <p className="mt-1 text-sm text-[#8c7b87]">Group Orders, artículos, integrantes, claims y envíos.</p>
-            <p className="mt-4 border-t border-[#f5edf1] pt-3 text-xs font-bold text-[#528c72]">Abrir GOs ↗</p>
+          <Link href="/admin/envios" className="rounded-3xl border border-[#e2efe8] bg-white p-4 shadow-sm hover:border-[#78a997]">
+            <p className="text-[11px] font-bold text-[#5b7466]">🚚 Envíos por verificar</p>
+            <p className="mt-1.5 text-2xl font-black text-[#528c72]">{enviosPendientes.length}</p>
           </Link>
+          <div className="rounded-3xl border border-[#f0dce7] bg-white p-4 shadow-sm">
+            <p className="text-[11px] font-bold text-[#8d7684]">📦 Shop en bodega</p>
+            <p className="mt-1.5 text-2xl font-black text-[#493744]">{enBodegaCount}</p>
+          </div>
+          <div className="rounded-3xl border border-[#f0dce7] bg-white p-4 shadow-sm">
+            <p className="text-[11px] font-bold text-[#8d7684]">🛍️ Pedidos activos</p>
+            <p className="mt-1.5 text-2xl font-black text-[#493744]">{granUnidades}</p>
+            <p className="text-[10px] text-[#9a8793]">GOs: {resumenGo.unidades} · Shop: {resumenShop.unidades}</p>
+          </div>
+          <div className="col-span-2 sm:col-span-1 rounded-3xl border border-amber-200 bg-amber-50/70 p-4 shadow-sm">
+            <p className="text-[11px] font-bold text-amber-800">💰 Saldo por cobrar</p>
+            <p className="mt-1.5 text-2xl font-black text-amber-900">${granPendiente.toFixed(2)}</p>
+          </div>
         </section>
 
+        {(pagosPendientes.length > 0 || enviosPendientes.length > 0) && (
+          <section className="rounded-[28px] border border-[#f0dce7] bg-white p-5 shadow-sm space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-black text-[#493744]">Pendientes por revisar</h2>
+              <Link href="/admin/centro" className="text-xs font-extrabold text-[#b85d8a]">Ver pagos ›</Link>
+            </div>
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              {pagosPendientes.slice(0, 2).map((p: any) => (
+                <Link key={p.id} href="/admin/centro" className="flex items-center justify-between rounded-2xl border border-[#f4e6ee] bg-[#fff9fc] p-3 text-xs hover:border-[#d982a7]">
+                  <div>
+                    <p className="font-black text-[#493744]">💳 {p.payer_name || p.owner_email}</p>
+                    <p className="font-extrabold text-[#b85d8a]">${Number(p.amount || 0).toFixed(2)} USD</p>
+                  </div>
+                  <span className="rounded-full bg-amber-100 px-2.5 py-1 text-[10px] font-extrabold text-amber-800">Por verificar ›</span>
+                </Link>
+              ))}
+              {enviosPendientes.slice(0, 2).map((s: any) => (
+                <Link key={s.id} href="/admin/envios" className="flex items-center justify-between rounded-2xl border border-[#e4EDE7] bg-[#F6FBF8] p-3 text-xs hover:border-[#78a997]">
+                  <div>
+                    <p className="font-black text-[#435B4E]">🚚 {s.nombre_completo || s.user_email}</p>
+                    <p className="text-[11px] text-[#5B7466]">{s.ciudad} · {s.metodo_envio}</p>
+                  </div>
+                  <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-[10px] font-extrabold text-emerald-800">Revisar ›</span>
+                </Link>
+              ))}
+            </div>
+          </section>
+        )}
+
+        <section className="space-y-2.5">
+          <h2 className="text-sm font-black text-[#493744]">Accesos rápidos</h2>
+          <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5">
+            {[
+              { href: '/admin/gos', icon: '🧸', label: 'GOs', sub: `${resumenGo.unidades} claims` },
+              { href: '/admin/shop', icon: '🛍️', label: 'Shop', sub: `${resumenShop.unidades} ventas` },
+              { href: '/admin/centro', icon: '💳', label: 'Pagos', sub: `${pagosPendientes.length} pend.` },
+              { href: '/admin/envios', icon: '🚚', label: 'Envíos', sub: `${enviosPendientes.length} pend.` },
+              { href: '/admin/joiners', icon: '👥', label: 'Joiners', sub: 'Perfiles' },
+              { href: '/mi-escritorio', icon: '👁️', label: 'Vista Joiner', sub: 'Simular' },
+            ].map((card) => (
+              <Link key={card.href} href={card.href} className="flex flex-col items-center rounded-3xl border border-[#f0dce7] bg-white p-3.5 text-center shadow-sm hover:-translate-y-0.5 hover:border-[#d982a7] transition">
+                <span className="grid h-10 w-10 place-items-center rounded-2xl bg-[#FCEAF2] text-lg">{card.icon}</span>
+                <p className="mt-2 text-xs font-black text-[#493744]">{card.label}</p>
+                <p className="text-[10px] text-[#967E8D]">{card.sub}</p>
+              </Link>
+            ))}
+          </div>
+        </section>
         {error && (
           <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs font-bold text-rose-700">{error}</div>
         )}
+
         <section className="rounded-[30px] border border-[#f0e3eb] bg-white p-5 sm:p-7 space-y-5 shadow-sm">
           <div>
             <p className="text-[10px] font-black uppercase tracking-[.22em] text-[#c17b9d]">Contabilidad · Hyuneatelier</p>
@@ -297,6 +355,6 @@ export default function AdminDashboard() {
           </div>
         </section>
       </div>
-    </main>
+    </AdminShell>
   );
 }
