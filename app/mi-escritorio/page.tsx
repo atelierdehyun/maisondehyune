@@ -45,6 +45,9 @@ type GrupoGoEscritorio = {
 
 export default function MiEscritorioJoiner() {
   const [vista, setVista] = useState<'pedidos' | 'bodega'>('pedidos');
+const [seccionActiva, setSeccionActiva] = useState<'inicio' | 'compras' | 'pagar' | 'bodega'>('inicio');
+const [tabCompras, setTabCompras] = useState<'TODOS' | 'GO' | 'SHOP'>('TODOS');
+const [tabPagos, setTabPagos] = useState<'TODOS' | 'GO' | 'SHOP'>('TODOS');
   const [usuarioEmail, setUsuarioEmail] = useState('');
   const [esAdminPreview, setEsAdminPreview] = useState(false);
   const [listaJoinersPreview, setListaJoinersPreview] = useState<Array<{ user_email: string; nombre_completo?: string; usuario_red?: string }>>([]);
@@ -511,9 +514,6 @@ export default function MiEscritorioJoiner() {
     .filter((d): d is number => d !== null)
     .sort((a, b) => a - b)
     .at(0) ?? null;
-    const [seccionActiva, setSeccionActiva] = useState<'inicio' | 'compras' | 'pagar' | 'bodega'>('inicio');
-  const [tabCompras, setTabCompras] = useState<'TODOS' | 'GO' | 'SHOP'>('TODOS');
-  const [tabPagos, setTabPagos] = useState<'TODOS' | 'GO' | 'SHOP'>('TODOS');
 
   const itemsCompraVisibles = todosLosItems.filter((i) => (tabCompras === 'TODOS' ? true : i.origen === tabCompras));
   const itemsPagoVisibles = itemsSinPagar.filter((i) => (tabPagos === 'TODOS' ? true : i.origen === tabPagos));
@@ -823,7 +823,7 @@ export default function MiEscritorioJoiner() {
                               </span>
                             )}
 
-                            {it.estadoConfirmacion !== 'Cancelado' && item.estadoEnvio !== 'Enviado' && (
+                            {it.estadoConfirmacion !== 'Cancelado' && it.estadoEnvio !== 'Enviado' && (
                               <button
                                 type="button"
                                 onClick={() => { setItemCeder(it); setDestinoCeder(''); }}
