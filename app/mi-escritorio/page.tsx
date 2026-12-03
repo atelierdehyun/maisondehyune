@@ -393,14 +393,8 @@ const [tabPagos, setTabPagos] = useState<'TODOS' | 'GO' | 'SHOP'>('TODOS');
       setSubiendoFotoExtraWsp(false);
     }
   }
-  const todosLosItems = grupos.flatMap((g) => g.items);
-  const itemsPagadosTodos = todosLosItems.filter(
-    (i) => i.estadoPago === 'Pagado' && i.estadoConfirmacion !== 'Cancelado' && i.estadoEnvio !== 'Enviado'
-  );
-  const itemsPagadosEnBodega = itemsPagadosTodos.filter((i) => i.origen === 'SHOP' || i.estadoLogistica === 'Llegó a hyuneatelier');
-  const itemsPagadosEnCamino = itemsPagadosTodos.filter((i) => i.origen === 'GO' && i.estadoLogistica !== 'Llegó a hyuneatelier');
-  const itemsMarcados = itemsPagadosEnBodega.filter((i) => seleccionadosEnvio[i.idUnico]);
-  const costoEnvioElegido = PRECIOS_ENVIO[envioMetodo] ?? 0;
+  const todosLosItems = grupos.flatMap((g) => g.items).filter((i) => i.estadoConfirmacion !== 'Cancelado');
+const itemsSinPagar = todosLosItems.filter((i) => i.estadoPago !== 'Pagado');
 
   async function handleSolicitarEnvioAcumulado(e: React.FormEvent) {
     e.preventDefault();
@@ -496,13 +490,6 @@ const [tabPagos, setTabPagos] = useState<'TODOS' | 'GO' | 'SHOP'>('TODOS');
     return Math.ceil((limite.getTime() - hoy.getTime()) / (1000 * 60 * 60 * 24));
   };
 
-  const todosLosItems = grupos.flatMap((g) => g.items).filter((i) => i.estadoConfirmacion !== 'Cancelado');
-  const itemsSinPagar = todosLosItems.filter((i) => i.estadoPago !== 'Pagado');
-  const itemsPagadosTodos = todosLosItems.filter((i) => i.estadoPago === 'Pagado' && i.estadoEnvio !== 'Enviado');
-  const itemsPagadosEnBodega = itemsPagadosTodos.filter((i) => i.origen === 'SHOP' || i.estadoLogistica === 'Llegó a hyuneatelier');
-  const itemsPagadosEnCamino = itemsPagadosTodos.filter((i) => i.origen === 'GO' && i.estadoLogistica !== 'Llegó a hyuneatelier');
-  const itemsMarcados = itemsPagadosEnBodega.filter((i) => seleccionadosEnvio[i.idUnico]);
-  const costoEnvioElegido = PRECIOS_ENVIO[envioMetodo] ?? 0;
 
   const itemsUrgentes = itemsSinPagar.filter((i) => {
     const d = diasParaVencer(i.dueDate);
