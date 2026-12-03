@@ -274,18 +274,25 @@ export default function PagosAdminPage() {
 
     return resultado;
   }, [proofActivo, gos, productosGo, seguimientos, pedidosShop, productosShop]);
-      useEffect(() => {
+        useEffect(() => {
     if (!proofActivo) return;
     const monto = Number(proofActivo.amount || 0);
     setMontoRecibidoInput(String(monto.toFixed(2)));
-    const detalleKeys = new Set((proofActivo.items_detalle || []).map((d: any) => String(d.claim_key || d.key || '')));
+    const detalleKeys = new Set(
+      (proofActivo.items_detalle || [])
+        .map((d: any) => String(d.claimKey || d.claim_key || d.pedidoId || d.key || ''))
+        .filter(Boolean)
+    );
     const refTexto = String(proofActivo.go_title || '').toLowerCase().trim();
     const scopeProof = String(proofActivo.scope || '').toUpperCase();
     const sel: Record<string, boolean> = {};
 
     if (detalleKeys.size > 0) {
       itemsDelProofActivo.forEach((it) => {
-        sel[it.key] = detalleKeys.has(it.claimKey || '') || detalleKeys.has(it.key);
+        sel[it.key] =
+          detalleKeys.has(it.claimKey || '') ||
+          detalleKeys.has(String(it.pedidoId || '')) ||
+          detalleKeys.has(it.key);
       });
     } else {
       const ordenados = [...itemsDelProofActivo].sort((a, b) => {
@@ -317,6 +324,7 @@ export default function PagosAdminPage() {
     }
     setItemsSeleccionados(sel);
   }, [proofActivo?.id]);
+
 
 
   const eliminarComprobanteDuplicado = async (proofId: string) => {
@@ -661,22 +669,46 @@ export default function PagosAdminPage() {
                     </div>
                   )}
 
+                                   <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                    <span className="rounded-full bg-[#f8e8f0] px-3 py-1 font-extrabold text-[#a4567d]">
+                      📅 Subido: {proofActivo.created_at ? new Date(proofActivo.created_at).toLocaleString('es-EC', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'Sin fecha'}
+                    </span>
+                    {(proofActivo as any).reviewed_at && (
+                      <span className="rounded-full bg-emerald-50 px-3 py-1 font-extrabold text-emerald-700">
+                        ✅ Revisado: {new Date((proofActivo as any).reviewed_at).toLocaleString('es-EC', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                      </span>
+                    )}
+                    <span className={`rounded-full px-3 py-1 font-extrabold ${saldoPendienteCalc <= 0.01 && subtotalSeleccionado > 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+                      {saldoPendienteCalc <= 0.01 && subtotalSeleccionado > 0 ? '✅ Pago completo' : '🟡 Abono parcial'}
+                    </span>
+                  </div>
+
                   {(proofActivo.go_title || (Array.isArray(proofActivo.items_detalle) && proofActivo.items_detalle.length > 0)) && (
                     <div className="rounded-2xl border border-[#f2e4ec] bg-[#fffafd] p-3.5 space-y-1.5">
-                      <p className="text-[10px] font-black uppercase text-[#b16d90]">💬 Qué indicó la clienta que está pagando</p>
+                      <p className="text-[10px] font-black uppercase text-[#b16d90]">💬 Qué eligió la clienta al pagar</p>
                       {proofActivo.go_title && (
                         <p className="text-xs font-bold text-[#594653] whitespace-pre-line">{proofActivo.go_title}</p>
                       )}
                       {Array.isArray(proofActivo.items_detalle) && proofActivo.items_detalle.length > 0 && (
-                        <ul className="pt-1 space-y-0.5 text-[11px] text-[#7a6773]">
-                          {proofActivo.items_detalle.map((d: any, idx: number) => (
-                            <li key={idx}>• {d.nombre || d.producto_nombre || d.label || JSON.stringify(d)}</li>
-                          ))}
+                        <ul className="pt-1 space-y-1 text-xs text-[#594653]">
+                          {proofActivo.items_detalle.map((d: any, idx: number) => {
+                            const nom = d.productoNombre || d.nombre || d.producto_nombre || 'Artículo';
+                            const slotTxt = d.slot || d.integrante || '';
+                            const goTxt = d.goTitulo || d.go_title || '';
+                            const valNum = Number(d.monto ?? d.total ?? d.precio ?? 0);
+                            return (
+                              <li key={idx} className="flex items-center justify-between gap-2 rounded-xl bg-white border border-[#f2e4ec] px-2.5 py-1.5">
+                                <span className="font-bold">
+                                  • {nom} {slotTxt ? `(${slotTxt})` : ''} {goTxt ? `· ${goTxt}` : ''}
+                                </span>
+                                {valNum > 0 && <span className="font-black text-[#b34c80] shrink-0">${valNum.toFixed(2)}</span>}
+                              </li>
+                            );
+                          })}
                         </ul>
                       )}
                     </div>
                   )}
-
 
                   <div className="grid gap-4 md:grid-cols-12">
                     <div className="md:col-span-7 space-y-2">
@@ -687,7 +719,10 @@ export default function PagosAdminPage() {
                         </p>
                       ) : (
                         <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
-                          {itemsDelProofActivo.map((it) => {
+                          {[...itemsDelProofActivo]
+                            .sort((a, b) => (itemsSeleccionados[b.key] ? 1 : 0) - (itemsSeleccionados[a.key] ? 1 : 0))
+                            .map((it) => {
+
                             const marcado = Boolean(itemsSeleccionados[it.key]);
                             const falta = Math.max(0, it.total - it.abonadoPrevio);
                             return (
