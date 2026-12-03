@@ -463,7 +463,7 @@ export async function PATCH(request: Request) {
     const reviewer = clean(admin.email, 180).toLowerCase();
 
     // Si se marca como Verificado y aún no había sido acreditado, acreditamos el dinero al pedido del joiner
-        if (status === 'Verificado' && !proof.credited_at) {
+        if (status === 'Verificado' && !proof.credited_at && !body?.skipAutoCredit) {
       const joinerEmail = clean(proof.owner_email, 180).toLowerCase();
       const scope = clean(proof.scope, 20).toUpperCase() === 'SHOP' ? 'SHOP' : 'GO';
       const amount = Math.round(Number(proof.amount || 0) * 100) / 100;
