@@ -274,12 +274,13 @@ export default function PagosAdminPage() {
 
     return resultado;
   }, [proofActivo, gos, productosGo, seguimientos, pedidosShop, productosShop]);
-    useEffect(() => {
+      useEffect(() => {
     if (!proofActivo) return;
     const monto = Number(proofActivo.amount || 0);
     setMontoRecibidoInput(String(monto.toFixed(2)));
     const detalleKeys = new Set((proofActivo.items_detalle || []).map((d: any) => String(d.claim_key || d.key || '')));
     const refTexto = String(proofActivo.go_title || '').toLowerCase().trim();
+    const scopeProof = String(proofActivo.scope || '').toUpperCase();
     const sel: Record<string, boolean> = {};
 
     if (detalleKeys.size > 0) {
@@ -288,15 +289,25 @@ export default function PagosAdminPage() {
       });
     } else {
       const ordenados = [...itemsDelProofActivo].sort((a, b) => {
-        const aMatch = refTexto && refTexto.includes(a.tituloGrupo.toLowerCase()) ? 1 : 0;
-        const bMatch = refTexto && refTexto.includes(b.tituloGrupo.toLowerCase()) ? 1 : 0;
-        return bMatch - aMatch;
+        const aScope = scopeProof === 'SHOP' ? (a.origen === 'SHOP' ? 2 : 0) : scopeProof === 'GO' ? (a.origen === 'GO' ? 2 : 0) : 1;
+        const bScope = scopeProof === 'SHOP' ? (b.origen === 'SHOP' ? 2 : 0) : scopeProof === 'GO' ? (b.origen === 'GO' ? 2 : 0) : 1;
+        const aMatch = refTexto && (refTexto.includes(a.tituloGrupo.toLowerCase()) || refTexto.includes(a.nombre.toLowerCase())) ? 1 : 0;
+        const bMatch = refTexto && (refTexto.includes(b.tituloGrupo.toLowerCase()) || refTexto.includes(b.nombre.toLowerCase())) ? 1 : 0;
+        return (bScope + bMatch) - (aScope + aMatch);
       });
       let acumulado = 0;
       ordenados.forEach((it) => {
         const falta = Math.max(0, it.total - it.abonadoPrevio);
-        const coincideRef = !refTexto || refTexto.includes(it.tituloGrupo.toLowerCase()) || it.tituloGrupo.toLowerCase().includes(refTexto);
-        if (coincideRef && acumulado + falta <= monto + 0.05) {
+        const coincideCanal =
+          scopeProof === 'SHOP' ? it.origen === 'SHOP' : scopeProof === 'GO' ? it.origen === 'GO' : true;
+        const coincideTexto =
+          !refTexto ||
+          scopeProof === 'SHOP' ||
+          refTexto.includes(it.tituloGrupo.toLowerCase()) ||
+          it.tituloGrupo.toLowerCase().includes(refTexto) ||
+          refTexto.includes(it.nombre.toLowerCase());
+
+        if (coincideCanal && coincideTexto && acumulado + falta <= monto + 0.05) {
           sel[it.key] = true;
           acumulado += falta;
         } else {
@@ -306,6 +317,7 @@ export default function PagosAdminPage() {
     }
     setItemsSeleccionados(sel);
   }, [proofActivo?.id]);
+
 
   const eliminarComprobanteDuplicado = async (proofId: string) => {
     if (!window.confirm('¿Eliminar este comprobante duplicado definitivamente?')) return;
