@@ -94,8 +94,13 @@ export default function PagosAdminPage() {
         fetch('/api/data/pedidos', { headers, cache: 'no-store' }),
         fetch('/api/data/tienda_productos', { headers, cache: 'no-store' }),
       ]);
-      const opsData = await rOps.json().catch(() => ({}));
-      setProofs(Array.isArray(opsData?.comprobantes_pago) ? opsData.comprobantes_pago : Array.isArray(opsData?.data) ? opsData.data : []);
+          const opsData = await rOps.json().catch(() => ({}));
+    const listaComps =
+      opsData?.collections?.comprobantes_pago ??
+      opsData?.comprobantes_pago ??
+      opsData?.data ??
+      [];
+    setProofs(Array.isArray(listaComps) ? listaComps : []);
       setPerfiles((await rPerf.json().catch(() => ({})))?.data || []);
       setGos((await rGos.json().catch(() => ({})))?.data || []);
       setProductosGo((await rProdsGo.json().catch(() => ({})))?.data || []);
