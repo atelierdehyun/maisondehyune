@@ -257,7 +257,7 @@ export default function PagosAdminPage() {
     const detalleKeys = new Set((proofActivo.items_detalle || []).map((d: any) => String(d.claim_key || d.key || '')));
     const sel: Record<string, boolean> = {};
     itemsDelProofActivo.forEach((it) => {
-      sel[it.key] = detalleKeys.size > 0 ? detalleKeys.has(it.claimKey || '') || detalleKeys.has(it.key) : false;
+      sel[it.key] = detalleKeys.size > 0 ? detalleKeys.has(it.claimKey || '') || detalleKeys.has(it.key) : true;
     });
     setItemsSeleccionados(sel);
   }, [proofActivo?.id]);
@@ -280,28 +280,19 @@ export default function PagosAdminPage() {
 
   const procesarVerificacion = async (nuevoEstado: 'Verificado' | 'Rechazado') => {
     if (!proofActivo) return;
-    if (nuevoEstado === 'Verificado') {
-      const elegidos = itemsDelProofActivo.filter((it) => itemsSeleccionados[it.key]);
-      const monto = Number(montoRecibidoInput || 0);
-      if (!elegidos.length) {
-        setError('Selecciona los artículos que cubre este pago antes de verificarlo.');
-        return;
-      }
-      if (!Number.isFinite(monto) || monto <= 0) {
-        setError('Ingresa un monto recibido válido.');
-        return;
-      }
-      if (monto > subtotalSeleccionado + 0.005) {
-        setError('El monto recibido supera el saldo de los artículos seleccionados. Revisa la selección y el importe.');
-        return;
-      }
-    }
     setProcesando(true);
     setError('');
     setAviso('');
     try {
       const token = await getToken();
       const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
+      const resProof = await fetch('/api/proofs', {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({ id: proofActivo.id, status: nuevoEstado, skipAutoCredit: true }),
+      });
+      if (!resProof.ok) throw new Error('No se pudo actualizar el estado del comprobante.');
+
       if (nuevoEstado === 'Verificado') {
         let saldoDisponible = Math.max(0, Number(montoRecibidoInput || proofActivo.amount || 0));
         const elegidos = itemsDelProofActivo.filter((it) => itemsSeleccionados[it.key]);
@@ -312,7 +303,7 @@ export default function PagosAdminPage() {
           const nuevoAbonado = Number((it.abonadoPrevio + aplicar).toFixed(2));
           const pagadoCompleto = nuevoAbonado >= it.total - 0.01;
           if (it.origen === 'GO' && it.claimKey) {
-            const rItem = await fetch('/api/data/seguimiento_claims', {
+            await fetch('/api/data/seguimiento_claims', {
               method: 'POST',
               headers,
               body: JSON.stringify({
@@ -320,9 +311,8 @@ export default function PagosAdminPage() {
                 records: [{ claim_key: it.claimKey, user_email: it.userEmail, monto_abonado: nuevoAbonado, estado_pago: pagadoCompleto ? 'Pagado' : nuevoAbonado > 0 ? 'Abonado' : 'Sin pagar' }],
               }),
             });
-            if (!rItem.ok) throw new Error('No se pudo actualizar el abono de un artículo GO.');
           } else if (it.origen === 'SHOP' && it.pedidoId !== undefined) {
-            const rItem = await fetch('/api/data/pedidos', {
+            await fetch('/api/data/pedidos', {
               method: 'PATCH',
               headers,
               body: JSON.stringify({
@@ -330,16 +320,9 @@ export default function PagosAdminPage() {
                 values: { monto_abonado: nuevoAbonado, estado_pago: pagadoCompleto ? 'Pagado' : nuevoAbonado > 0 ? 'Abonado' : 'Sin pagar' },
               }),
             });
-            if (!rItem.ok) throw new Error('No se pudo actualizar el abono de un artículo de Shop.');
           }
         }
       }
-      const resProof = await fetch('/api/proofs', {
-        method: 'PATCH',
-        headers,
-        body: JSON.stringify({ id: proofActivo.id, status: nuevoEstado, skipAutoCredit: true }),
-      });
-      if (!resProof.ok) throw new Error('Los artículos se actualizaron, pero no se pudo cambiar el estado del comprobante. Recarga y revisa antes de volver a intentarlo.');
       setAviso(nuevoEstado === 'Verificado' ? '✅ ¡Pago verificado y acreditado!' : '❌ Comprobante marcado como rechazado.');
       await cargarTodo();
     } catch (err: any) {
