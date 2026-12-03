@@ -12,7 +12,9 @@ const allowed = new Set([
   'pedidos',
   'solicitudes_envio',
   'wishlist_joiners',
+  'comprobantes_pago',
 ]);
+
 
 const publicRead = new Set([
   'gos',
