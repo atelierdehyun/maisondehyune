@@ -274,16 +274,57 @@ export default function PagosAdminPage() {
 
     return resultado;
   }, [proofActivo, gos, productosGo, seguimientos, pedidosShop, productosShop]);
-  useEffect(() => {
+    useEffect(() => {
     if (!proofActivo) return;
-    setMontoRecibidoInput(String(Number(proofActivo.amount || 0).toFixed(2)));
+    const monto = Number(proofActivo.amount || 0);
+    setMontoRecibidoInput(String(monto.toFixed(2)));
     const detalleKeys = new Set((proofActivo.items_detalle || []).map((d: any) => String(d.claim_key || d.key || '')));
+    const refTexto = String(proofActivo.go_title || '').toLowerCase().trim();
     const sel: Record<string, boolean> = {};
-    itemsDelProofActivo.forEach((it) => {
-      sel[it.key] = detalleKeys.size > 0 ? detalleKeys.has(it.claimKey || '') || detalleKeys.has(it.key) : true;
-    });
+
+    if (detalleKeys.size > 0) {
+      itemsDelProofActivo.forEach((it) => {
+        sel[it.key] = detalleKeys.has(it.claimKey || '') || detalleKeys.has(it.key);
+      });
+    } else {
+      const ordenados = [...itemsDelProofActivo].sort((a, b) => {
+        const aMatch = refTexto && refTexto.includes(a.tituloGrupo.toLowerCase()) ? 1 : 0;
+        const bMatch = refTexto && refTexto.includes(b.tituloGrupo.toLowerCase()) ? 1 : 0;
+        return bMatch - aMatch;
+      });
+      let acumulado = 0;
+      ordenados.forEach((it) => {
+        const falta = Math.max(0, it.total - it.abonadoPrevio);
+        const coincideRef = !refTexto || refTexto.includes(it.tituloGrupo.toLowerCase()) || it.tituloGrupo.toLowerCase().includes(refTexto);
+        if (coincideRef && acumulado + falta <= monto + 0.05) {
+          sel[it.key] = true;
+          acumulado += falta;
+        } else {
+          sel[it.key] = false;
+        }
+      });
+    }
     setItemsSeleccionados(sel);
   }, [proofActivo?.id]);
+
+  const eliminarComprobanteDuplicado = async (proofId: string) => {
+    if (!window.confirm('¿Eliminar este comprobante duplicado definitivamente?')) return;
+    setProcesando(true);
+    try {
+      const token = await getToken();
+      await fetch('/api/proofs?id=' + encodeURIComponent(proofId), {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      setAviso('🗑️ Comprobante duplicado eliminado.');
+      await cargarTodo();
+    } catch {
+      setError('No se pudo eliminar el duplicado.');
+    } finally {
+      setProcesando(false);
+    }
+  };
+
 
   const abrirFotoComprobante = async (proofId: string) => {
     setCargandoFoto(true);
@@ -594,18 +635,36 @@ export default function PagosAdminPage() {
                     </button>
                   </div>
 
-                  {posiblesDuplicados.has(proofActivo.id) && (
-                    <div className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-xs font-bold text-amber-900">
-                      ⚠️ Esta clienta tiene otro comprobante por el mismo monto (${Number(proofActivo.amount || 0).toFixed(2)}) en el mismo día. Revisa antes de aprobar para evitar duplicados.
+                                    {posiblesDuplicados.has(proofActivo.id) && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-200 bg-amber-50 p-3 text-xs font-bold text-amber-900">
+                      <span>⚠️ Posible duplicado por ${Number(proofActivo.amount || 0).toFixed(2)} el mismo día.</span>
+                      <button
+                        type="button"
+                        disabled={procesando}
+                        onClick={() => eliminarComprobanteDuplicado(proofActivo.id)}
+                        className="rounded-xl bg-rose-600 px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-rose-700"
+                      >
+                        🗑️ Borrar duplicado
+                      </button>
                     </div>
                   )}
 
-                  {proofActivo.go_title && (
-                    <div className="rounded-2xl border border-[#f2e4ec] bg-[#fffafd] p-3.5">
-                      <p className="text-[10px] font-black uppercase text-[#b16d90]">💬 Nota / Referencia del cliente</p>
-                      <p className="mt-1 text-xs text-[#594653] whitespace-pre-line">{proofActivo.go_title}</p>
+                  {(proofActivo.go_title || (Array.isArray(proofActivo.items_detalle) && proofActivo.items_detalle.length > 0)) && (
+                    <div className="rounded-2xl border border-[#f2e4ec] bg-[#fffafd] p-3.5 space-y-1.5">
+                      <p className="text-[10px] font-black uppercase text-[#b16d90]">💬 Qué indicó la clienta que está pagando</p>
+                      {proofActivo.go_title && (
+                        <p className="text-xs font-bold text-[#594653] whitespace-pre-line">{proofActivo.go_title}</p>
+                      )}
+                      {Array.isArray(proofActivo.items_detalle) && proofActivo.items_detalle.length > 0 && (
+                        <ul className="pt-1 space-y-0.5 text-[11px] text-[#7a6773]">
+                          {proofActivo.items_detalle.map((d: any, idx: number) => (
+                            <li key={idx}>• {d.nombre || d.producto_nombre || d.label || JSON.stringify(d)}</li>
+                          ))}
+                        </ul>
+                      )}
                     </div>
                   )}
+
 
                   <div className="grid gap-4 md:grid-cols-12">
                     <div className="md:col-span-7 space-y-2">
