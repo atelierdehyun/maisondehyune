@@ -1,34 +1,736 @@
 'use client';
-import { useCallback,useEffect,useMemo,useState } from 'react';
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { firebaseAuth } from '@/lib/firebaseClient';
-type R=Record<string,any>;
-type D={gos:R[];productos:R[];tienda_productos:R[];pedidos:R[];solicitudes_envio:R[];comprobantes_pago:R[];operaciones_pagos:R[];operaciones_pedidos:R[];operaciones_actualizaciones:R[]};
-const empty:D={gos:[],productos:[],tienda_productos:[],pedidos:[],solicitudes_envio:[],comprobantes_pago:[],operaciones_pagos:[],operaciones_pedidos:[],operaciones_actualizaciones:[]};
-const cash=(v:any)=>`$${(Number(v)||0).toFixed(2)}`;
-export default function Centro(){
- const [d,setD]=useState<D>(empty),[tab,setTab]=useState('inicio'),[scope,setScope]=useState<'GO'|'SHOP'>('GO'),[busy,setBusy]=useState(false),[msg,setMsg]=useState('');
- const [p,setP]=useState({goId:'',joinerEmail:'',amount:'',method:'Transferencia',reference:'',note:''});
- const [o,setO]=useState({goId:'',productId:'',shopProductId:'',variantName:'',joinerEmail:'',title:'',slot:'',quantity:'1',unitPrice:'',source:'WhatsApp',note:''});
- const [u,setU]=useState({goId:'',title:'',message:'',status:'Información'});
- const getToken=useCallback(async()=>{await firebaseAuth.authStateReady();const t=await firebaseAuth.currentUser?.getIdToken();if(!t)throw new Error('Inicia sesión con tu cuenta administradora.');return t;},[]);
- const load=useCallback(async()=>{setBusy(true);try{const t=await getToken();const r=await fetch('/api/admin/operations',{headers:{Authorization:`Bearer ${t}`},cache:'no-store'});const j=await r.json();if(!r.ok)throw new Error(j.error||'No se pudieron cargar los datos');setD({...empty,...j.data});setMsg('');}catch(e:any){setMsg(e.message||'Error');}finally{setBusy(false);}},[getToken]);
- useEffect(()=>{load();},[load]);
- const save=async(body:R)=>{setBusy(true);try{const t=await getToken();const r=await fetch('/api/admin/operations',{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${t}`},body:JSON.stringify(body)});const j=await r.json();if(!r.ok)throw new Error(j.error||'No se pudo guardar');setMsg('Guardado correctamente ♡');await load();return true;}catch(e:any){setMsg(e.message||'Error');return false;}finally{setBusy(false);}};
- const goName=(id:any)=>{const g=d.gos.find(x=>String(x.id)===String(id));return g?.title||g?.nombre||`GO ${id}`;};const selectedProduct=d.productos.find(x=>String(x.id)===String(o.productId));const slots=String(selectedProduct?.lista_slots||'').split(',').map(x=>x.trim()).filter(Boolean);const selectedShopProduct=d.tienda_productos.find(x=>String(x.id)===String(o.shopProductId));const shopVariants=Array.isArray(selectedShopProduct?.variantes)?selectedShopProduct.variantes:typeof selectedShopProduct?.variantes==='string'?(()=>{try{return JSON.parse(selectedShopProduct.variantes)}catch{return []}})():[];
- const total=(s:string)=>d.operaciones_pagos.filter(x=>x.scope===s).reduce((a,x)=>a+Number(x.amount||0),0);
- const field='w-full rounded-2xl border border-[#ead9e3] bg-white px-3 py-3 text-sm outline-none focus:border-[#d779a5]';
- const lab='mb-1 block text-xs font-bold text-[#886b7c]'; const btn='rounded-2xl px-4 py-3 text-sm font-bold disabled:opacity-50';
- const switcher=<div className="mb-4 flex rounded-2xl bg-[#fff2f7] p-1"><button type="button" onClick={()=>setScope('GO')} className={`flex-1 rounded-xl py-2 text-sm font-bold ${scope==='GO'?'bg-white text-[#a34f79] shadow-sm':'text-[#987f8e]'}`}>Group Orders</button><button type="button" onClick={()=>setScope('SHOP')} className={`flex-1 rounded-xl py-2 text-sm font-bold ${scope==='SHOP'?'bg-white text-[#a34f79] shadow-sm':'text-[#987f8e]'}`}>Shop</button></div>;
- return <main className="min-h-screen bg-[#fff9fc] px-4 py-6 text-[#594653] sm:px-8"><div className="mx-auto max-w-6xl space-y-5">
- <header className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-widest text-[#c17b9d]">Hyuneatelier · administración</p><h1 className="text-3xl font-black">Centro de operaciones</h1><p className="mt-1 text-sm text-[#987f8e]">Movimientos separados para GO y Shop.</p></div><div className="flex gap-2"><Link href="/admin" className={`${btn} border border-[#ead9e3] bg-white`}>← Panel</Link><button onClick={load} className={`${btn} bg-[#f8e6ef] text-[#a34f79]`}>↻ Actualizar</button></div></header>
- <nav className="flex flex-wrap gap-2">{[['inicio','Resumen'],['pagos','Pagos'],['comprobantes','Comprobantes'],['pedidos','Pedidos manuales'],['avisos','Avisos GO']].map(([id,name])=><button key={id} onClick={()=>setTab(id)} className={`${btn} ${tab===id?'bg-[#d779a5] text-white':'border border-[#f0dce6] bg-white text-[#916b80]'}`}>{name}</button>)}</nav>
- {msg&&<p role="status" className="rounded-2xl border border-[#f0dce6] bg-white p-3 text-sm">{msg}</p>}
- {tab==='inicio'&&<><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{[['Pagos GO',cash(total('GO'))],['Pagos Shop',cash(total('SHOP'))],['Pedidos manuales',String(d.operaciones_pedidos.length)],['GOs',String(d.gos.length)]].map(([a,b])=><article key={a} className="rounded-3xl bg-white p-5 shadow-sm"><p className="text-xs text-[#987f8e]">{a}</p><p className="mt-2 text-3xl font-black">{b}</p></article>)}</div><div className="grid gap-4 lg:grid-cols-2">{(['GO','SHOP'] as const).map(s=><section key={s} className="rounded-3xl bg-white p-5 shadow-sm"><h2 className="font-black">Últimos pagos · {s}</h2>{d.operaciones_pagos.filter(x=>x.scope===s).slice(0,6).map(x=><div key={x.id} className="flex justify-between border-b border-[#f7edf2] py-3 text-sm"><div><b>{x.joiner_email}</b><p className="text-xs text-[#987f8e]">{s==='GO'?goName(x.go_id):'Shop'} · {x.method}</p></div><b>{cash(x.amount)}</b></div>)}</section>)}</div><p className="rounded-2xl bg-[#fff0f6] p-4 text-xs leading-5 text-[#916b80]">Los pagos nuevos se aplican también a los saldos históricos que consultan el panel y Mi escritorio. Este resumen muestra los movimientos del libro de operaciones.</p></>}
- {tab==='pagos'&&<div className="grid gap-4 lg:grid-cols-[360px_1fr]"><form className="h-fit rounded-3xl bg-white p-5 shadow-sm" onSubmit={async e=>{e.preventDefault();if(await save({kind:'payment',scope,...p,amount:Number(p.amount)}))setP({...p,amount:'',reference:'',note:''});}}><h2 className="mb-4 text-lg font-black">Registrar pago</h2>{switcher}{scope==='GO'&&<div className="mb-3"><label className={lab}>GO</label><select required className={field} value={p.goId} onChange={e=>setP({...p,goId:e.target.value})}><option value="">Selecciona un GO</option>{d.gos.map(g=><option key={g.id} value={g.id}>{g.title||g.nombre||`GO ${g.id}`}</option>)}</select></div>}<div className="mb-3"><label className={lab}>Correo Joiner</label><input required type="email" className={field} value={p.joinerEmail} onChange={e=>setP({...p,joinerEmail:e.target.value})}/></div><div className="mb-3"><label className={lab}>Importe USD</label><input required type="number" min="0.01" step="0.01" className={field} value={p.amount} onChange={e=>setP({...p,amount:e.target.value})}/></div><div className="mb-3"><label className={lab}>Método</label><select className={field} value={p.method} onChange={e=>setP({...p,method:e.target.value})}>{['Transferencia','Wise','PayPal','Efectivo','Otro'].map(x=><option key={x}>{x}</option>)}</select></div><div className="mb-3"><label className={lab}>Referencia</label><input className={field} value={p.reference} onChange={e=>setP({...p,reference:e.target.value})}/></div><div className="mb-4"><label className={lab}>Nota interna</label><textarea className={field} rows={2} value={p.note} onChange={e=>setP({...p,note:e.target.value})}/></div><button disabled={busy} className={`${btn} w-full bg-[#d779a5] text-white`}>Guardar pago</button></form><section className="rounded-3xl bg-white p-5 shadow-sm"><h2 className="mb-3 font-black">Historial · {scope}</h2>{d.operaciones_pagos.filter(x=>x.scope===scope).map(x=><article key={x.id} className="mb-2 rounded-2xl border border-[#f3e5ec] p-3"><div className="flex justify-between gap-2"><b>{x.joiner_email}</b><b>{cash(x.amount)}</b></div><p className="text-xs text-[#987f8e]">{scope==='GO'?goName(x.go_id):'Shop'} · {x.method} · {new Date(x.created_at).toLocaleString()}</p>{x.reference&&<p className="text-xs">Ref. {x.reference}</p>}{x.note&&<p className="text-xs">{x.note}</p>}</article>)}</section></div>}
- {tab==='comprobantes'&&<section className="rounded-3xl bg-white p-5 shadow-sm"><h2 className="mb-3 text-lg font-black">Comprobantes recibidos</h2><p className="mb-4 text-xs text-[#987f8e]">Los archivos se guardan en Firebase Storage privado. Los enlaces de revisión caducan a los 10 minutos.</p>{d.comprobantes_pago.length===0?<p className="rounded-2xl bg-[#fff7fb] p-4 text-sm">Todavía no hay comprobantes.</p>:d.comprobantes_pago.slice().sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||''))).map(x=><article key={x.id} className="mb-2 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#f3e5ec] p-3"><div><b className="text-sm">{x.owner_email}</b><p className="text-xs text-[#987f8e]">{x.scope==='SHOP'?'Shop':`GO · ${x.go_title||'Sin título'}`} · {x.file_name} · {x.status}</p><p className="mt-1 text-xs font-bold text-[#5b9076]">Importe declarado por el cliente: {cash(x.amount)} USD · Verifica el comprobante antes de registrar el abono.</p><p className="text-[10px] text-[#b49aa8]">{new Date(x.created_at).toLocaleString()}</p></div><div className="flex flex-wrap gap-2"><button type="button" className="rounded-xl bg-[#f8e6ef] px-3 py-2 text-xs font-bold text-[#a34f79]" onClick={async()=>{try{const token=await getToken();const r=await fetch(`/api/proofs?id=${encodeURIComponent(x.id)}`,{headers:{Authorization:`Bearer ${token}`}});const j=await r.json();if(!r.ok)throw new Error(j.error||'No se pudo abrir');window.open(j.url,'_blank','noopener,noreferrer');}catch(e:any){setMsg(e.message||'Error al abrir el comprobante');}}}>Ver ↗</button>{x.status==='Pendiente de revisión'&&<><button type="button" className="rounded-xl bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-700" onClick={async()=>{const token=await getToken();const r=await fetch('/api/proofs',{method:'PATCH',headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`},body:JSON.stringify({id:x.id,status:'Verificado'})});const j=await r.json();if(!r.ok)setMsg(j.error||'No se pudo actualizar');else await load();}}>Verificado</button><button type="button" className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700" onClick={async()=>{const token=await getToken();const r=await fetch('/api/proofs',{method:'PATCH',headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`},body:JSON.stringify({id:x.id,status:'Rechazado'})});const j=await r.json();if(!r.ok)setMsg(j.error||'No se pudo actualizar');else await load();}}>Rechazar</button></>}</div></article>)}</section>}
- {tab==='pedidos'&&<div className="grid gap-4 lg:grid-cols-[360px_1fr]"><form className="h-fit rounded-3xl bg-white p-5 shadow-sm" onSubmit={async e=>{e.preventDefault();if(await save({kind:'order',scope,...o,quantity:Number(o.quantity),unitPrice:Number(o.unitPrice)}))setO({...o,productId:'',shopProductId:'',variantName:'',title:'',slot:'',quantity:'1',unitPrice:'',note:''});}}><h2 className="mb-4 text-lg font-black">Pedido recibido manualmente</h2>{switcher}{scope==='GO'&&<div className="mb-3"><label className={lab}>GO</label><select required className={field} value={o.goId} onChange={e=>setO({...o,goId:e.target.value,productId:'',title:'',slot:'',unitPrice:''})}><option value="">Selecciona un GO</option>{d.gos.map(g=><option key={g.id} value={g.id}>{g.title||g.nombre||`GO ${g.id}`}</option>)}</select></div>}{scope==='GO'&&<div className="mb-3"><label className={lab}>Producto GO</label><select required className={field} value={o.productId} onChange={e=>{const product=d.productos.find(x=>String(x.id)===e.target.value);setO({...o,productId:e.target.value,title:product?.nombre_producto||'',unitPrice:String(product?.precio||''),slot:''});}}><option value="">Selecciona un producto</option>{d.productos.filter(x=>String(x.go_id)===String(o.goId)).map(x=><option key={x.id} value={x.id}>{x.nombre_producto||`Producto ${x.id}`}</option>)}</select></div>}{scope==='SHOP'&&<div className="mb-3"><label className={lab}>Producto Shop</label><select required className={field} value={o.shopProductId} onChange={e=>{const product=d.tienda_productos.find(x=>String(x.id)===e.target.value);const variants=Array.isArray(product?.variantes)?product.variantes:typeof product?.variantes==='string'?(()=>{try{return JSON.parse(product.variantes)}catch{return []}})():[];setO({...o,shopProductId:e.target.value,variantName:'',title:product?.nombre_producto||'',unitPrice:String(variants.length?'':product?.precio||'')});}}><option value="">Selecciona un producto Shop</option>{d.tienda_productos.map(x=><option key={x.id} value={x.id}>{x.nombre_producto||`Producto ${x.id}`}</option>)}</select></div>}{scope==='SHOP'&&shopVariants.length>0&&<div className="mb-3"><label className={lab}>Variante</label><select required className={field} value={o.variantName} onChange={e=>{const variant=shopVariants.find((v:any)=>v.nombre===e.target.value);setO({...o,variantName:e.target.value,unitPrice:String(variant?.precio||'')});}}><option value="">Selecciona una variante</option>{shopVariants.map((v:any)=><option key={v.nombre} value={v.nombre}>{v.nombre} · ${Number(v.precio||0).toFixed(2)} · stock {v.stock}</option>)}</select></div>}<div className="mb-3"><label className={lab}>Correo Joiner</label><input required type="email" className={field} value={o.joinerEmail} onChange={e=>setO({...o,joinerEmail:e.target.value})}/></div><div className="mb-3"><label className={lab}>Producto / descripción</label><input required className={field} value={o.title} onChange={e=>setO({...o,title:e.target.value})} readOnly={scope==='GO'||scope==='SHOP'}/></div>{scope==='GO'&&<div className="mb-3"><label className={lab}>Slot / integrante</label><select required className={field} value={o.slot} onChange={e=>setO({...o,slot:e.target.value})} disabled={!o.productId}><option value="">Selecciona un slot</option>{slots.map(x=><option key={x} value={x}>{x}</option>)}</select></div>}<div className="mb-3 grid grid-cols-2 gap-2"><div><label className={lab}>Cantidad</label><input required type="number" min="1" className={field} value={o.quantity} onChange={e=>setO({...o,quantity:e.target.value})}/></div><div><label className={lab}>Precio unitario</label><input required type="number" min="0" step="0.01" className={field} value={o.unitPrice} onChange={e=>setO({...o,unitPrice:e.target.value})} readOnly={scope==='GO'||scope==='SHOP'}/></div></div><div className="mb-3"><label className={lab}>Origen</label><select className={field} value={o.source} onChange={e=>setO({...o,source:e.target.value})}>{['WhatsApp','Instagram','Manual'].map(x=><option key={x}>{x}</option>)}</select></div><div className="mb-4"><label className={lab}>Nota interna</label><textarea className={field} rows={2} value={o.note} onChange={e=>setO({...o,note:e.target.value})}/></div><button disabled={busy} className={`${btn} w-full bg-[#d779a5] text-white`}>Registrar pedido</button></form><section className="rounded-3xl bg-white p-5 shadow-sm"><h2 className="mb-3 font-black">Pedidos · {scope}</h2>{d.operaciones_pedidos.filter(x=>x.scope===scope).map(x=><article key={x.id} className="mb-2 rounded-2xl border border-[#f3e5ec] p-3"><div className="flex justify-between"><b>{x.title}</b><b>{cash(x.total)}</b></div><p className="text-xs text-[#987f8e]">{x.joiner_email} · {scope==='GO'?goName(x.go_id):'Shop'} · {x.quantity} × {cash(x.unit_price)}</p>{x.slot&&<p className="text-xs">Slot: {x.slot}</p>}<p className="text-xs text-[#987f8e]">{x.source} · {x.status}</p></article>)}</section></div>}
- {tab==='avisos'&&<div className="grid gap-4 lg:grid-cols-[360px_1fr]"><form className="h-fit rounded-3xl bg-white p-5 shadow-sm" onSubmit={async e=>{e.preventDefault();if(await save({kind:'update',...u}))setU({...u,title:'',message:''});}}><h2 className="mb-4 text-lg font-black">Aviso de GO</h2><div className="mb-3"><label className={lab}>GO</label><select required className={field} value={u.goId} onChange={e=>setU({...u,goId:e.target.value})}><option value="">Selecciona un GO</option>{d.gos.map(g=><option key={g.id} value={g.id}>{g.title||g.nombre||`GO ${g.id}`}</option>)}</select></div><div className="mb-3"><label className={lab}>Título</label><input required className={field} value={u.title} onChange={e=>setU({...u,title:e.target.value})}/></div><div className="mb-3"><label className={lab}>Tipo</label><select className={field} value={u.status} onChange={e=>setU({...u,status:e.target.value})}>{['Información','Pago','Pedido','Envío','Urgente'].map(x=><option key={x}>{x}</option>)}</select></div><div className="mb-4"><label className={lab}>Mensaje</label><textarea required rows={6} className={field} value={u.message} onChange={e=>setU({...u,message:e.target.value})}/></div><p className="mb-3 text-xs text-[#987f8e]">Los avisos se muestran únicamente a participantes verificados del GO desde Mi escritorio.</p><button disabled={busy} className={`${btn} w-full bg-[#d779a5] text-white`}>Publicar aviso</button></form><section className="rounded-3xl bg-white p-5 shadow-sm"><h2 className="mb-3 font-black">Avisos publicados</h2>{d.operaciones_actualizaciones.map(x=><article key={x.id} className="mb-3 rounded-2xl border border-[#f3e5ec] p-4"><b>{x.title}</b><p className="text-xs text-[#987f8e]">{goName(x.go_id)} · {x.status}</p><p className="mt-2 whitespace-pre-wrap text-sm">{x.message}</p></article>)}</section></div>}
- <footer className="pb-8 text-center text-xs text-[#b49aa8]">Hyuneatelier · operaciones separadas ♡</footer>
- </div></main>;
+
+type ProofRecord = {
+  id: string;
+  owner_email: string;
+  payer_name?: string | null;
+  scope?: string;
+  go_title?: string | null;
+  items_detalle?: any[];
+  amount: number;
+  status: string;
+  created_at?: string;
+  storage_path?: string;
+};
+
+type ItemPagable = {
+  key: string;
+  origen: 'GO' | 'SHOP';
+  tituloGrupo: string;
+  nombre: string;
+  detalle: string;
+  cantidad: number;
+  total: number;
+  abonadoPrevio: number;
+  imagenUrl: string | null;
+  claimKey?: string;
+  pedidoId?: any;
+  userEmail: string;
+};
+
+function normalizarTelefonoEc(tel?: string | null): string {
+  const digitos = String(tel || '').replace(/\D/g, '');
+  if (!digitos) return '';
+  if (digitos.startsWith('593')) return digitos;
+  if (digitos.startsWith('0') && digitos.length === 10) return '593' + digitos.slice(1);
+  if (digitos.length === 9) return '593' + digitos;
+  return digitos;
+}
+
+export default function PagosAdminPage() {
+  const [cargando, setCargando] = useState(true);
+  const [procesando, setProcesando] = useState(false);
+  const [error, setError] = useState('');
+  const [aviso, setAviso] = useState('');
+
+  const [proofs, setProofs] = useState<ProofRecord[]>([]);
+  const [perfiles, setPerfiles] = useState<any[]>([]);
+  const [gos, setGos] = useState<any[]>([]);
+  const [productosGo, setProductosGo] = useState<any[]>([]);
+  const [seguimientos, setSeguimientos] = useState<any[]>([]);
+  const [pedidosShop, setPedidosShop] = useState<any[]>([]);
+  const [productosShop, setProductosShop] = useState<any[]>([]);
+
+  const [tabEstado, setTabEstado] = useState<'pendientes' | 'verificados' | 'rechazados' | 'todos'>('pendientes');
+  const [filtroTipo, setFiltroTipo] = useState<'TODOS' | 'SHOP' | 'GO'>('TODOS');
+  const [orden, setOrden] = useState<'recientes' | 'antiguos'>('recientes');
+  const [busqueda, setBusqueda] = useState('');
+
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [itemsSeleccionados, setItemsSeleccionados] = useState<Record<string, boolean>>({});
+  const [montoRecibidoInput, setMontoRecibidoInput] = useState<string>('0');
+
+  const [fotoModalUrl, setFotoModalUrl] = useState<string | null>(null);
+  const [cargandoFoto, setCargandoFoto] = useState(false);
+
+  const [modalManual, setModalManual] = useState(false);
+  const [manualEmail, setManualEmail] = useState('');
+  const [manualMonto, setManualMonto] = useState('');
+  const [manualNota, setManualNota] = useState('');
+
+  const getToken = useCallback(async () => {
+    await firebaseAuth.authStateReady();
+    const token = await firebaseAuth.currentUser?.getIdToken();
+    if (!token) throw new Error('Inicia sesión como administradora.');
+    return token;
+  }, []);
+
+  const cargarTodo = useCallback(async () => {
+    setCargando(true);
+    setError('');
+    try {
+      const token = await getToken();
+      const headers = { Authorization: `Bearer ${token}` };
+      const [rOps, rPerf, rGos, rProdsGo, rSegs, rPeds, rProdsShop] = await Promise.all([
+        fetch('/api/admin/operations?collections=comprobantes_pago&limit=300', { headers, cache: 'no-store' }),
+        fetch('/api/data/perfiles_joiners', { headers, cache: 'no-store' }),
+        fetch('/api/data/gos', { headers, cache: 'no-store' }),
+        fetch('/api/data/productos', { headers, cache: 'no-store' }),
+        fetch('/api/data/seguimiento_claims', { headers, cache: 'no-store' }),
+        fetch('/api/data/pedidos', { headers, cache: 'no-store' }),
+        fetch('/api/data/tienda_productos', { headers, cache: 'no-store' }),
+      ]);
+      const opsData = await rOps.json().catch(() => ({}));
+      setProofs(Array.isArray(opsData?.comprobantes_pago) ? opsData.comprobantes_pago : Array.isArray(opsData?.data) ? opsData.data : []);
+      setPerfiles((await rPerf.json().catch(() => ({})))?.data || []);
+      setGos((await rGos.json().catch(() => ({})))?.data || []);
+      setProductosGo((await rProdsGo.json().catch(() => ({})))?.data || []);
+      setSeguimientos((await rSegs.json().catch(() => ({})))?.data || []);
+      setPedidosShop((await rPeds.json().catch(() => ({})))?.data || []);
+      setProductosShop((await rProdsShop.json().catch(() => ({})))?.data || []);
+    } catch (err: any) {
+      setError(err?.message || 'Error al cargar comprobantes.');
+    } finally {
+      setCargando(false);
+    }
+  }, [getToken]);
+
+  useEffect(() => {
+    cargarTodo();
+  }, [cargarTodo]);
+  const obtenerPerfil = useCallback(
+    (email: string, fallbackName?: string | null) => {
+      const mail = String(email || '').toLowerCase().trim();
+      const pf = perfiles.find((p) => String(p.user_email || '').toLowerCase().trim() === mail);
+      const nombre = pf?.nombre_completo || fallbackName || mail.split('@').at(0) || 'Joiner';
+      const ig = pf?.usuario_red ? `@${String(pf.usuario_red).replace(/^@/, '')}` : '';
+      const telefono = pf?.telefono || '';
+      const iniciales = nombre.split(' ').slice(0, 2).map((w: string) => w.charAt(0).toUpperCase()).join('') || 'JN';
+      return { mail, nombre, ig, telefono, iniciales };
+    },
+    [perfiles]
+  );
+
+  const esPendiente = (st?: string) => {
+    const s = String(st || '').toLowerCase();
+    return !s.includes('verific') && !s.includes('rechaz');
+  };
+  const esVerificado = (st?: string) => String(st || '').toLowerCase().includes('verific');
+  const esRechazado = (st?: string) => String(st || '').toLowerCase().includes('rechaz');
+
+  const conteos = useMemo(() => {
+    let pendientes = 0;
+    let verificados = 0;
+    let rechazados = 0;
+    proofs.forEach((p) => {
+      if (esVerificado(p.status)) verificados++;
+      else if (esRechazado(p.status)) rechazados++;
+      else pendientes++;
+    });
+    return { pendientes, verificados, rechazados, todos: proofs.length };
+  }, [proofs]);
+
+  const posiblesDuplicados = useMemo(() => {
+    const dupIds = new Set<string>();
+    const mapa = new Map<string, string>();
+    proofs.forEach((p) => {
+      const dia = String(p.created_at || '').slice(0, 10);
+      const llave = `${String(p.owner_email || '').toLowerCase()}|${Number(p.amount || 0).toFixed(2)}|${dia}`;
+      if (mapa.has(llave)) {
+        dupIds.add(mapa.get(llave)!);
+        dupIds.add(p.id);
+      } else {
+        mapa.set(llave, p.id);
+      }
+    });
+    return dupIds;
+  }, [proofs]);
+
+  const proofsFiltrados = useMemo(() => {
+    return proofs
+      .filter((p) => {
+        if (tabEstado === 'pendientes' && !esPendiente(p.status)) return false;
+        if (tabEstado === 'verificados' && !esVerificado(p.status)) return false;
+        if (tabEstado === 'rechazados' && !esRechazado(p.status)) return false;
+        const sc = String(p.scope || 'GO').toUpperCase();
+        if (filtroTipo === 'SHOP' && sc === 'GO') return false;
+        if (filtroTipo === 'GO' && sc === 'SHOP') return false;
+        if (busqueda.trim()) {
+          const q = busqueda.toLowerCase().trim();
+          const pf = obtenerPerfil(p.owner_email, p.payer_name);
+          const texto = [pf.nombre, pf.mail, pf.ig, p.go_title, ...(p.items_detalle || []).map((i: any) => JSON.stringify(i))].filter(Boolean).join(' ').toLowerCase();
+          if (!texto.includes(q)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        const cmp = String(a.created_at || '').localeCompare(String(b.created_at || ''));
+        return orden === 'recientes' ? -cmp : cmp;
+      });
+  }, [proofs, tabEstado, filtroTipo, busqueda, orden, obtenerPerfil]);
+
+  const proofActivo = useMemo(
+    () => proofsFiltrados.find((p) => p.id === selectedId) || proofsFiltrados.at(0) || null,
+    [proofsFiltrados, selectedId]
+  );
+
+  const itemsDelProofActivo: ItemPagable[] = useMemo(() => {
+    if (!proofActivo) return [];
+    const mail = String(proofActivo.owner_email || '').toLowerCase().trim();
+    const resultado: ItemPagable[] = [];
+    const mapaGos: Record<string, string> = {};
+    gos.forEach((g) => { mapaGos[String(g.id)] = g.title || 'Group Order'; });
+
+    productosGo.forEach((prod) => {
+      const claims = prod?.claims_integrantes || {};
+      Object.entries(claims).forEach(([slot, raw]: [string, any]) => {
+        let qty = 0;
+        if (typeof raw === 'string' && raw.toLowerCase().trim() === mail) qty = 1;
+        else if (raw && typeof raw === 'object' && Number(raw[mail] || 0) > 0) qty = Number(raw[mail]);
+        if (qty <= 0) return;
+        const claimKey = `${prod.id}-${slot}`;
+        const seg = seguimientos.find((s) => s.claim_key === claimKey && String(s.user_email || '').toLowerCase().trim() === mail);
+        if (seg?.estado_confirmacion === 'Cancelado') return;
+        const total = Number(prod.precio || 0) * qty;
+        const abonado = seg?.estado_pago === 'Pagado' ? total : Number(seg?.monto_abonado || 0);
+        if (abonado >= total && esPendiente(proofActivo.status)) return;
+        resultado.push({
+          key: `go:${claimKey}`,
+          origen: 'GO',
+          tituloGrupo: mapaGos[String(prod.go_id)] || 'Group Order',
+          nombre: prod.nombre_producto || 'Artículo GO',
+          detalle: slot,
+          cantidad: qty,
+          total,
+          abonadoPrevio: abonado,
+          imagenUrl: prod.imagen_producto || null,
+          claimKey,
+          userEmail: mail,
+        });
+      });
+    });
+
+    pedidosShop.forEach((ped) => {
+      if (String(ped.user_email || '').toLowerCase().trim() !== mail) return;
+      if (String(ped.tipo_servicio || '').toUpperCase() !== 'SHOP') return;
+      if (ped.estado_confirmacion === 'Cancelado') return;
+      const total = Number(ped.total_pagar || 0);
+      const abonado = ped.estado_pago === 'Pagado' ? total : Number(ped.monto_abonado || 0);
+      if (abonado >= total && esPendiente(proofActivo.status)) return;
+      const rawProd = String(ped.producto_nombre || '').replace(/^\d+x\s*/i, '');
+      const baseNom = rawProd.split('[').at(0)?.split('(').at(0)?.trim().toLowerCase() || '';
+      const prodCat = productosShop.find((it) => String(it.nombre_producto || '').trim().toLowerCase() === baseNom);
+      resultado.push({
+        key: `shop:${ped.id}`,
+        origen: 'SHOP',
+        tituloGrupo: prodCat?.grupo ? `Tienda: ${prodCat.grupo}` : 'Tienda / Shop',
+        nombre: ped.producto_nombre || 'Artículo Tienda',
+        detalle: ped.detalles || 'Shop',
+        cantidad: 1,
+        total,
+        abonadoPrevio: abonado,
+        imagenUrl: prodCat?.imagen_producto || null,
+        pedidoId: ped.id,
+        userEmail: mail,
+      });
+    });
+
+    return resultado;
+  }, [proofActivo, gos, productosGo, seguimientos, pedidosShop, productosShop]);
+  useEffect(() => {
+    if (!proofActivo) return;
+    setMontoRecibidoInput(String(Number(proofActivo.amount || 0).toFixed(2)));
+    const detalleKeys = new Set((proofActivo.items_detalle || []).map((d: any) => String(d.claim_key || d.key || '')));
+    const sel: Record<string, boolean> = {};
+    itemsDelProofActivo.forEach((it) => {
+      sel[it.key] = detalleKeys.size > 0 ? detalleKeys.has(it.claimKey || '') || detalleKeys.has(it.key) : false;
+    });
+    setItemsSeleccionados(sel);
+  }, [proofActivo?.id]);
+
+  const abrirFotoComprobante = async (proofId: string) => {
+    setCargandoFoto(true);
+    setError('');
+    try {
+      const token = await getToken();
+      const res = await fetch('/api/proofs?id=' + encodeURIComponent(proofId), { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
+      const json = await res.json();
+      if (!res.ok || !json.url) throw new Error(json.error || 'No se pudo abrir la foto del comprobante.');
+      setFotoModalUrl(json.url);
+    } catch (err: any) {
+      setError(err?.message || 'Error al abrir comprobante.');
+    } finally {
+      setCargandoFoto(false);
+    }
+  };
+
+  const procesarVerificacion = async (nuevoEstado: 'Verificado' | 'Rechazado') => {
+    if (!proofActivo) return;
+    if (nuevoEstado === 'Verificado') {
+      const elegidos = itemsDelProofActivo.filter((it) => itemsSeleccionados[it.key]);
+      const monto = Number(montoRecibidoInput || 0);
+      if (!elegidos.length) {
+        setError('Selecciona los artículos que cubre este pago antes de verificarlo.');
+        return;
+      }
+      if (!Number.isFinite(monto) || monto <= 0) {
+        setError('Ingresa un monto recibido válido.');
+        return;
+      }
+      if (monto > subtotalSeleccionado + 0.005) {
+        setError('El monto recibido supera el saldo de los artículos seleccionados. Revisa la selección y el importe.');
+        return;
+      }
+    }
+    setProcesando(true);
+    setError('');
+    setAviso('');
+    try {
+      const token = await getToken();
+      const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
+      if (nuevoEstado === 'Verificado') {
+        let saldoDisponible = Math.max(0, Number(montoRecibidoInput || proofActivo.amount || 0));
+        const elegidos = itemsDelProofActivo.filter((it) => itemsSeleccionados[it.key]);
+        for (const it of elegidos) {
+          const faltaItem = Math.max(0, it.total - it.abonadoPrevio);
+          const aplicar = Math.min(faltaItem, saldoDisponible);
+          saldoDisponible = Math.max(0, Number((saldoDisponible - aplicar).toFixed(2)));
+          const nuevoAbonado = Number((it.abonadoPrevio + aplicar).toFixed(2));
+          const pagadoCompleto = nuevoAbonado >= it.total - 0.01;
+          if (it.origen === 'GO' && it.claimKey) {
+            const rItem = await fetch('/api/data/seguimiento_claims', {
+              method: 'POST',
+              headers,
+              body: JSON.stringify({
+                action: 'upsert',
+                records: [{ claim_key: it.claimKey, user_email: it.userEmail, monto_abonado: nuevoAbonado, estado_pago: pagadoCompleto ? 'Pagado' : nuevoAbonado > 0 ? 'Abonado' : 'Sin pagar' }],
+              }),
+            });
+            if (!rItem.ok) throw new Error('No se pudo actualizar el abono de un artículo GO.');
+          } else if (it.origen === 'SHOP' && it.pedidoId !== undefined) {
+            const rItem = await fetch('/api/data/pedidos', {
+              method: 'PATCH',
+              headers,
+              body: JSON.stringify({
+                filters: [['id', it.pedidoId]],
+                values: { monto_abonado: nuevoAbonado, estado_pago: pagadoCompleto ? 'Pagado' : nuevoAbonado > 0 ? 'Abonado' : 'Sin pagar' },
+              }),
+            });
+            if (!rItem.ok) throw new Error('No se pudo actualizar el abono de un artículo de Shop.');
+          }
+        }
+      }
+      const resProof = await fetch('/api/proofs', {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({ id: proofActivo.id, status: nuevoEstado, skipAutoCredit: true }),
+      });
+      if (!resProof.ok) throw new Error('Los artículos se actualizaron, pero no se pudo cambiar el estado del comprobante. Recarga y revisa antes de volver a intentarlo.');
+      setAviso(nuevoEstado === 'Verificado' ? '✅ ¡Pago verificado y acreditado!' : '❌ Comprobante marcado como rechazado.');
+      await cargarTodo();
+    } catch (err: any) {
+      setError(err?.message || 'Error al procesar el pago.');
+    } finally {
+      setProcesando(false);
+    }
+  };
+
+  const registrarPagoManual = async () => {
+    const mail = manualEmail.toLowerCase().trim();
+    const monto = Number(manualMonto || 0);
+    if (!mail || monto <= 0) {
+      setError('Selecciona una clienta e ingresa un monto válido.');
+      return;
+    }
+    setProcesando(true);
+    setError('');
+    try {
+      const token = await getToken();
+      const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
+      let saldo = monto;
+      for (const ped of pedidosShop) {
+        if (saldo <= 0) break;
+        if (String(ped.user_email || '').toLowerCase().trim() !== mail || ped.estado_confirmacion === 'Cancelado' || ped.estado_pago === 'Pagado') continue;
+        const tot = Number(ped.total_pagar || 0);
+        const prev = Number(ped.monto_abonado || 0);
+        const falta = Math.max(0, tot - prev);
+        if (falta <= 0) continue;
+        const aplicar = Math.min(falta, saldo);
+        saldo = Number((saldo - aplicar).toFixed(2));
+        const nuevo = Number((prev + aplicar).toFixed(2));
+        await fetch('/api/data/pedidos', {
+          method: 'PATCH',
+          headers,
+          body: JSON.stringify({ filters: [['id', ped.id]], values: { monto_abonado: nuevo, estado_pago: nuevo >= tot - 0.01 ? 'Pagado' : 'Abonado' } }),
+        });
+      }
+      for (const prod of productosGo) {
+        if (saldo <= 0) break;
+        const claims = prod?.claims_integrantes || {};
+        for (const [slot, raw] of Object.entries(claims)) {
+          if (saldo <= 0) break;
+          let qty = 0;
+          if (typeof raw === 'string' && raw.toLowerCase().trim() === mail) qty = 1;
+          else if (raw && typeof raw === 'object' && Number((raw as any)[mail] || 0) > 0) qty = Number((raw as any)[mail]);
+          if (qty <= 0) continue;
+          const claimKey = `${prod.id}-${slot}`;
+          const seg = seguimientos.find((s) => s.claim_key === claimKey && String(s.user_email || '').toLowerCase().trim() === mail);
+          if (seg?.estado_confirmacion === 'Cancelado' || seg?.estado_pago === 'Pagado') continue;
+          const tot = Number(prod.precio || 0) * qty;
+          const prev = Number(seg?.monto_abonado || 0);
+          const falta = Math.max(0, tot - prev);
+          if (falta <= 0) continue;
+          const aplicar = Math.min(falta, saldo);
+          saldo = Number((saldo - aplicar).toFixed(2));
+          const nuevo = Number((prev + aplicar).toFixed(2));
+          await fetch('/api/data/seguimiento_claims', {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+              action: 'upsert',
+              records: [{ claim_key: claimKey, user_email: mail, monto_abonado: nuevo, estado_pago: nuevo >= tot - 0.01 ? 'Pagado' : 'Abonado' }],
+            }),
+          });
+        }
+      }
+      setModalManual(false);
+      setManualEmail('');
+      setManualMonto('');
+      setManualNota('');
+      setAviso(`✅ Pago manual de $${monto.toFixed(2)} acreditado correctamente.`);
+      await cargarTodo();
+    } catch (err: any) {
+      setError(err?.message || 'Error al registrar pago manual.');
+    } finally {
+      setProcesando(false);
+    }
+  };
+  const subtotalSeleccionado = itemsDelProofActivo
+    .filter((it) => itemsSeleccionados[it.key])
+    .reduce((sum, it) => sum + Math.max(0, it.total - it.abonadoPrevio), 0);
+  const pagoRecibidoNum = Math.max(0, Number(montoRecibidoInput || 0));
+  const saldoPendienteCalc = Math.max(0, subtotalSeleccionado - pagoRecibidoNum);
+
+  const perfilActivo = proofActivo ? obtenerPerfil(proofActivo.owner_email, proofActivo.payer_name) : null;
+  const wspActivo = perfilActivo ? normalizarTelefonoEc(perfilActivo.telefono) : '';
+
+  return (
+    <div className="min-h-screen bg-[#fdf7fa] text-[#4f3d49] flex flex-col lg:flex-row">
+      <aside className="w-full lg:w-60 shrink-0 border-b lg:border-b-0 lg:border-r border-[#f0e3eb] bg-white px-5 py-5 flex flex-col justify-between">
+        <div>
+          <div className="mb-6">
+            <p className="font-serif text-xl font-black tracking-tight text-[#493843]">maison de hyune <span className="text-[#d685ad]">✦</span></p>
+            <p className="text-[10px] font-black uppercase tracking-[.22em] text-[#b16d90]">admin</p>
+          </div>
+          <nav className="flex lg:flex-col gap-1.5 overflow-x-auto pb-1 lg:pb-0 text-xs font-extrabold">
+            <Link href="/admin" className="flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-[#7a6773] hover:bg-[#faf0f5] shrink-0">
+              <span>🏠</span> Inicio
+            </Link>
+            <Link href="/admin/shop" className="flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-[#7a6773] hover:bg-[#faf0f5] shrink-0">
+              <span>🛍️</span> Tienda
+            </Link>
+            <Link href="/admin/gos" className="flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-[#7a6773] hover:bg-[#faf0f5] shrink-0">
+              <span>📦</span> GOs
+            </Link>
+            <div className="flex items-center gap-2.5 rounded-xl bg-[#faeaf2] px-3.5 py-2.5 text-[#a4567d] shrink-0">
+              <span>💳</span> Pagos
+            </div>
+          </nav>
+        </div>
+        <div className="hidden lg:flex items-center gap-2.5 border-t border-[#f4e8ef] pt-4 text-xs">
+          <span className="grid h-9 w-9 place-items-center rounded-full bg-[#f8e6f0] font-black text-[#a4567d]">MH</span>
+          <div>
+            <p className="font-black text-[#493843]">Admin</p>
+            <p className="text-[10px] text-[#9a8793]">maison de hyune</p>
+          </div>
+        </div>
+      </aside>
+
+      <main className="flex-1 px-4 py-6 sm:px-7">
+        <div className="mx-auto max-w-6xl space-y-5">
+          <header className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h1 className="text-2xl font-black text-[#493843] sm:text-3xl">Pagos</h1>
+              <p className="text-xs text-[#8f7b87]">Verifica y gestiona los comprobantes de Tienda y GOs</p>
+            </div>
+            <div className="flex gap-2">
+              <button type="button" onClick={cargarTodo} disabled={cargando} className="rounded-xl border border-[#ebd8e3] bg-white px-3.5 py-2 text-xs font-extrabold text-[#8f7b87] hover:bg-[#faf0f5]">
+                {cargando ? 'Cargando…' : '↻ Actualizar'}
+              </button>
+              <button type="button" onClick={() => setModalManual(true)} className="rounded-xl bg-[#b85d8a] px-4 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-[#a34d78]">
+                + Registrar pago manual
+              </button>
+            </div>
+          </header>
+
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => setTabEstado('pendientes')} className={`rounded-full px-4 py-2 text-xs font-extrabold transition ${tabEstado === 'pendientes' ? 'bg-[#b85d8a] text-white shadow-sm' : 'bg-white border border-[#eedce6] text-[#7a6773]'}`}>
+              Por verificar ({conteos.pendientes})
+            </button>
+            <button type="button" onClick={() => setTabEstado('verificados')} className={`rounded-full px-4 py-2 text-xs font-extrabold transition ${tabEstado === 'verificados' ? 'bg-[#b85d8a] text-white shadow-sm' : 'bg-white border border-[#eedce6] text-[#7a6773]'}`}>
+              Verificados ({conteos.verificados})
+            </button>
+            <button type="button" onClick={() => setTabEstado('rechazados')} className={`rounded-full px-4 py-2 text-xs font-extrabold transition ${tabEstado === 'rechazados' ? 'bg-[#b85d8a] text-white shadow-sm' : 'bg-white border border-[#eedce6] text-[#7a6773]'}`}>
+              Rechazados ({conteos.rechazados})
+            </button>
+            <button type="button" onClick={() => setTabEstado('todos')} className={`rounded-full px-4 py-2 text-xs font-extrabold transition ${tabEstado === 'todos' ? 'bg-[#b85d8a] text-white shadow-sm' : 'bg-white border border-[#eedce6] text-[#7a6773]'}`}>
+              Todos ({conteos.todos})
+            </button>
+          </div>
+
+          <div className="flex flex-wrap gap-2.5">
+            <input
+              type="text"
+              value={busqueda}
+              onChange={(e) => setBusqueda(e.target.value)}
+              placeholder="🔍 Buscar por cliente, GO o pedido..."
+              className="flex-1 min-w-[220px] rounded-2xl border border-[#eedce6] bg-white px-4 py-2.5 text-xs outline-none focus:border-[#b85d8a]"
+            />
+            <select value={filtroTipo} onChange={(e) => setFiltroTipo(e.target.value as any)} className="rounded-2xl border border-[#eedce6] bg-white px-3.5 py-2.5 text-xs font-bold text-[#6e5b67]">
+              <option value="TODOS">Todos los tipos</option>
+              <option value="SHOP">Solo Tienda / Shop</option>
+              <option value="GO">Solo Group Orders</option>
+            </select>
+            <select value={orden} onChange={(e) => setOrden(e.target.value as any)} className="rounded-2xl border border-[#eedce6] bg-white px-3.5 py-2.5 text-xs font-bold text-[#6e5b67]">
+              <option value="recientes">Más recientes</option>
+              <option value="antiguos">Más antiguos</option>
+            </select>
+          </div>
+
+          {error && <div className="rounded-2xl border border-rose-200 bg-rose-50 p-3 text-xs font-bold text-rose-700">{error}</div>}
+          {aviso && <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-bold text-emerald-800">{aviso}</div>}
+
+          <div className="grid gap-5 lg:grid-cols-12 items-start">
+            <div className="lg:col-span-5 space-y-2.5 max-h-[75vh] overflow-y-auto pr-1">
+              {proofsFiltrados.length === 0 ? (
+                <div className="rounded-3xl border border-[#eedce6] bg-white p-8 text-center text-xs text-[#9a8793]">
+                  No hay comprobantes en esta vista.
+                </div>
+              ) : (
+                proofsFiltrados.map((p) => {
+                  const pf = obtenerPerfil(p.owner_email, p.payer_name);
+                  const activo = proofActivo?.id === p.id;
+                  const esDup = posiblesDuplicados.has(p.id);
+                  const sc = String(p.scope || 'GO').toUpperCase();
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => setSelectedId(p.id)}
+                      className={`w-full text-left rounded-2xl border p-3.5 transition ${activo ? 'border-[#b85d8a] bg-[#fff5fa] shadow-sm' : 'border-[#eedce6] bg-white hover:bg-[#fffafd]'}`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#f8e6f0] text-xs font-black text-[#a4567d]">{pf.iniciales}</span>
+                          <div className="min-w-0">
+                            <p className="text-xs font-black text-[#493843] truncate">{pf.nombre}</p>
+                            <div className="mt-1 flex flex-wrap gap-1">
+                              {(sc === 'SHOP' || sc === 'MIXTO') && <span className="rounded bg-pink-50 px-1.5 py-0.5 text-[9px] font-extrabold text-[#b34c80]">🛍️ Tienda</span>}
+                              {(sc === 'GO' || sc === 'MIXTO') && <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[9px] font-extrabold text-[#528c72]">📦 GO</span>}
+                              {esDup && <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-extrabold text-amber-800">⚠️ Posible duplicado</span>}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <p className="text-sm font-black text-[#493843]">${Number(p.amount || 0).toFixed(2)}</p>
+                          <p className="text-[10px] text-[#9a8793]">
+                            {p.created_at ? new Date(p.created_at).toLocaleString('es-EC', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''}
+                          </p>
+                          <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[9px] font-extrabold ${esVerificado(p.status) ? 'bg-emerald-100 text-emerald-800' : esRechazado(p.status) ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-800'}`}>
+                            {esVerificado(p.status) ? 'Verificado' : esRechazado(p.status) ? 'Rechazado' : 'Por verificar'}
+                          </span>
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+
+            <div className="lg:col-span-7">
+              {!proofActivo || !perfilActivo ? (
+                <div className="rounded-3xl border border-[#eedce6] bg-white p-10 text-center text-xs text-[#9a8793]">
+                  Selecciona un comprobante de la izquierda para revisarlo.
+                </div>
+              ) : (
+                <div className="rounded-3xl border border-[#eedce6] bg-white p-5 sm:p-6 shadow-sm space-y-5">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#f4e8ef] pb-4">
+                    <div className="flex items-center gap-3">
+                      <span className="grid h-11 w-11 place-items-center rounded-full bg-[#f8e6f0] text-sm font-black text-[#a4567d]">{perfilActivo.iniciales}</span>
+                      <div>
+                        <h2 className="text-base font-black text-[#493843]">{perfilActivo.nombre}</h2>
+                        <p className="text-xs font-bold text-[#b16d90]">
+                          {perfilActivo.ig || perfilActivo.mail} {perfilActivo.telefono ? `· ${perfilActivo.telefono}` : ''}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={cargandoFoto}
+                      onClick={() => abrirFotoComprobante(proofActivo.id)}
+                      className="rounded-xl border border-[#e7cddb] bg-[#fff5fa] px-3.5 py-2 text-xs font-extrabold text-[#a4567d] hover:bg-[#fae8f1]"
+                    >
+                      {cargandoFoto ? 'Abriendo…' : '🖼️ Ver comprobante'}
+                    </button>
+                  </div>
+
+                  {posiblesDuplicados.has(proofActivo.id) && (
+                    <div className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-xs font-bold text-amber-900">
+                      ⚠️ Esta clienta tiene otro comprobante por el mismo monto (${Number(proofActivo.amount || 0).toFixed(2)}) en el mismo día. Revisa antes de aprobar para evitar duplicados.
+                    </div>
+                  )}
+
+                  {proofActivo.go_title && (
+                    <div className="rounded-2xl border border-[#f2e4ec] bg-[#fffafd] p-3.5">
+                      <p className="text-[10px] font-black uppercase text-[#b16d90]">💬 Nota / Referencia del cliente</p>
+                      <p className="mt-1 text-xs text-[#594653] whitespace-pre-line">{proofActivo.go_title}</p>
+                    </div>
+                  )}
+
+                  <div className="grid gap-4 md:grid-cols-12">
+                    <div className="md:col-span-7 space-y-2">
+                      <p className="text-xs font-black text-[#493843]">🛍️ Items pendientes / pagando ({itemsDelProofActivo.length})</p>
+                      {itemsDelProofActivo.length === 0 ? (
+                        <p className="rounded-2xl border border-dashed border-[#eedce6] p-4 text-xs text-[#9a8793]">
+                          No hay ítems pendientes abiertos para esta clienta.
+                        </p>
+                      ) : (
+                        <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                          {itemsDelProofActivo.map((it) => {
+                            const marcado = Boolean(itemsSeleccionados[it.key]);
+                            const falta = Math.max(0, it.total - it.abonadoPrevio);
+                            return (
+                              <label key={it.key} className={`flex items-center gap-2.5 rounded-2xl border p-2.5 cursor-pointer transition ${marcado ? 'border-[#b85d8a] bg-[#fff7fb]' : 'border-[#f0e3eb] bg-white opacity-70'}`}>
+                                <input
+                                  type="checkbox"
+                                  checked={marcado}
+                                  onChange={(e) => setItemsSeleccionados((prev) => ({ ...prev, [it.key]: e.target.checked }))}
+                                  className="h-4 w-4 accent-[#b85d8a]"
+                                />
+                                {it.imagenUrl ? (
+                                  <img src={it.imagenUrl} alt="" className="h-10 w-10 rounded-xl object-contain border bg-white shrink-0" />
+                                ) : (
+                                  <span className="grid h-10 w-10 place-items-center rounded-xl bg-pink-50 text-sm shrink-0">{it.origen === 'SHOP' ? '🛍️' : '📦'}</span>
+                                )}
+                                <div className="min-w-0 flex-1">
+                                  <p className="text-[9px] font-black uppercase text-[#b16d90] truncate">{it.tituloGrupo}</p>
+                                  <p className="text-xs font-black text-[#493843] truncate">{it.nombre}</p>
+                                  <p className="text-[10px] text-[#8f7b87]">{it.detalle} · x{it.cantidad}</p>
+                                </div>
+                                <span className="text-xs font-black text-[#493843] shrink-0">${falta.toFixed(2)}</span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                    <div className="md:col-span-5 rounded-2xl border border-[#f0e3eb] bg-[#fff9fc] p-4 space-y-3">
+                      <p className="text-xs font-black text-[#493843]">🧾 Resumen de pago</p>
+                      <div className="space-y-1.5 text-xs">
+                        <div className="flex justify-between text-[#8f7b87]">
+                          <span>Subtotal marcados</span>
+                          <span className="font-bold text-[#493843]">${subtotalSeleccionado.toFixed(2)}</span>
+                        </div>
+                        <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#f2e4ec]">
+                          <span className="font-extrabold text-[#528c72]">Pago recibido ($)</span>
+                          <input
+                            type="number"
+                            step="0.01"
+                            value={montoRecibidoInput}
+                            onChange={(e) => setMontoRecibidoInput(e.target.value)}
+                            className="w-24 rounded-xl border border-[#d9c1ce] bg-white px-2.5 py-1 text-right text-xs font-black text-[#493843]"
+                          />
+                        </div>
+                        <div className="flex justify-between pt-1 border-t border-[#f2e4ec]">
+                          <span className="font-bold text-amber-800">Saldo pendiente</span>
+                          <span className="font-black text-amber-900">${saldoPendienteCalc.toFixed(2)}</span>
+                        </div>
+                      </div>
+
+                      <div className="space-y-2 pt-2">
+                        <button type="button" disabled={procesando} onClick={() => procesarVerificacion('Verificado')} className="w-full rounded-xl bg-[#b85d8a] py-2.5 text-xs font-black text-white shadow-sm hover:bg-[#a34d78] disabled:opacity-50">
+                          {procesando ? 'Procesando…' : '✓ Verificar pago'}
+                        </button>
+                        <button type="button" disabled={procesando} onClick={() => procesarVerificacion('Rechazado')} className="w-full rounded-xl border border-[#e7cddb] bg-white py-2 text-xs font-extrabold text-rose-600 hover:bg-rose-50 disabled:opacity-50">
+                          ✕ Rechazar
+                        </button>
+                        {wspActivo && (
+                          <a
+                            href={'https://wa.me' + wspActivo + '?text=' + encodeURIComponent(`¡Holis, ${perfilActivo.nombre}! 🎀 Te confirmo de *hyuneatelier* que ya revisamos tu comprobante por $${pagoRecibidoNum.toFixed(2)} USD ✨`)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="block w-full rounded-xl bg-emerald-600 py-2 text-center text-xs font-extrabold text-white hover:bg-emerald-700"
+                          >
+                            💬 Avisar por WhatsApp
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {fotoModalUrl && (
+            <div onClick={() => setFotoModalUrl(null)} className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+              <div onClick={(e) => e.stopPropagation()} className="relative max-h-[90vh] max-w-xl overflow-auto rounded-3xl bg-white p-3 shadow-2xl">
+                <button type="button" onClick={() => setFotoModalUrl(null)} className="mb-2 rounded-full bg-zinc-900 px-3 py-1 text-xs font-bold text-white">
+                  ✕ Cerrar foto
+                </button>
+                <img src={fotoModalUrl} alt="Comprobante" className="max-h-[78vh] w-auto rounded-2xl object-contain" />
+              </div>
+            </div>
+          )}
+
+          {modalManual && (
+            <div onClick={() => setModalManual(false)} className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+              <div onClick={(e) => e.stopPropagation()} className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl space-y-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-lg font-black text-[#493843]">+ Registrar pago manual</h3>
+                  <button type="button" onClick={() => setModalManual(false)} className="rounded-full bg-zinc-100 px-2.5 py-1 text-xs font-bold">✕</button>
+                </div>
+                <div className="space-y-3 text-xs">
+                  <div>
+                    <label className="font-bold text-[#7a6773]">Clienta / Joiner</label>
+                    <select value={manualEmail} onChange={(e) => setManualEmail(e.target.value)} className="mt-1 w-full rounded-xl border border-[#eedce6] px-3 py-2.5 font-bold">
+                      <option value="">Selecciona una clienta…</option>
+                      {perfiles.map((pf, idx) => (
+                        <option key={idx} value={pf.user_email}>{pf.nombre_completo || pf.user_email} ({pf.user_email})</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="font-bold text-[#7a6773]">Monto recibido ($ USD)</label>
+                    <input type="number" step="0.01" value={manualMonto} onChange={(e) => setManualMonto(e.target.value)} placeholder="Ej. 15.00" className="mt-1 w-full rounded-xl border border-[#eedce6] px-3 py-2.5 font-bold" />
+                  </div>
+                  <div>
+                    <label className="font-bold text-[#7a6773]">Nota opcional</label>
+                    <input type="text" value={manualNota} onChange={(e) => setManualNota(e.target.value)} placeholder="Ej. Transferencia enviada por Instagram" className="mt-1 w-full rounded-xl border border-[#eedce6] px-3 py-2.5" />
+                  </div>
+                </div>
+                <button type="button" disabled={procesando} onClick={registrarPagoManual} className="w-full rounded-xl bg-[#b85d8a] py-2.5 text-xs font-black text-white hover:bg-[#a34d78] disabled:opacity-50">
+                  {procesando ? 'Guardando…' : '✅ Acreditar pago manual'}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </main>
+    </div>
+  );
 }
