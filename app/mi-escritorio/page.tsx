@@ -2,7 +2,8 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../supabase';
-import Link from 'next/link';
+import Link from 'next/link'; 
+import SolicitarEnvioWizard from '../../components/SolicitarEnvioWizard';
 
 export const dynamic = 'force-dynamic';
 
@@ -831,89 +832,17 @@ export default function MiEscritorioJoiner() {
                   );
                 })}
 
-                <form onSubmit={handleSolicitarEnvioAcumulado} className="space-y-3 pt-4 border-t">
-                  <div className="grid grid-cols-2 gap-2">
-                    <button type="button" onClick={() => setEsEnvioCompartido(false)} className={`rounded-xl py-2.5 text-xs font-extrabold border ${!esEnvioCompartido ? 'bg-[#78A997] text-white border-[#78A997]' : 'bg-white text-[#5B7466]'}`}>
-                      🚚 Envío individual
-                    </button>
-                    <button type="button" onClick={() => setEsEnvioCompartido(true)} className={`rounded-xl py-2.5 text-xs font-extrabold border ${esEnvioCompartido ? 'bg-[#b85d8a] text-white border-[#b85d8a]' : 'bg-white text-[#8b647a]'}`}>
-                      🤝 Envío compartido
-                    </button>
-                  </div>
+                <SolicitarEnvioWizard
+  usuarioEmail={usuarioEmail}
+  nombreInicial={nombreJoiner}
+  instagramInicial={instagramJoiner}
+  telefonoInicial={envioTelefono}
+  itemsEnBodega={itemsPagadosEnBodega}
+  todosLosItems={todosLosItems}
+  listaJoiners={listaJoinersPreview}
+  onSuccess={cargarMisPedidos}
+/>
 
-                  {esEnvioCompartido && (
-                    <div className="rounded-2xl border border-pink-200 bg-[#fff5fa] p-3 space-y-1">
-                      <label className="text-[11px] font-black text-[#a4567d]">Correo o @instagram de la joiner con quien compartes *</label>
-                      <input
-                        type="text"
-                        required
-                        placeholder="Ej. @amiga_go o amiga@gmail.com"
-                        value={companeraCompartido}
-                        onChange={(e) => setCompaneraCompartido(e.target.value)}
-                        className="w-full rounded-xl border border-[#ebd5e2] bg-white px-3 py-2 text-xs font-bold"
-                      />
-                      <p className="text-[10px] text-[#8d7684]">Ella deberá aceptar la invitación en su escritorio antes de que pase a despacho.</p>
-                    </div>
-                  )}
-
-                  <div className="rounded-2xl border border-[#DCEBE3] bg-[#F6FBF8] p-3.5 space-y-2">
-                    <label className="flex items-center gap-2 text-xs font-black text-[#435B4E] cursor-pointer">
-                      <input type="checkbox" checked={incluirFueraPagina} onChange={(e) => setIncluirFueraPagina(e.target.checked)} className="h-4 w-4 accent-[#78A997]" />
-                      <span>☑️ Incluir compras realizadas fuera de la página (IG / Google Form)</span>
-                    </label>
-
-                    {incluirFueraPagina && (
-                      <div className="space-y-2 pt-1">
-                        {itemsExtraWsp.map((textoItem, idx) => (
-                          <div key={idx} className="flex items-center gap-1.5">
-                            <input
-                              type="text"
-                              placeholder={`Artículo externo ${idx + 1} (ej: PC Sunoo IG / Google Form)`}
-                              value={textoItem}
-                              onChange={(e) => setItemsExtraWsp((prev) => prev.map((v, i) => (i === idx ? e.target.value : v)))}
-                              className="flex-1 rounded-xl border border-[#D4E6DC] bg-white px-3 py-2 text-xs"
-                            />
-                            {idx === itemsExtraWsp.length - 1 && (
-                              <button type="button" onClick={() => setItemsExtraWsp((prev) => [...prev, ''])} className="rounded-xl bg-[#78A997] px-3 py-2 text-xs font-extrabold text-white">+</button>
-                            )}
-                          </div>
-                        ))}
-                        <label className="flex cursor-pointer items-center justify-center rounded-xl border border-dashed border-[#9BC2B0] bg-white px-3 py-2 text-xs font-bold text-[#4C7A65]">
-                          <input
-                            type="file"
-                            accept="image/*"
-                            className="hidden"
-                            disabled={subiendoFotoExtraWsp}
-                            onChange={(e) => {
-                              const f = e.target.files ? e.target.files.item(0) : null;
-                              if (f) subirFotoCompraPreviaWsp(f);
-                              e.target.value = '';
-                            }}
-                          />
-                          {subiendoFotoExtraWsp ? 'Subiendo foto…' : '📸 Adjuntar foto de compras fuera de la página (opcional)'}
-                        </label>
-                        {fotoExtraWspUrl && <p className="text-[11px] font-bold text-emerald-700">✅ Foto adjuntada</p>}
-                      </div>
-                    )}
-                  </div>
-
-                  <input type="text" required placeholder="Nombre quien recibe *" value={envioNombre} onChange={(e) => setEnvioNombre(e.target.value)} className="w-full rounded-xl border px-3 py-2.5 text-xs" />
-                  <input type="tel" required placeholder="Teléfono / WhatsApp *" value={envioTelefono} onChange={(e) => setEnvioTelefono(e.target.value)} className="w-full rounded-xl border px-3 py-2.5 text-xs" />
-                  <input type="text" required placeholder="Ciudad / Provincia *" value={envioCiudad} onChange={(e) => setEnvioCiudad(e.target.value)} className="w-full rounded-xl border px-3 py-2.5 text-xs" />
-                  <select value={envioMetodo} onChange={(e) => setEnvioMetodo(e.target.value)} className="w-full rounded-xl border px-3 py-2.5 text-xs font-bold">
-                    <option value="Quito ($3.50)">Quito ($3.50)</option>
-                    <option value="Provincias ($6.50)">Provincias ($6.50)</option>
-                    <option value="Selva o Galápagos ($7.50)">Selva o Galápagos ($7.50)</option>
-                  </select>
-                  <textarea required rows={2} placeholder="Dirección exacta o agencia Servientrega *" value={envioDireccion} onChange={(e) => setEnvioDireccion(e.target.value)} className="w-full rounded-xl border px-3 py-2.5 text-xs" />
-                  <button
-                    type="submit"
-                    disabled={enviandoSolicitud || (itemsMarcados.length === 0 && (!incluirFueraPagina || itemsExtraWsp.every((t) => !t.trim())))}
-                    className="w-full rounded-full bg-[#78A997] py-3.5 text-xs font-black uppercase text-white disabled:opacity-50"
-                  >
-                    {enviandoSolicitud ? 'Registrando formulario…' : 'Registrar formulario de envío ♡'}
-                  </button>
-                </form>
 
                 {solicitudesPrevias.length > 0 && (
                   <div className="space-y-2 border-t pt-3">
