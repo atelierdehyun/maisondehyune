@@ -506,13 +506,25 @@ export default function MiEscritorioJoiner() {
   const totalPendientePagar = Math.max(0, itemsAPagarHoy.reduce((acc, i) => acc + i.precioTotal, 0) - totalAbonadoPendientes);
   const importeTransferencia = montoAbono.trim() === '' ? totalPendientePagar : Number(montoAbono);
   const importeValido = Number.isFinite(importeTransferencia) && importeTransferencia > 0 && importeTransferencia <= totalPendientePagar + 0.005;
+    const diasProximoVenc = itemsSinPagar
+    .map((i) => diasParaVencer(i.dueDate))
+    .filter((d): d is number => d !== null)
+    .sort((a, b) => a - b)
+    .at(0) ?? null;
+
+  const totalAbonoMarcados = itemsAPagarHoy.reduce((sum, it) => {
+    const sal = Math.max(0, it.precioTotal - Number(it.montoAbonado || 0));
+    const val = Number(abonosPorItem[it.idUnico] ?? sal);
+    return sum + (Number.isFinite(val) && val > 0 ? val : 0);
+  }, 0);
+
   return (
-    <div className="min-h-screen bg-[#FFF9FC] font-sans text-[#51434D] pb-24">
+    <div className="min-h-screen bg-[#FFF9FC] font-sans text-[#4F3D49] pb-24">
       {esAdminPreview && (
-        <div className="bg-[#b85d8a] px-4 py-2 text-white">
-          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-black">👁️ Modo Admin · Viendo escritorio de:</span>
+        <div className="bg-[#D982A7] px-4 py-2 text-white">
+          <div className="mx-auto flex max-w-2xl flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-black">👁️ Admin · Viendo a:</span>
               <select
                 value={joinerSimulado}
                 onChange={(e) => {
@@ -520,7 +532,7 @@ export default function MiEscritorioJoiner() {
                   setJoinerSimulado(sel);
                   cargarMisPedidos(sel);
                 }}
-                className="rounded-lg bg-white px-2.5 py-1 text-xs font-extrabold text-[#493843]"
+                className="rounded-lg bg-white px-2 py-1 text-xs font-extrabold text-[#493744]"
               >
                 {listaJoinersPreview
                   .filter((j) => j.user_email !== 'liahwang1852@gmail.com')
@@ -531,43 +543,57 @@ export default function MiEscritorioJoiner() {
                   ))}
               </select>
             </div>
-            <Link href="/admin/centro" className="rounded-lg bg-white/20 px-3 py-1 font-extrabold hover:bg-white/30">
-              ← Volver a Pagos / Admin
+            <Link href="/admin/centro" className="rounded-lg bg-white/25 px-2.5 py-1 font-extrabold">
+              ← Admin
             </Link>
           </div>
         </div>
       )}
 
       <header className="sticky top-0 z-30 border-b border-[#F2DCE8] bg-[#FFFCFE]/95 backdrop-blur-md">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#FCE6F0] text-xl">🎀</div>
-            <div>
-              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#C47A9C]">hyuneatelier</p>
-              <p className="text-sm font-black text-[#493744]">Mi escritorio</p>
+        <div className="mx-auto flex max-w-2xl items-center justify-between px-4 py-3.5">
+          {vista !== 'pedidos' ? (
+            <button
+              type="button"
+              onClick={() => setVista('pedidos')}
+              className="flex items-center gap-2 text-sm font-black text-[#493744]"
+            >
+              <span className="grid h-8 w-8 place-items-center rounded-full bg-[#FCEAF2] text-[#B9688D]">‹</span>
+              <span>{vista === 'bodega' ? 'Mi bodega y envíos' : 'Volver a Mi escritorio'}</span>
+            </button>
+          ) : (
+            <div className="flex items-center gap-2">
+              <span className="font-serif text-xl font-black text-[#493744]">
+                Hyuneatelier <span className="text-[#D982A7]">♡</span>
+              </span>
             </div>
+          )}
+
+          <div className="flex items-center gap-2 text-xs font-bold">
+            <Link href="/gos" className="rounded-full border border-[#EADCE5] bg-white px-3 py-1.5 text-[#8B647A]">
+              GOs
+            </Link>
+            <Link href="/shop" className="rounded-full border border-[#EADCE5] bg-white px-3 py-1.5 text-[#8B647A]">
+              Shop
+            </Link>
           </div>
-          <nav className="flex items-center gap-2 text-xs font-bold">
-            <Link href="/gos" className="rounded-full border border-[#EADCE5] bg-white px-3 py-2 text-[#8B647A]">🧸 Explorar GOs</Link>
-            <Link href="/shop" className="rounded-full border border-[#EADCE5] bg-white px-3 py-2 text-[#8B647A]">🛍️ Tienda</Link>
-          </nav>
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 sm:py-8">
+      <main className="mx-auto max-w-2xl space-y-5 px-4 pt-5">
         {invitacionesCompartidas.length > 0 && (
           <div className="space-y-2">
             {invitacionesCompartidas.map((inv) => (
-              <div key={inv.id} className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-amber-300 bg-amber-50 p-4 text-xs">
-                <div>
-                  <p className="font-black text-amber-950">🤝 {inv.nombre_completo || inv.user_email} te invitó a compartir envío</p>
-                  <p className="text-[11px] text-amber-800">Destino: {inv.ciudad} — {inv.direccion} ({inv.metodo_envio})</p>
-                </div>
-                <div className="flex gap-2">
-                  <button type="button" disabled={enviandoSolicitud} onClick={() => responderInvitacionCompartida(inv, true)} className="rounded-xl bg-emerald-600 px-3.5 py-2 font-extrabold text-white hover:bg-emerald-700">
-                    ✓ Aceptar envío
+              <div key={inv.id} className="rounded-3xl border border-amber-300 bg-amber-50 p-4 text-xs space-y-2">
+                <p className="font-black text-amber-950">
+                  🤝 {inv.nombre_completo || inv.user_email} te invitó a compartir envío
+                </p>
+                <p className="text-[11px] text-amber-800">Destino: {inv.ciudad} — {inv.direccion}</p>
+                <div className="flex gap-2 pt-1">
+                  <button type="button" disabled={enviandoSolicitud} onClick={() => responderInvitacionCompartida(inv, true)} className="flex-1 rounded-xl bg-emerald-600 py-2 font-extrabold text-white">
+                    ✓ Aceptar
                   </button>
-                  <button type="button" disabled={enviandoSolicitud} onClick={() => responderInvitacionCompartida(inv, false)} className="rounded-xl border border-rose-200 bg-white px-3 py-2 font-extrabold text-rose-600">
+                  <button type="button" disabled={enviandoSolicitud} onClick={() => responderInvitacionCompartida(inv, false)} className="flex-1 rounded-xl border border-rose-200 bg-white py-2 font-extrabold text-rose-600">
                     ✕ Rechazar
                   </button>
                 </div>
@@ -575,316 +601,349 @@ export default function MiEscritorioJoiner() {
             ))}
           </div>
         )}
-
-        <section className="relative overflow-hidden rounded-[28px] border border-[#F0D7E4] bg-gradient-to-br from-[#FCEAF2] via-[#FFF5F8] to-[#F0F8F4] p-5 shadow-sm sm:p-7">
-          <div className="flex flex-col justify-between gap-5 md:flex-row md:items-end">
-            <div className="max-w-xl">
-              <span className="inline-flex rounded-full border border-[#EBC9D9] bg-white/75 px-3 py-1 text-[10px] font-black uppercase text-[#B76C90]">Tu espacio personal</span>
-              <h1 className="mt-3 text-2xl font-black text-[#493744] sm:text-3xl">Hola, {nombreJoiner.trim().split(' ').at(0) || 'bienvenida'}! <span className="text-[#D889AA]">♡</span></h1>
-              <p className="mt-2 text-xs leading-6 text-[#806B79]">Revisa tus apartados, sube tus comprobantes y reúne tus compras para pedir envío.</p>
-            </div>
-            <div className="grid grid-cols-3 gap-2 sm:min-w-[330px]">
-              <div className="rounded-2xl border border-white/80 bg-white/75 p-3 text-center"><p className="text-xl font-black text-[#B9688D]">{todosLosItems.length}</p><p className="text-[9px] font-bold uppercase text-[#967E8D]">Pedidos</p></div>
-              <div className="rounded-2xl border border-white/80 bg-white/75 p-3 text-center"><p className="text-xl font-black text-[#57927E]">{itemsPagadosEnBodega.length}</p><p className="text-[9px] font-bold uppercase text-[#967E8D]">En bodega</p></div>
-              <div className="rounded-2xl border border-white/80 bg-white/75 p-3 text-center"><p className="text-xl font-black text-[#B18C45]">{itemsSinPagar.length}</p><p className="text-[9px] font-bold uppercase text-[#967E8D]">Por pagar</p></div>
-            </div>
-          </div>
-        </section>
-
-        {itemsUrgentes.length > 0 && (
-          <div className="rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900">
-            <p className="font-black">🔔 Tienes {itemsUrgentes.length} artículo(s) por vencer pronto — realiza tu pago a tiempo para evitar fee extra por atraso.</p>
-          </div>
-        )}
-
-        <div className="grid grid-cols-2 gap-2 rounded-2xl border border-[#F0DFE8] bg-white p-1.5 shadow-sm sm:inline-grid sm:min-w-[390px]">
-          <button type="button" onClick={() => setVista('pedidos')} className={`flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-xs font-extrabold ${vista === 'pedidos' ? 'bg-[#D982A7] text-white' : 'text-[#94798A]'}`}>
-            📋 Mis pedidos ({todosLosItems.length})
-          </button>
-          <button type="button" onClick={() => setVista('bodega')} className={`flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-xs font-extrabold ${vista === 'bodega' ? 'bg-[#78A997] text-white' : 'text-[#94798A]'}`}>
-            📦 Mi bodega ({itemsPagadosEnBodega.length})
-          </button>
-        </div>
-
-        <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12 lg:gap-6">
-          <aside className="space-y-4 lg:col-span-4">
-            <section className="rounded-[26px] border border-[#F0DFE8] bg-white p-4 shadow-sm space-y-3">
-              <div className="flex items-center gap-3">
-                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#D982A7] text-sm font-black text-white">{inicialAvatar}</div>
-                <div className="min-w-0"><h2 className="truncate text-sm font-black text-[#493744]">{nombreJoiner || 'Tu perfil'}</h2><p className="truncate text-[11px] text-[#9B8492]">{usuarioEmail}</p></div>
+        {vista === 'pedidos' ? (
+          <>
+            <div className="flex items-center justify-between">
+              <div>
+                <h1 className="text-2xl font-black text-[#493744]">
+                  Mi escritorio <span className="text-[#D982A7]">♡</span>
+                </h1>
+                <p className="text-xs text-[#806B79]">
+                  Hola, {nombreJoiner.trim().split(' ').at(0) || usuarioEmail.split('@').at(0)}
+                </p>
               </div>
-              <form onSubmit={handleGuardarMiPerfil} className="space-y-2.5">
-                <input type="text" placeholder="Nombre y apellido" value={nombreJoiner} onChange={(e) => setNombreJoiner(e.target.value)} className="w-full rounded-xl border border-[#EADDE5] bg-[#FFFBFD] px-3 py-2.5 text-xs" />
-                <input type="text" placeholder="Instagram (ej. @cami_skz)" value={instagramJoiner} onChange={(e) => setInstagramJoiner(e.target.value)} className="w-full rounded-xl border border-[#EADDE5] bg-[#FFFBFD] px-3 py-2.5 text-xs" />
-                <input type="tel" placeholder="Teléfono / WhatsApp" value={envioTelefono} onChange={(e) => setEnvioTelefono(e.target.value)} className="w-full rounded-xl border border-[#EADDE5] bg-[#FFFBFD] px-3 py-2.5 text-xs" />
-                <button type="submit" disabled={guardandoNombre} className="w-full rounded-xl bg-[#D982A7] px-4 py-2.5 text-xs font-black text-white">{guardandoNombre ? 'Guardando…' : 'Guardar cambios'}</button>
-              </form>
-            </section>
-            <section className="rounded-[26px] border border-[#E7DDF0] bg-[#F8F5FC] p-4 text-[11px] text-[#71677F] space-y-1">
-              <h3 className="text-xs font-black text-[#786A9A]">🏦 Datos para transferencias</h3>
-              <p><strong>Banco Pichincha · Ahorros:</strong> 2213367970</p>
-              <p>Titular: Isabel Revollar · CI: 1752806388</p>
-              <p className="mt-2 rounded-xl bg-white p-2 text-[10px]">Recuerda seguir a <strong>@atelierdehyun</strong> en Instagram para enviar tus proofs.</p>
-            </section>
-          </aside>
+              <span className="rounded-full border border-[#F0D7E4] bg-[#FCEAF2]/70 px-3 py-1 text-[11px] font-extrabold text-[#B9688D]">
+                {instagramJoiner ? `@${instagramJoiner.replace(/^@/, '')}` : usuarioEmail}
+              </span>
+            </div>
 
-          <section className="min-w-0 space-y-4 lg:col-span-8">
-            {vista === 'pedidos' ? (
-              <>
-                {itemsSinPagar.length > 0 && (
-                  <section className="rounded-[26px] border border-[#CFE6D9] bg-gradient-to-br from-[#F0FAF4] via-white to-[#FFF8F0] p-4 sm:p-5 shadow-sm space-y-3">
-                    <h3 className="text-lg font-black text-[#435B4E]">Saldo pendiente: ${totalPendientePagar.toFixed(2)} USD</h3>
-                    <div className="space-y-2 rounded-2xl border border-[#E2EEE6] bg-white/80 p-3">
-                      <p className="text-[11px] font-extrabold text-[#5B7466]">Marca qué vas a pagar hoy y cuánto abonas a cada artículo:</p>
-                      {itemsSinPagar.map((it) => {
-                        const marcado = haySeleccionManualPago ? !!seleccionadosPago[it.idUnico] : true;
-                        const saldoItem = Math.max(0, it.precioTotal - Number(it.montoAbonado || 0));
-                        const valorInput = abonosPorItem[it.idUnico] ?? saldoItem.toFixed(2);
-                        return (
-                          <div key={it.idUnico} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#EDF4F0] bg-white px-2.5 py-2 text-xs">
-                            <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
-                              <input
-                                type="checkbox"
-                                checked={marcado}
-                                onChange={(e) => {
-                                  const base: Record<string, boolean> = {};
-                                  itemsSinPagar.forEach((x) => { base[x.idUnico] = haySeleccionManualPago ? !!seleccionadosPago[x.idUnico] : true; });
-                                  base[it.idUnico] = e.target.checked;
-                                  setSeleccionadosPago(base);
-                                  const nuevosAbonos = { ...abonosPorItem };
-                                  if (e.target.checked && nuevosAbonos[it.idUnico] === undefined) nuevosAbonos[it.idUnico] = saldoItem.toFixed(2);
-                                  setAbonosPorItem(nuevosAbonos);
-                                  const suma = itemsSinPagar.filter((x) => base[x.idUnico]).reduce((s, x) => {
-                                    const salX = Math.max(0, x.precioTotal - Number(x.montoAbonado || 0));
-                                    const v = Number(nuevosAbonos[x.idUnico] ?? salX);
-                                    return s + (Number.isFinite(v) && v > 0 ? v : 0);
-                                  }, 0);
-                                  setMontoAbono(suma > 0 ? suma.toFixed(2) : '');
-                                }}
-                                className="h-4 w-4 accent-[#78A997]"
-                              />
-                              <div className="min-w-0">
-                                <p className="truncate font-bold text-[#594B56]">{it.productoNombre} ({it.detalleSlot})</p>
-                                <p className="text-[10px] text-[#9B8492] truncate">{it.goTitulo} · Debe ${saldoItem.toFixed(2)}</p>
-                              </div>
-                            </label>
-                            {marcado && (
-                              <div className="flex items-center gap-1 shrink-0">
-                                <span className="text-[10px] font-bold text-[#5B7466]">Abono $:</span>
-                                <input
-                                  type="number"
-                                  step="0.01"
-                                  min="0"
-                                  max={saldoItem}
-                                  value={valorInput}
-                                  onChange={(e) => {
-                                    const nextAbonos = { ...abonosPorItem, [it.idUnico]: e.target.value };
-                                    setAbonosPorItem(nextAbonos);
-                                    const suma = itemsAPagarHoy.reduce((s, x) => {
-                                      const salX = Math.max(0, x.precioTotal - Number(x.montoAbonado || 0));
-                                      const v = Number(nextAbonos[x.idUnico] ?? salX);
-                                      return s + (Number.isFinite(v) && v > 0 ? v : 0);
-                                    }, 0);
-                                    setMontoAbono(suma > 0 ? suma.toFixed(2) : '');
-                                  }}
-                                  className="w-20 rounded-lg border border-[#CFE6D9] bg-[#F8FCFA] px-2 py-1 text-right font-black text-[#435B4E]"
-                                />
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                    <div className="grid gap-2 sm:grid-cols-2">
-                      <div>
-                        <label className="text-[10px] font-extrabold text-[#5B7466]">Fecha en que realizaste el pago *</label>
-                        <input type="date" value={fechaPagoInput} onChange={(e) => setFechaPagoInput(e.target.value)} className="mt-0.5 w-full rounded-xl border border-[#DCE9E0] bg-white px-3 py-2 text-xs font-bold" />
-                      </div>
-                      <div>
-                        <label className="text-[10px] font-extrabold text-[#5B7466]">N.° de comprobante / referencia *</label>
-                        <input type="text" placeholder="Ej. TRF-458732" value={numeroComprobante} onChange={(e) => setNumeroComprobante(e.target.value)} className="mt-0.5 w-full rounded-xl border border-[#DCE9E0] bg-white px-3 py-2 text-xs font-bold" />
-                      </div>
-                    </div>
-                    <input type="text" placeholder="Nombre del titular de la cuenta que transfiere *" value={titularTransferencia} onChange={(e) => setTitularTransferencia(e.target.value)} className="w-full rounded-xl border border-[#DCE9E0] bg-white px-3 py-2.5 text-xs" />
-                    <input type="number" step="0.01" value={montoAbono} onChange={(e) => setMontoAbono(e.target.value)} placeholder={'Monto total a abonar (ej. ' + totalPendientePagar.toFixed(2) + ')'} className="w-full rounded-xl border border-[#DCE9E0] bg-white px-3 py-2.5 text-xs" />
+            <div className="grid grid-cols-4 gap-2">
+              <a href="#mis-compras" className="flex flex-col items-center gap-1.5 rounded-2xl border border-[#F0DFE8] bg-white p-3 text-center shadow-sm">
+                <span className="grid h-9 w-9 place-items-center rounded-xl bg-[#FCEAF2] text-base">🛍️</span>
+                <span className="text-[11px] font-extrabold text-[#493744]">Compras</span>
+              </a>
+              <a href="#registrar-pago" className="flex flex-col items-center gap-1.5 rounded-2xl border border-[#F0DFE8] bg-white p-3 text-center shadow-sm">
+                <span className="grid h-9 w-9 place-items-center rounded-xl bg-[#FCEAF2] text-base">💳</span>
+                <span className="text-[11px] font-extrabold text-[#493744]">Pagar</span>
+              </a>
+              <button type="button" onClick={() => setVista('bodega')} className="flex flex-col items-center gap-1.5 rounded-2xl border border-[#CFE6D9] bg-[#F0FAF4] p-3 text-center shadow-sm">
+                <span className="grid h-9 w-9 place-items-center rounded-xl bg-white text-base">📦</span>
+                <span className="text-[11px] font-extrabold text-[#435B4E]">Bodega</span>
+              </button>
+              <a href="#mi-perfil" className="flex flex-col items-center gap-1.5 rounded-2xl border border-[#F0DFE8] bg-white p-3 text-center shadow-sm">
+                <span className="grid h-9 w-9 place-items-center rounded-xl bg-[#FCEAF2] text-base">👤</span>
+                <span className="text-[11px] font-extrabold text-[#493744]">Perfil</span>
+              </a>
+            </div>
 
-                    <div className="rounded-2xl border border-[#DCE9E0] bg-white p-3 space-y-2">
-                      <label className="block text-[11px] font-extrabold text-[#5B7466]">Adjuntar comprobante · Foto o PDF</label>
-                      <input type="file" accept="image/*,application/pdf" onChange={(e) => { setComprobanteFile(e.target.files ? e.target.files.item(0) : null); setMensajeComprobante(''); }} className="block w-full text-[11px]" />
-                      <button
-                        type="button"
-                        disabled={!comprobanteFile || subiendoComprobante || !importeValido}
-                        onClick={async () => {
-                          if (!comprobanteFile || !importeValido) return;
-                          const refLimpia = numeroComprobante.trim();
-                          if (!refLimpia) return setMensajeComprobante('⚠️ Ingresa el N.° de comprobante / referencia.');
-                          if (!fechaPagoInput) return setMensajeComprobante('⚠️ Selecciona la fecha de pago.');
-                          if (!titularTransferencia.trim()) return setMensajeComprobante('⚠️ Ingresa el titular de la transferencia.');
-
-                          const dup = comprobantesPropios.some(
-                            (c) => String(c.status || '').toLowerCase() !== 'rechazado' && String(c.go_title || '').toLowerCase().includes(`ref: ${refLimpia.toLowerCase()}`)
-                          );
-                          if (dup) return setMensajeComprobante(`⚠️ Ya subiste un comprobante con el número "${refLimpia}".`);
-
-                          const sessionResult = await supabase.auth.getSession();
-                          const token = sessionResult.data.session?.access_token;
-                          if (!token) { alert('Inicia sesión nuevamente.'); return; }
-                          setSubiendoComprobante(true); setMensajeComprobante('');
-                          try {
-                            const scopes = new Set(itemsAPagarHoy.map((i) => i.origen));
-                            const detallesLista = itemsAPagarHoy.map((i) => {
-                              const saldoI = Math.max(0, i.precioTotal - Number(i.montoAbonado || 0));
-                              const abonoI = Math.round(Number(abonosPorItem[i.idUnico] ?? saldoI) * 100) / 100;
-                              const claimBase = i.origen === 'GO' ? i.idUnico.replace(`-${usuarioEmail}`, '') : i.idUnico;
-                              return {
-                                idUnico: i.idUnico,
-                                claimKey: claimBase,
-                                origen: i.origen,
-                                goTitulo: i.goTitulo,
-                                productoNombre: i.productoNombre,
-                                slot: i.detalleSlot,
-                                imagenUrl: i.imagenUrl || null,
-                                monto: abonoI > 0 ? abonoI : saldoI,
-                              };
-                            });
-                            const resumenHeader = `Fecha pago: ${fechaPagoInput} | Ref: ${refLimpia} | Titular: ${titularTransferencia.trim()}`;
-                            const form = new FormData();
-                            form.append('file', comprobanteFile, comprobanteFile.name);
-                            form.append('scope', scopes.size > 1 ? 'MIXTO' : scopes.has('GO') ? 'GO' : 'SHOP');
-                            form.append('amount', String(importeTransferencia));
-                            form.append('goTitle', resumenHeader);
-                            form.append('itemsDetalle', JSON.stringify(detallesLista));
-                            form.append('payerName', titularTransferencia.trim());
-
-                            const response = await fetch('/api/proofs', { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form });
-                            const raw = await response.text();
-                            let resJson: any = {};
-                            try { resJson = JSON.parse(raw); } catch { throw new Error('Foto muy pesada o error de red.'); }
-                            if (!response.ok) throw new Error(resJson.error || 'No se pudo subir el comprobante.');
-                            setMensajeComprobante('✅ Comprobante recibido correctamente en el sistema.');
-                            setComprobanteFile(null);
-                            setNumeroComprobante('');
-                          } catch (err: any) { setMensajeComprobante('⚠️ ' + (err?.message || 'Error al subir comprobante.')); } finally { setSubiendoComprobante(false); }
-                        }}
-                        className="w-full rounded-xl bg-[#6EAA8D] px-4 py-2.5 text-xs font-black text-white disabled:opacity-50"
-                      >
-                        {subiendoComprobante ? 'Subiendo comprobante…' : 'Subir comprobante'}
-                      </button>
-                      {mensajeComprobante && <p className="text-[11px] font-bold text-[#5B7466]">{mensajeComprobante}</p>}
-                    </div>
-                  </section>
-                )}
-
-                <div className="space-y-4">
-                  {grupos.map((grupo) => (
-                    <article key={grupo.titulo} className="rounded-[26px] border border-[#EFDFE8] bg-white p-4 shadow-sm space-y-2">
-                      <div className="flex justify-between items-center border-b border-[#F4EAF0] pb-2">
-                        <h3 className="text-sm font-black text-[#594553]">{grupo.titulo}</h3>
-                        <span className="text-sm font-black text-[#594553]">${grupo.totalGrupo.toFixed(2)} USD</span>
-                      </div>
-                      {grupo.items.map((item) => {
-                        const dias = diasParaVencer(item.dueDate);
-                        return (
-                          <div key={item.idUnico} className="flex flex-wrap items-center justify-between gap-3 py-2 text-xs border-b last:border-b-0 border-[#faf0f5]">
-                            <div className="min-w-0 flex-1">
-                              <p className="font-black text-[#554451]">
-                                {item.productoNombre} {item.cantidad > 1 ? `(x${item.cantidad})` : ''}
-                              </p>
-                              <p className="text-[11px] text-[#B87595]">
-                                {item.detalleSlot} · {item.estadoPago}
-                                {item.estadoPago !== 'Pagado' && dias !== null && (
-                                  <span className="ml-1.5 font-extrabold text-amber-700">
-                                    · {dias < 0 ? '⚠️ Vencido (aplica fee)' : `Vence en ${dias} días`}
-                                  </span>
-                                )}
-                              </p>
-                            </div>
-                            <div className="flex items-center gap-2 shrink-0">
-                              <span className="font-black">${item.precioTotal.toFixed(2)}</span>
-                              {item.estadoConfirmacion !== 'Cancelado' && item.estadoEnvio !== 'Enviado' && (
-                                <button
-                                  type="button"
-                                  onClick={() => { setItemCeder(item); setDestinoCeder(''); }}
-                                  className="rounded-lg border border-[#ebd5e2] bg-[#fff5fa] px-2.5 py-1 text-[10px] font-extrabold text-[#a4567d] hover:bg-[#fae8f1]"
-                                >
-                                  🔄 Ceder
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </article>
-                  ))}
+            <section className="rounded-[26px] border border-[#F0DFE8] bg-white p-4 shadow-sm space-y-3">
+              <h2 className="text-sm font-black text-[#493744]">Resumen de mi cuenta</h2>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="rounded-2xl border border-[#F4E6EE] bg-[#FFF9FC] p-3">
+                  <p className="text-[11px] font-bold text-[#967E8D]">Saldo pendiente</p>
+                  <p className="mt-1 text-xl font-black text-[#B9688D]">${totalPendientePagar.toFixed(2)}</p>
                 </div>
-              </>
-            ) : (
-              <section className="rounded-[26px] border border-[#E4EDE7] bg-white p-4 sm:p-5 shadow-sm space-y-4">
-                <h2 className="text-lg font-black text-[#435B4E]">📦 Mi bodega ({itemsPagadosEnBodega.length} listos)</h2>
-                {itemsPagadosEnBodega.map((item) => {
-                  const marcado = !!seleccionadosEnvio[item.idUnico];
-                  return (
-                    <label key={item.idUnico} className="flex cursor-pointer items-center gap-3 rounded-2xl border border-[#E9EEE9] p-3 text-xs">
-                      <input type="checkbox" checked={marcado} onChange={(e) => setSeleccionadosEnvio((prev) => ({ ...prev, [item.idUnico]: e.target.checked }))} className="h-4 w-4 accent-[#78A997]" />
-                      <span className="flex-1 font-bold">[{item.origen}] {item.productoNombre} ({item.goTitulo})</span>
-                      <span className="rounded-full bg-[#E1F1E7] px-2.5 py-1 text-[9px] font-black text-[#54856D]">Listo ✓</span>
-                    </label>
-                  );
-                })}
+                <div className="rounded-2xl border border-[#F4E6EE] bg-[#FFF9FC] p-3">
+                  <p className="text-[11px] font-bold text-[#967E8D]">Próximo vencimiento</p>
+                  <p className="mt-1 text-xl font-black text-[#B18C45]">
+                    {diasProximoVenc === null ? 'Sin fecha' : diasProximoVenc < 0 ? 'Vencido' : `${diasProximoVenc} días`}
+                  </p>
+                </div>
+                <div className="rounded-2xl border border-[#F4E6EE] bg-[#FFF9FC] p-3">
+                  <p className="text-[11px] font-bold text-[#967E8D]">Artículos activos</p>
+                  <p className="mt-1 text-xl font-black text-[#493744]">{todosLosItems.length}</p>
+                </div>
+                <div className="rounded-2xl border border-[#E2EFE8] bg-[#F0FAF4]/70 p-3">
+                  <p className="text-[11px] font-bold text-[#5B7466]">En bodega</p>
+                  <p className="mt-1 text-xl font-black text-[#57927E]">{itemsPagadosEnBodega.length}</p>
+                </div>
+              </div>
 
-                <SolicitarEnvioWizard
-  usuarioEmail={usuarioEmail}
-  nombreInicial={nombreJoiner}
-  instagramInicial={instagramJoiner}
-  telefonoInicial={envioTelefono}
-  itemsEnBodega={itemsPagadosEnBodega}
-  todosLosItems={todosLosItems}
-  listaJoiners={listaJoinersPreview}
-  onSuccess={cargarMisPedidos}
-/>
-
-
-                {solicitudesPrevias.length > 0 && (
-                  <div className="space-y-2 border-t pt-3">
-                    <p className="text-xs font-black text-[#435B4E]">Mis formularios de envío ({solicitudesPrevias.length})</p>
-                    {solicitudesPrevias.map((sol) => (
-                      <div key={sol.id} className="rounded-2xl border border-[#E4EDE7] bg-[#F9FCFA] p-3 text-xs space-y-1">
-                        <div className="flex justify-between font-black">
-                          <span>{sol.tipo_servicio} · {sol.ciudad}</span>
-                          <span className="text-[#54856D]">{sol.estado_despacho}</span>
-                        </div>
-                        <p className="text-[11px] text-[#6B8276] whitespace-pre-line">{sol.articulos_incluidos}</p>
-                      </div>
-                    ))}
+              {itemsUrgentes.length > 0 && (
+                <a href="#registrar-pago" className="flex items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-3 text-xs">
+                  <div>
+                    <p className="font-black text-amber-950">🔔 Tienes {itemsUrgentes.length} artículo(s) por vencer</p>
+                    <p className="text-[11px] text-amber-800">Evita el fee por atraso y sube tu pago a tiempo.</p>
                   </div>
-                )}
+                  <span className="font-black text-amber-900">›</span>
+                </a>
+              )}
+            </section>
+
+            <section id="mis-compras" className="space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-base font-black text-[#493744]">Mis compras ({todosLosItems.length})</h2>
+                <button type="button" onClick={() => setVista('bodega')} className="text-xs font-extrabold text-[#57927E]">
+                  Ir a bodega ({itemsPagadosEnBodega.length}) ›
+                </button>
+              </div>
+
+              {grupos.map((grupo) => (
+                <article key={grupo.titulo} className="rounded-[26px] border border-[#EFDFE8] bg-white p-4 shadow-sm space-y-2.5">
+                  <div className="flex items-center justify-between border-b border-[#F4EAF0] pb-2">
+                    <h3 className="text-xs font-black uppercase text-[#B9688D]">{grupo.titulo}</h3>
+                    <span className="text-xs font-black text-[#493744]">${grupo.totalGrupo.toFixed(2)} USD</span>
+                  </div>
+
+                  {grupo.items.map((item) => {
+                    const dias = diasParaVencer(item.dueDate);
+                    const abon = Number(item.montoAbonado || 0);
+                    return (
+                      <div key={item.idUnico} className="flex items-center gap-3 py-2 border-b last:border-b-0 border-[#FAF0F5]">
+                        {item.imagenUrl ? (
+                          <img src={item.imagenUrl} alt={item.productoNombre} className="h-14 w-14 rounded-2xl object-contain border border-[#F0DFE8] bg-white shrink-0" />
+                        ) : (
+                          <span className="grid h-14 w-14 place-items-center rounded-2xl bg-[#FCEAF2] text-xl shrink-0">
+                            {item.origen === 'SHOP' ? '🛍️' : '📦'}
+                          </span>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-black text-[#493744] truncate">
+                            {item.productoNombre} {item.cantidad > 1 ? `(x${item.cantidad})` : ''}
+                          </p>
+                          <p className="text-[11px] text-[#806B79]">
+                            {item.detalleSlot} · <strong className="text-[#B9688D]">{item.estadoPago}</strong>
+                          </p>
+                          {item.estadoPago !== 'Pagado' && (
+                            <p className="text-[10px] text-[#967E8D]">
+                              Abonado: ${abon.toFixed(2)}
+                              {dias !== null && (
+                                <span className="ml-1.5 font-extrabold text-amber-700">
+                                  · {dias < 0 ? 'Vencido (fee)' : `Vence en ${dias}d`}
+                                </span>
+                              )}
+                            </p>
+                          )}
+                        </div>
+                        <div className="text-right shrink-0 space-y-1">
+                          <p className="text-xs font-black text-[#493744]">${item.precioTotal.toFixed(2)}</p>
+                          {item.estadoConfirmacion !== 'Cancelado' && item.estadoEnvio !== 'Enviado' && (
+                            <button
+                              type="button"
+                              onClick={() => { setItemCeder(item); setDestinoCeder(''); }}
+                              className="block ml-auto rounded-lg border border-[#EBC9D9] bg-[#FFF5F8] px-2 py-0.5 text-[10px] font-extrabold text-[#B9688D]"
+                            >
+                              🔄 Ceder
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </article>
+              ))}
+            </section>
+            {itemsSinPagar.length > 0 && (
+              <section id="registrar-pago" className="rounded-[26px] border border-[#F0DFE8] bg-white p-4 sm:p-5 shadow-sm space-y-3.5">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-base font-black text-[#493744]">💳 Registrar un pago</h2>
+                  <span className="rounded-full bg-[#FCEAF2] px-3 py-1 text-xs font-black text-[#B9688D]">
+                    Total: ${totalAbonoMarcados.toFixed(2)}
+                  </span>
+                </div>
+
+                <div className="rounded-2xl border border-[#E7DDF0] bg-[#F8F5FC] p-3 text-[11px] text-[#71677F]">
+                  <strong>Banco Pichincha · Ahorros:</strong> 2213367970 · Titular: Isabel Revollar · CI: 1752806388
+                </div>
+
+                <div className="space-y-2">
+                  <p className="text-[11px] font-extrabold text-[#806B79]">1. Marca qué artículos pagas y cuánto abonas a cada uno:</p>
+                  {itemsSinPagar.map((it) => {
+                    const marcado = haySeleccionManualPago ? !!seleccionadosPago[it.idUnico] : true;
+                    const saldoItem = Math.max(0, it.precioTotal - Number(it.montoAbonado || 0));
+                    const valorInput = abonosPorItem[it.idUnico] ?? saldoItem.toFixed(2);
+                    return (
+                      <div key={it.idUnico} className={`flex items-center gap-2.5 rounded-2xl border p-2.5 text-xs ${marcado ? 'border-[#D982A7] bg-[#FFF8FB]' : 'border-[#F0DFE8] bg-white opacity-70'}`}>
+                        <input
+                          type="checkbox"
+                          checked={marcado}
+                          onChange={(e) => {
+                            const base: Record<string, boolean> = {};
+                            itemsSinPagar.forEach((x) => { base[x.idUnico] = haySeleccionManualPago ? !!seleccionadosPago[x.idUnico] : true; });
+                            base[it.idUnico] = e.target.checked;
+                            setSeleccionadosPago(base);
+                            const nuevosAbonos = { ...abonosPorItem };
+                            if (e.target.checked && nuevosAbonos[it.idUnico] === undefined) nuevosAbonos[it.idUnico] = saldoItem.toFixed(2);
+                            setAbonosPorItem(nuevosAbonos);
+                            const suma = itemsSinPagar.filter((x) => base[x.idUnico]).reduce((s, x) => {
+                              const salX = Math.max(0, x.precioTotal - Number(x.montoAbonado || 0));
+                              const v = Number(nuevosAbonos[x.idUnico] ?? salX);
+                              return s + (Number.isFinite(v) && v > 0 ? v : 0);
+                            }, 0);
+                            setMontoAbono(suma > 0 ? suma.toFixed(2) : '');
+                          }}
+                          className="h-4 w-4 accent-[#D982A7]"
+                        />
+                        {it.imagenUrl && <img src={it.imagenUrl} alt="" className="h-10 w-10 rounded-xl object-contain border bg-white shrink-0" />}
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate font-bold text-[#493744]">{it.productoNombre} ({it.detalleSlot})</p>
+                          <p className="text-[10px] text-[#967E8D] truncate">{it.goTitulo} · Saldo ${saldoItem.toFixed(2)}</p>
+                        </div>
+                        {marcado && (
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            max={saldoItem}
+                            value={valorInput}
+                            onChange={(e) => {
+                              const nextAbonos = { ...abonosPorItem, [it.idUnico]: e.target.value };
+                              setAbonosPorItem(nextAbonos);
+                              const suma = itemsAPagarHoy.reduce((s, x) => {
+                                const salX = Math.max(0, x.precioTotal - Number(x.montoAbonado || 0));
+                                const v = Number(nextAbonos[x.idUnico] ?? salX);
+                                return s + (Number.isFinite(v) && v > 0 ? v : 0);
+                              }, 0);
+                              setMontoAbono(suma > 0 ? suma.toFixed(2) : '');
+                            }}
+                            className="w-20 rounded-xl border border-[#EBC9D9] bg-white px-2 py-1 text-right font-black text-[#493744]"
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <div>
+                    <label className="text-[10px] font-extrabold text-[#806B79]">Fecha de pago *</label>
+                    <input type="date" value={fechaPagoInput} onChange={(e) => setFechaPagoInput(e.target.value)} className="mt-0.5 w-full rounded-xl border border-[#EADDE5] px-3 py-2 font-bold" />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-extrabold text-[#806B79]">N.° comprobante *</label>
+                    <input type="text" placeholder="Ej. TRF-458732" value={numeroComprobante} onChange={(e) => setNumeroComprobante(e.target.value)} className="mt-0.5 w-full rounded-xl border border-[#EADDE5] px-3 py-2 font-bold" />
+                  </div>
+                </div>
+
+                <input type="text" placeholder="Titular de la cuenta que transfiere *" value={titularTransferencia} onChange={(e) => setTitularTransferencia(e.target.value)} className="w-full rounded-xl border border-[#EADDE5] px-3 py-2.5 text-xs" />
+
+                <div className="rounded-2xl border border-dashed border-[#EBC9D9] bg-[#FFF9FC] p-3 space-y-2">
+                  <label className="block text-[11px] font-extrabold text-[#B9688D]">Subir comprobante (PNG, JPG o PDF) *</label>
+                  <input type="file" accept="image/*,application/pdf" onChange={(e) => { setComprobanteFile(e.target.files?.[0] || null); setMensajeComprobante(''); }} className="block w-full text-[11px]" />
+                  <button
+                    type="button"
+                    disabled={!comprobanteFile || subiendoComprobante || totalAbonoMarcados <= 0}
+                    onClick={async () => {
+                      if (!comprobanteFile || totalAbonoMarcados <= 0) return;
+                      const refLimpia = numeroComprobante.trim();
+                      if (!refLimpia) return setMensajeComprobante('⚠️ Ingresa el N.° de comprobante.');
+                      if (!fechaPagoInput) return setMensajeComprobante('⚠️ Selecciona la fecha de pago.');
+                      if (!titularTransferencia.trim()) return setMensajeComprobante('⚠️ Ingresa el titular.');
+
+                      const dup = comprobantesPropios.some(
+                        (c) => String(c.status || '').toLowerCase() !== 'rechazado' && String(c.go_title || '').toLowerCase().includes(`ref: ${refLimpia.toLowerCase()}`)
+                      );
+                      if (dup) return setMensajeComprobante(`⚠️ Ya registraste el comprobante "${refLimpia}".`);
+
+                      const sessionResult = await supabase.auth.getSession();
+                      const token = sessionResult.data.session?.access_token;
+                      if (!token) return alert('Inicia sesión nuevamente.');
+                      setSubiendoComprobante(true); setMensajeComprobante('');
+                      try {
+                        const scopes = new Set(itemsAPagarHoy.map((i) => i.origen));
+                        const detallesLista = itemsAPagarHoy.map((i) => {
+                          const saldoI = Math.max(0, i.precioTotal - Number(i.montoAbonado || 0));
+                          const abonoI = Math.round(Number(abonosPorItem[i.idUnico] ?? saldoI) * 100) / 100;
+                          const claimBase = i.origen === 'GO' ? i.idUnico.replace(`-${usuarioEmail}`, '') : i.idUnico;
+                          return { idUnico: i.idUnico, claimKey: claimBase, origen: i.origen, goTitulo: i.goTitulo, productoNombre: i.productoNombre, slot: i.detalleSlot, imagenUrl: i.imagenUrl || null, monto: abonoI > 0 ? abonoI : saldoI };
+                        });
+                        const form = new FormData();
+                        form.append('file', comprobanteFile, comprobanteFile.name);
+                        form.append('scope', scopes.size > 1 ? 'MIXTO' : scopes.has('GO') ? 'GO' : 'SHOP');
+                        form.append('amount', String(totalAbonoMarcados.toFixed(2)));
+                        form.append('goTitle', `Fecha pago: ${fechaPagoInput} | Ref: ${refLimpia} | Titular: ${titularTransferencia.trim()}`);
+                        form.append('itemsDetalle', JSON.stringify(detallesLista));
+                        form.append('payerName', titularTransferencia.trim());
+
+                        const response = await fetch('/api/proofs', { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form });
+                        const resJson = await response.json().catch(() => ({}));
+                        if (!response.ok) throw new Error(resJson.error || 'No se pudo subir.');
+                        setMensajeComprobante('✅ ¡Comprobante enviado correctamente!');
+                        setComprobanteFile(null);
+                        setNumeroComprobante('');
+                        await cargarMisPedidos();
+                      } catch (err: any) { setMensajeComprobante('⚠️ ' + (err?.message || 'Error al subir.')); } finally { setSubiendoComprobante(false); }
+                    }}
+                    className="w-full rounded-full bg-[#D982A7] py-3 text-xs font-black text-white disabled:opacity-50"
+                  >
+                    {subiendoComprobante ? 'Enviando…' : `📨 Enviar comprobante ($${totalAbonoMarcados.toFixed(2)})`}
+                  </button>
+                  {mensajeComprobante && <p className="text-[11px] font-bold text-[#B9688D]">{mensajeComprobante}</p>}
+                </div>
               </section>
             )}
-          </section>
-        </div>
+
+            <section id="mi-perfil" className="rounded-[26px] border border-[#F0DFE8] bg-white p-4 shadow-sm space-y-3">
+              <div className="flex items-center gap-3">
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#D982A7] text-sm font-black text-white">{inicialAvatar}</div>
+                <div className="min-w-0">
+                  <h2 className="truncate text-sm font-black text-[#493744]">{nombreJoiner || 'Mi perfil'}</h2>
+                  <p className="truncate text-[11px] text-[#9B8492]">{usuarioEmail}</p>
+                </div>
+              </div>
+              <form onSubmit={handleGuardarMiPerfil} className="space-y-2">
+                <input type="text" placeholder="Nombre y apellido" value={nombreJoiner} onChange={(e) => setNombreJoiner(e.target.value)} className="w-full rounded-xl border border-[#EADDE5] px-3 py-2 text-xs" />
+                <div className="grid grid-cols-2 gap-2">
+                  <input type="text" placeholder="@instagram" value={instagramJoiner} onChange={(e) => setInstagramJoiner(e.target.value)} className="rounded-xl border border-[#EADDE5] px-3 py-2 text-xs" />
+                  <input type="tel" placeholder="Teléfono / WhatsApp" value={envioTelefono} onChange={(e) => setEnvioTelefono(e.target.value)} className="rounded-xl border border-[#EADDE5] px-3 py-2 text-xs" />
+                </div>
+                <button type="submit" disabled={guardandoNombre} className="w-full rounded-full bg-[#FCEAF2] py-2.5 text-xs font-black text-[#B9688D]">
+                  {guardandoNombre ? 'Guardando…' : 'Guardar mis datos'}
+                </button>
+              </form>
+            </section>
+          </>
+        ) : (
+          <div className="space-y-4">
+            <SolicitarEnvioWizard
+              usuarioEmail={usuarioEmail}
+              nombreInicial={nombreJoiner}
+              instagramInicial={instagramJoiner}
+              telefonoInicial={envioTelefono}
+              itemsEnBodega={itemsPagadosEnBodega}
+              todosLosItems={todosLosItems}
+              listaJoiners={listaJoinersPreview}
+              onSuccess={cargarMisPedidos}
+            />
+
+            {solicitudesPrevias.length > 0 && (
+              <section className="rounded-[26px] border border-[#E4EDE7] bg-white p-4 shadow-sm space-y-2">
+                <h3 className="text-xs font-black text-[#435B4E]">Mis solicitudes de envío ({solicitudesPrevias.length})</h3>
+                {solicitudesPrevias.map((sol) => (
+                  <div key={sol.id} className="rounded-2xl border border-[#E9EEE9] bg-[#F9FCFA] p-3 text-xs space-y-1">
+                    <div className="flex justify-between font-black">
+                      <span>{sol.tipo_servicio} · {sol.ciudad}</span>
+                      <span className="text-[#57927E]">{sol.estado_despacho}</span>
+                    </div>
+                    <p className="text-[11px] text-[#6B8276] whitespace-pre-line">{sol.articulos_incluidos}</p>
+                  </div>
+                ))}
+              </section>
+            )}
+          </div>
+        )}
       </main>
 
       {itemCeder && (
         <div onClick={() => setItemCeder(null)} className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-          <form onClick={(e) => e.stopPropagation()} onSubmit={handleConfirmarCederItem} className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl space-y-4">
-            <h3 className="text-base font-black text-[#493843]">🔄 Ceder artículo a otra joiner</h3>
-            <p className="text-xs text-[#8f7b87]">
-              Vas a transferir <strong>{itemCeder.productoNombre} ({itemCeder.detalleSlot})</strong> a otra cuenta registrada.
+          <form onClick={(e) => e.stopPropagation()} onSubmit={handleConfirmarCederItem} className="w-full max-w-md rounded-3xl bg-white p-5 shadow-2xl space-y-4">
+            <h3 className="text-base font-black text-[#493744]">🔄 Ceder artículo a otra joiner</h3>
+            <p className="text-xs text-[#806B79]">
+              Transferirás <strong>{itemCeder.productoNombre} ({itemCeder.detalleSlot})</strong> a otra cuenta registrada.
             </p>
             <div>
-              <label className="text-xs font-bold text-[#7a6773]">Correo electrónico o @instagram de quien recibe *</label>
+              <label className="text-xs font-bold text-[#806B79]">Correo electrónico o @instagram de quien recibe *</label>
               <input
                 type="text"
                 required
                 placeholder="Ej. amiga@gmail.com o @cami_skz"
                 value={destinoCeder}
                 onChange={(e) => setDestinoCeder(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-[#eedce6] px-3 py-2.5 text-xs font-bold"
+                className="mt-1 w-full rounded-xl border border-[#EADDE5] px-3 py-2.5 text-xs font-bold"
               />
             </div>
             <div className="flex gap-2">
-              <button type="button" onClick={() => setItemCeder(null)} className="flex-1 rounded-xl border border-zinc-200 py-2.5 text-xs font-bold">Cancelar</button>
-              <button type="submit" disabled={cediendo} className="flex-1 rounded-xl bg-[#b85d8a] py-2.5 text-xs font-black text-white">
+              <button type="button" onClick={() => setItemCeder(null)} className="flex-1 rounded-full border py-2.5 text-xs font-bold">Cancelar</button>
+              <button type="submit" disabled={cediendo} className="flex-1 rounded-full bg-[#D982A7] py-2.5 text-xs font-black text-white">
                 {cediendo ? 'Transfiriendo…' : 'Confirmar cesión'}
               </button>
             </div>
