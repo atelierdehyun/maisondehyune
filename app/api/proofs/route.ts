@@ -308,6 +308,24 @@ export async function POST(request: Request) {
       );
     }
 
+    if (itemsDetalle.length > 0) {
+      const ids = new Set<string>();
+      let sumaDetalle = 0;
+      for (const item of itemsDetalle) {
+        const itemId = clean(item.idUnico, 220);
+        const origen = clean(item.origen, 12).toUpperCase();
+        const monto = Math.round(Number(item.monto) * 100) / 100;
+        if (!itemId || !['GO', 'SHOP'].includes(origen) || !Number.isFinite(monto) || monto <= 0 || ids.has(itemId)) {
+          return NextResponse.json({ error: 'La distribución del pago contiene un artículo o importe inválido.' }, { status: 400 });
+        }
+        ids.add(itemId);
+        sumaDetalle = Math.round((sumaDetalle + monto) * 100) / 100;
+      }
+      if (Math.abs(sumaDetalle - amount) > 0.01) {
+        return NextResponse.json({ error: `La suma de los artículos ($${sumaDetalle.toFixed(2)}) debe coincidir con el comprobante ($${amount.toFixed(2)}).` }, { status: 400 });
+      }
+    }
+
     const id = randomUUID();
     const extension = getExtension(file.type);
     const safeUid = String(user.uid).replace(/[^a-zA-Z0-9_-]/g, '');
@@ -485,8 +503,10 @@ export async function PATCH(request: Request) {
               const pSnap = await pRef.get();
               if (pSnap.exists) {
                 const ord = pSnap.data() || {};
+                if (clean(ord.user_email, 180).toLowerCase() !== joinerEmail) throw new Error('El pedido Shop ya no pertenece a este joiner.');
                 const cur = Math.round(Number(ord.monto_abonado || 0) * 100) / 100;
                 const tot = Math.round(Number(ord.total_pagar || 0) * 100) / 100;
+                if (montoItem > Math.max(0, tot - cur) + 0.005) throw new Error('El abono supera el saldo del pedido Shop.');
                 const next = Math.round((cur + montoItem) * 100) / 100;
                 await pRef.set(
                   {
@@ -509,11 +529,16 @@ export async function PATCH(request: Request) {
             const claimsObj = parseObject(prodData.claims_integrantes);
             const slotObj = claimsObj[dItem.slot];
             let qty = 1;
+            const ownsClaim = typeof slotObj === 'string'
+              ? clean(slotObj, 180).toLowerCase() === joinerEmail
+              : !!slotObj && Object.keys(slotObj).some((mail) => clean(mail, 180).toLowerCase() === joinerEmail && Number(slotObj[mail] || 0) > 0);
+            if (!ownsClaim) throw new Error('El claim GO ya no pertenece a este joiner.');
             if (typeof slotObj === 'object' && slotObj) {
               const mk = Object.keys(slotObj).find((m) => clean(m, 180).toLowerCase() === joinerEmail);
               if (mk) qty = Math.max(1, Number(slotObj[mk] || 1));
             }
             const tot = Math.round(Number(prodData.precio || 0) * qty * 100) / 100;
+            if (montoItem > Math.max(0, tot - cur) + 0.005) throw new Error('El abono supera el saldo del artículo GO.');
             const next = Math.round((cur + montoItem) * 100) / 100;
             await tRef.set(
               {
