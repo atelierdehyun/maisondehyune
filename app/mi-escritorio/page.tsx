@@ -45,8 +45,7 @@ type GrupoGoEscritorio = {
 
 export default function MiEscritorioJoiner() {
   const [vista, setVista] = useState<'pedidos' | 'bodega'>('pedidos');
-const [seccionActiva, setSeccionActiva] = useState<'inicio' | 'compras' | 'pagar' | 'bodega' | 'perfil'>('inicio');
-const [gruposAbiertos, setGruposAbiertos] = useState<Record<string, boolean>>({});
+const [seccionActiva, setSeccionActiva] = useState<'inicio' | 'compras' | 'pagar' | 'bodega'>('inicio');
 const [tabCompras, setTabCompras] = useState<'TODOS' | 'GO' | 'SHOP'>('TODOS');
 const [tabPagos, setTabPagos] = useState<'TODOS' | 'GO' | 'SHOP'>('TODOS');
   const [usuarioEmail, setUsuarioEmail] = useState('');
@@ -66,7 +65,7 @@ const [tabPagos, setTabPagos] = useState<'TODOS' | 'GO' | 'SHOP'>('TODOS');
 
   const [seleccionadosPago, setSeleccionadosPago] = useState<Record<string, boolean>>({});
   const [abonosPorItem, setAbonosPorItem] = useState<Record<string, string>>({});
-  const [fechaPagoInput, setFechaPagoInput] = useState(() => new Date().toISOString().slice(0, 10));
+  const [fechaPagoInput, setFechaPagoInput] = useState(() => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); });
   const [numeroComprobante, setNumeroComprobante] = useState('');
   const [titularTransferencia, setTitularTransferencia] = useState('');
   const [montoAbono, setMontoAbono] = useState('');
@@ -108,19 +107,13 @@ const [tabPagos, setTabPagos] = useState<'TODOS' | 'GO' | 'SHOP'>('TODOS');
         setListaJoinersPreview(allPerfs);
       }
 
-          if (rawEmail === 'liahwang1852@gmail.com') {
-      const quierePreview = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('preview') === '1';
-      if (!quierePreview) {
-        window.location.replace('/admin');
-        return;
+      if (rawEmail === 'liahwang1852@gmail.com') {
+        setEsAdminPreview(true);
+        const soloJoiners = allPerfs.filter((p) => p.user_email !== 'liahwang1852@gmail.com');
+        const elegido = (overrideEmail || joinerSimulado || soloJoiners.at(0)?.user_email || '').toLowerCase().trim();
+        if (elegido && elegido !== joinerSimulado) setJoinerSimulado(elegido);
+        email = elegido;
       }
-      setEsAdminPreview(true);
-      const soloJoiners = allPerfs.filter((p) => p.user_email !== 'liahwang1852@gmail.com');
-      const elegido = (overrideEmail || joinerSimulado || soloJoiners.at(0)?.user_email || '').toLowerCase().trim();
-      if (elegido && elegido !== joinerSimulado) setJoinerSimulado(elegido);
-      email = elegido;
-    }
-
 
       setUsuarioEmail(email);
 
@@ -294,20 +287,18 @@ const [tabPagos, setTabPagos] = useState<'TODOS' | 'GO' | 'SHOP'>('TODOS');
       if (!token) throw new Error('Inicia sesión nuevamente.');
       const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
 
-            if (itemCeder.origen === 'SHOP' && itemCeder.idUnico.startsWith('shop-')) {
-        const rawId = itemCeder.idUnico.replace('shop-', '');
-        const idPed = /^\d+$/.test(rawId) ? Number(rawId) : rawId;
-        const rShop = await fetch('/api/data/pedidos', {
+      if (itemCeder.origen === 'SHOP' && itemCeder.idUnico.startsWith('shop-')) {
+        const idPed = Number(itemCeder.idUnico.replace('shop-', ''));
+        await fetch('/api/data/pedidos', {
           method: 'PATCH',
           headers,
           body: JSON.stringify({ filters: [['id', idPed]], values: { user_email: emailNuevo } }),
         });
-        if (!rShop.ok) throw new Error('No se pudo transferir el pedido de Shop.');
       } else if (itemCeder.origen === 'GO') {
         const sinMail = itemCeder.idUnico.replace(`-${usuarioEmail}`, '');
         const guionIdx = sinMail.indexOf('-');
         const prodIdRaw = sinMail.slice(0, guionIdx);
-        const prodId = /^\d+$/.test(prodIdRaw) ? Number(prodIdRaw) : prodIdRaw;
+        const prodId = Number.isNaN(Number(prodIdRaw)) ? prodIdRaw : Number(prodIdRaw);
         const { data: prodActual } = await supabase.from('productos').select('claims_integrantes').eq('id', prodId).maybeSingle();
         const claims = { ...(prodActual?.claims_integrantes || {}) };
         const slotVal = claims[itemCeder.detalleSlot];
@@ -316,35 +307,24 @@ const [tabPagos, setTabPagos] = useState<'TODOS' | 'GO' | 'SHOP'>('TODOS');
           claims[itemCeder.detalleSlot] = emailNuevo;
         } else if (slotVal && typeof slotVal === 'object') {
           const objSlot = { ...slotVal };
-          const claveReal = Object.keys(objSlot).find((k) => k.toLowerCase().trim() === usuarioEmail) || usuarioEmail;
-          const cantMover = Number(objSlot[claveReal] || itemCeder.cantidad || 1);
-          delete objSlot[claveReal];
+          const cantMover = Number(objSlot[usuarioEmail] || itemCeder.cantidad || 1);
+          delete objSlot[usuarioEmail];
           objSlot[emailNuevo] = Number(objSlot[emailNuevo] || 0) + cantMover;
           claims[itemCeder.detalleSlot] = objSlot;
         }
 
-        const rProd = await fetch('/api/data/productos', {
+        await fetch('/api/data/productos', {
           method: 'PATCH',
           headers,
           body: JSON.stringify({ filters: [['id', prodId]], values: { claims_integrantes: claims } }),
         });
-        if (!rProd.ok) throw new Error('No se pudo actualizar el claim en el GO.');
 
         await fetch('/api/data/seguimiento_claims', {
           method: 'POST',
           headers,
           body: JSON.stringify({
             action: 'upsert',
-            records: [
-              { claim_key: sinMail, user_email: usuarioEmail, estado_confirmacion: 'Cancelado' },
-              {
-                claim_key: sinMail,
-                user_email: emailNuevo,
-                monto_abonado: Number(itemCeder.montoAbonado || 0),
-                estado_pago: itemCeder.estadoPago || 'Sin pagar',
-                estado_confirmacion: 'Confirmado',
-              },
-            ],
+            records: [{ claim_key: sinMail, user_email: usuarioEmail, estado_confirmacion: 'Cancelado' }],
           }),
         });
       }
@@ -356,7 +336,7 @@ const [tabPagos, setTabPagos] = useState<'TODOS' | 'GO' | 'SHOP'>('TODOS');
     } catch (err: any) {
       alert(err?.message || 'Error al ceder el artículo.');
     } finally {
-      setCediendo(false);
+      setCediento(false);
     }
   }
 
@@ -529,18 +509,25 @@ const costoEnvioElegido = PRECIOS_ENVIO[envioMetodo] ?? 0;
     .at(0) ?? null;
 
   const inicialAvatar = (nombreJoiner || usuarioEmail).slice(0, 2).toUpperCase();
-  const haySeleccionManualPago = Object.values(seleccionadosPago).some(Boolean);
-  const itemsAPagarHoy = haySeleccionManualPago ? itemsSinPagar.filter((i) => seleccionadosPago[i.idUnico]) : itemsSinPagar;
-  const totalAbonadoPendientes = itemsAPagarHoy.reduce((acc, i) => acc + Number(i.montoAbonado || 0), 0);
-  const totalPendientePagar = Math.max(0, itemsAPagarHoy.reduce((acc, i) => acc + i.precioTotal, 0) - totalAbonadoPendientes);
-  const importeTransferencia = montoAbono.trim() === '' ? totalPendientePagar : Number(montoAbono);
-  const importeValido = Number.isFinite(importeTransferencia) && importeTransferencia > 0 && importeTransferencia <= totalPendientePagar + 0.005;
-
-  const totalAbonoMarcados = itemsAPagarHoy.reduce((sum, it) => {
-    const sal = Math.max(0, it.precioTotal - Number(it.montoAbonado || 0));
-    const val = Number(abonosPorItem[it.idUnico] ?? sal);
-    return sum + (Number.isFinite(val) && val > 0 ? val : 0);
+  // Se seleccionan explícitamente los artículos incluidos en el comprobante.
+  const itemsAPagarHoy = itemsSinPagar.filter((i) => !!seleccionadosPago[i.idUnico]);
+  const diasMoraPorItem = (dueDate?: string | null) => {
+    if (!dueDate || !fechaPagoInput) return 0;
+    const due = new Date(`${dueDate}T00:00:00`);
+    const paid = new Date(`${fechaPagoInput}T00:00:00`);
+    if (Number.isNaN(due.getTime()) || Number.isNaN(paid.getTime())) return 0;
+    return Math.max(0, Math.floor((paid.getTime() - due.getTime()) / 86400000));
+  };
+  const moraPorItem = (it: ItemEscritorio) => Math.round(diasMoraPorItem(it.dueDate) * 0.5 * 100) / 100;
+  const totalPendientePagar = itemsAPagarHoy.reduce((sum, it) => sum + Math.max(0, it.precioTotal - Number(it.montoAbonado || 0)), 0);
+  const totalPrincipalMarcado = itemsAPagarHoy.reduce((sum, it) => {
+    const saldo = Math.max(0, it.precioTotal - Number(it.montoAbonado || 0));
+    const val = Number(abonosPorItem[it.idUnico] ?? saldo);
+    return sum + (Number.isFinite(val) && val > 0 && val <= saldo + 0.005 ? val : 0);
   }, 0);
+  const totalMoraMarcada = itemsAPagarHoy.reduce((sum, it) => sum + moraPorItem(it), 0);
+  const totalAbonoMarcados = Math.round((totalPrincipalMarcado + totalMoraMarcada) * 100) / 100;
+  const importeValido = itemsAPagarHoy.length > 0 && totalPrincipalMarcado > 0 && totalPrincipalMarcado <= totalPendientePagar + 0.005;
 
   const itemsCompraVisibles = todosLosItems.filter((i) => (tabCompras === 'TODOS' ? true : i.origen === tabCompras));
   const itemsPagoVisibles = itemsSinPagar.filter((i) => (tabPagos === 'TODOS' ? true : i.origen === tabPagos));
@@ -573,10 +560,9 @@ const costoEnvioElegido = PRECIOS_ENVIO[envioMetodo] ?? 0;
                   ))}
               </select>
             </div>
-                      <Link href="/admin" className="rounded-lg bg-white/25 px-3 py-1 font-extrabold">
-            ← Volver a Admin
-          </Link>
-
+            <Link href="/admin/centro" className="rounded-lg bg-white/25 px-3 py-1 font-extrabold">
+              ← Volver a Admin
+            </Link>
           </div>
         </div>
       )}
@@ -641,16 +627,31 @@ const costoEnvioElegido = PRECIOS_ENVIO[envioMetodo] ?? 0;
           </span>
         </div>
 
-        <div className="hidden sm:grid sm:max-w-lg sm:grid-cols-4 sm:gap-2">
-          {[{ id: 'inicio', icon: '⌂', label: 'Resumen' }, { id: 'compras', icon: '▱', label: 'Mis compras' }, { id: 'pagar', icon: '▣', label: 'Mis pagos' }, { id: 'bodega', icon: '♧', label: 'Envíos' }].map((nav) => (
-            <button key={nav.id} type="button" onClick={() => setSeccionActiva(nav.id as any)} className={`flex flex-col items-center gap-1 rounded-2xl border p-2.5 text-center transition ${seccionActiva === nav.id ? 'border-[#D982A7] bg-[#FCEAF2] text-[#B9688D] shadow-sm' : 'border-[#F0DFE8] bg-white text-[#806B79]'}`}>
-              <span className="text-base">{nav.icon}</span><span className="text-[11px] font-extrabold leading-tight">{nav.label}</span>
+        <div className="grid grid-cols-4 gap-2 sm:max-w-lg">
+          {[
+            { id: 'inicio', icon: '🏠', label: 'Resumen' },
+            { id: 'compras', icon: '🛍️', label: 'Mis compras' },
+            { id: 'pagar', icon: '💳', label: 'Registrar pago' },
+            { id: 'bodega', icon: '📦', label: 'Bodega / Envío' },
+          ].map((nav) => (
+            <button
+              key={nav.id}
+              type="button"
+              onClick={() => setSeccionActiva(nav.id as any)}
+              className={`flex flex-col items-center gap-1 rounded-2xl border p-2.5 text-center transition ${
+                seccionActiva === nav.id
+                  ? 'border-[#D982A7] bg-[#FCEAF2] text-[#B9688D] shadow-sm'
+                  : 'border-[#F0DFE8] bg-white text-[#806B79]'
+              }`}
+            >
+              <span className="text-base">{nav.icon}</span>
+              <span className="text-[11px] font-extrabold leading-tight">{nav.label}</span>
             </button>
           ))}
         </div>
 
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
-          <aside className={`${seccionActiva === 'inicio' ? 'space-y-4' : 'hidden lg:block space-y-4'} lg:col-span-4`}>
+          <aside className="space-y-4 lg:col-span-4">
             <section className="rounded-[26px] border border-[#F0DFE8] bg-white p-4 shadow-sm space-y-3">
               <h2 className="text-sm font-black text-[#493744]">Resumen de mi cuenta</h2>
               <div className="grid grid-cols-2 gap-2.5">
@@ -737,207 +738,123 @@ const costoEnvioElegido = PRECIOS_ENVIO[envioMetodo] ?? 0;
             </section>
           </aside>
 
-                      {seccionActiva === 'inicio' && (
-              <div className="space-y-4">
-                <div className="rounded-[26px] border border-[#F0DFE8] bg-white p-5 shadow-sm space-y-3">
-                  <h2 className="text-base font-black text-[#493744]">¿Qué deseas hacer hoy?</h2>
-                  <p className="text-xs text-[#806B79]">Toca una opción para abrirla:</p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <button
-                      type="button"
-                      onClick={() => setSeccionActiva('compras')}
-                      className="flex items-center justify-between rounded-2xl border border-[#F0DFE8] bg-[#FFF9FC] p-4 text-left hover:border-[#D982A7] transition"
-                    >
-                      <div className="flex items-center gap-3">
-                        <span className="grid h-11 w-11 place-items-center rounded-2xl bg-[#FCEAF2] text-xl">🛍️</span>
-                        <div>
-                          <p className="text-sm font-black text-[#493744]">Mis compras ({todosLosItems.length})</p>
-                          <p className="text-[11px] text-[#806B79]">Ver tus GOs y pedidos de Shop</p>
-                        </div>
-                      </div>
-                      <span className="text-lg font-black text-[#B9688D]">›</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setSeccionActiva('pagar')}
-                      className="flex items-center justify-between rounded-2xl border border-[#DCEBE3] bg-[#F5FBF8] p-4 text-left hover:border-[#78A997] transition"
-                    >
-                      <div className="flex items-center gap-3">
-                        <span className="grid h-11 w-11 place-items-center rounded-2xl bg-[#E8F6EF] text-xl">💳</span>
-                        <div>
-                          <p className="text-sm font-black text-[#3B5E4E]">Registrar un pago ({itemsSinPagar.length})</p>
-                          <p className="text-[11px] text-[#5B7466]">Subir comprobante o abonar</p>
-                        </div>
-                      </div>
-                      <span className="text-lg font-black text-[#468A6E]">›</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setSeccionActiva('bodega')}
-                      className="flex items-center justify-between rounded-2xl border border-[#E7DDF0] bg-[#F8F5FC] p-4 text-left hover:border-[#7B64B4] transition"
-                    >
-                      <div className="flex items-center gap-3">
-                        <span className="grid h-11 w-11 place-items-center rounded-2xl bg-[#F2EEFC] text-xl">📦</span>
-                        <div>
-                          <p className="text-sm font-black text-[#4B3B73]">Mi bodega y envíos ({itemsPagadosEnBodega.length})</p>
-                          <p className="text-[11px] text-[#6F58A8]">Solicitar envío nacional</p>
-                        </div>
-                      </div>
-                      <span className="text-lg font-black text-[#6F58A8]">›</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setSeccionActiva('perfil')}
-                      className="flex items-center justify-between rounded-2xl border border-[#F5E6C8] bg-[#FFFDF7] p-4 text-left hover:border-[#D4A44C] transition"
-                    >
-                      <div className="flex items-center gap-3">
-                        <span className="grid h-11 w-11 place-items-center rounded-2xl bg-[#FFF6E0] text-xl">👤</span>
-                        <div>
-                          <p className="text-sm font-black text-[#6E4D14]">Mis datos y perfil</p>
-                          <p className="text-[11px] text-[#9A7432]">Nombre, @instagram y teléfono</p>
-                        </div>
-                      </div>
-                      <span className="text-lg font-black text-[#B4781E]">›</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-            {seccionActiva === 'compras' && (
+          <section className="space-y-4 lg:col-span-8">
+            {(seccionActiva === 'inicio' || seccionActiva === 'compras') && (
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-base font-black text-[#493744]">
+                    Mis compras ({itemsCompraVisibles.length})
+                  </h2>
                   <div className="flex gap-1.5">
-                    {(['GO', 'SHOP', 'TODOS'] as const).map((tab) => (
+                    {(['TODOS', 'GO', 'SHOP'] as const).map((tab) => (
                       <button
                         key={tab}
                         type="button"
                         onClick={() => setTabCompras(tab)}
                         className={`rounded-full px-3.5 py-1.5 text-xs font-extrabold transition ${
-                          tabCompras === tab ? 'bg-[#D982A7] text-white shadow-sm' : 'bg-white border border-[#F0DFE8] text-[#806B79]'
+                          tabCompras === tab
+                            ? 'bg-[#D982A7] text-white shadow-sm'
+                            : 'bg-white border border-[#F0DFE8] text-[#806B79]'
                         }`}
                       >
-                        {tab === 'GO'
-                          ? `🧸 GOs (${todosLosItems.filter((i) => i.origen === 'GO').length})`
-                          : tab === 'SHOP'
-                          ? `🛍️ Shop (${todosLosItems.filter((i) => i.origen === 'SHOP').length})`
-                          : `Todas (${todosLosItems.length})`}
+                        {tab === 'TODOS'
+                          ? `Todas (${todosLosItems.length})`
+                          : tab === 'GO'
+                          ? `GOs (${todosLosItems.filter((i) => i.origen === 'GO').length})`
+                          : `Shop (${todosLosItems.filter((i) => i.origen === 'SHOP').length})`}
                       </button>
                     ))}
                   </div>
                 </div>
 
-                {(() => {
-                  const mapaAgrupado: Record<string, typeof itemsCompraVisibles> = {};
-                  itemsCompraVisibles.forEach((it) => {
-                    const keyG = `${it.origen === 'SHOP' ? '🛍️' : '🧸'} ${it.goTitulo}`;
-                    if (!mapaAgrupado[keyG]) mapaAgrupado[keyG] = [];
-                    mapaAgrupado[keyG].push(it);
-                  });
-                  const entradasG = Object.entries(mapaAgrupado);
-                  if (entradasG.length === 0) {
-                    return (
-                      <div className="rounded-[26px] border border-[#F0DFE8] bg-white p-8 text-center text-xs text-[#967E8D]">
-                        No tienes artículos registrados en esta pestaña.
-                      </div>
-                    );
-                  }
-                  return (
-                    <div className="space-y-3">
-                      {entradasG.map(([tituloG, listaG]) => {
-                        const abierto = Boolean(gruposAbiertos[tituloG]);
-                        const totalG = listaG.reduce((s, x) => s + x.precioTotal, 0);
-                        return (
-                          <div key={tituloG} className="rounded-[26px] border border-[#F0DFE8] bg-white shadow-sm overflow-hidden">
-                            <button
-                              type="button"
-                              onClick={() => setGruposAbiertos((prev) => ({ ...prev, [tituloG]: !prev[tituloG] }))}
-                              className="w-full flex items-center justify-between gap-3 p-4 text-left hover:bg-[#FFF9FC]"
-                            >
-                              <div className="min-w-0">
-                                <p className="text-xs sm:text-sm font-black text-[#493744] truncate">{tituloG}</p>
-                                <p className="text-[11px] text-[#806B79]">{listaG.length} artículo(s) · Total ${totalG.toFixed(2)}</p>
-                              </div>
-                              <span className="rounded-full bg-[#FCEAF2] px-3 py-1 text-xs font-black text-[#B9688D] shrink-0">
-                                {abierto ? 'Ocultar ▲' : 'Ver ítems ▼'}
+                {itemsCompraVisibles.length === 0 ? (
+                  <div className="rounded-[26px] border border-[#F0DFE8] bg-white p-8 text-center text-xs text-[#967E8D]">
+                    No tienes artículos registrados en esta sección.
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {itemsCompraVisibles.map((it) => {
+                      const abon = it.estadoPago === 'Pagado' ? it.precioTotal : Number(it.montoAbonado || 0);
+                      const saldo = Math.max(0, it.precioTotal - abon);
+                      const pct = it.precioTotal > 0 ? Math.min(100, Math.round((abon / it.precioTotal) * 100)) : 100;
+                      const dias = diasParaVencer(it.dueDate);
+                      return (
+                        <article key={it.idUnico} className="rounded-[26px] border border-[#F0DFE8] bg-white p-4 shadow-sm space-y-2.5">
+                          <div className="flex items-start gap-3">
+                            {it.imagenUrl ? (
+                              <img
+                                src={it.imagenUrl}
+                                alt=""
+                                onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }}
+                                className="h-14 w-14 rounded-2xl object-contain border border-[#F0DFE8] bg-white shrink-0"
+                              />
+                            ) : (
+                              <span className="grid h-14 w-14 place-items-center rounded-2xl bg-[#FCEAF2] text-xl shrink-0">
+                                {it.origen === 'SHOP' ? '🛍️' : '📦'}
                               </span>
-                            </button>
-                            {abierto && (
-                              <div className="divide-y divide-[#FAF0F5] border-t border-[#F4E6EE] px-4 pb-3">
-                                {listaG.map((it) => {
-                                  const abon = it.estadoPago === 'Pagado' ? it.precioTotal : Number(it.montoAbonado || 0);
-                                  const saldo = Math.max(0, it.precioTotal - abon);
-                                  const pct = it.precioTotal > 0 ? Math.min(100, Math.round((abon / it.precioTotal) * 100)) : 100;
-                                  const dias = diasParaVencer(it.dueDate);
-                                  return (
-                                    <div key={it.idUnico} className="py-3 space-y-2">
-                                      <div className="flex items-center gap-3">
-                                        {it.imagenUrl ? (
-                                          <img src={it.imagenUrl} alt="" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }} className="h-14 w-14 rounded-2xl object-contain border border-[#F0DFE8] bg-white shrink-0" />
-                                        ) : (
-                                          <span className="grid h-14 w-14 place-items-center rounded-2xl bg-[#FCEAF2] text-xl shrink-0">{it.origen === 'SHOP' ? '🛍️' : '📦'}</span>
-                                        )}
-                                        <div className="min-w-0 flex-1">
-                                          <p className="text-xs font-black text-[#493744] truncate">{it.productoNombre}</p>
-                                          <p className="text-[11px] text-[#806B79]">{it.detalleSlot} · ${it.precioTotal.toFixed(2)}</p>
-                                          <p className="text-[10px] text-[#967E8D]">Abonado: ${abon.toFixed(2)} · Falta: <strong className="text-[#B9688D]">${saldo.toFixed(2)}</strong> ({pct}%)</p>
-                                        </div>
-                                        {it.estadoConfirmacion !== 'Cancelado' && it.estadoEnvio !== 'Enviado' && (
-                                          <button
-                                            type="button"
-                                            onClick={() => { setItemCeder(it); setDestinoCeder(''); }}
-                                            className="rounded-xl border border-[#EBC9D9] bg-[#FFF5F8] px-2.5 py-1.5 text-[11px] font-extrabold text-[#B9688D] shrink-0"
-                                          >
-                                            🔄 Ceder
-                                          </button>
-                                        )}
-                                      </div>
-                                      <div className="h-1.5 w-full rounded-full bg-[#F5E7EF] overflow-hidden">
-                                        <div className={`h-full ${it.estadoPago === 'Pagado' ? 'bg-[#78A997]' : 'bg-[#D982A7]'}`} style={{ width: `${pct}%` }} />
-                                      </div>
-                                      {it.estadoPago !== 'Pagado' && dias !== null && (
-                                        <p className="text-[10px] font-bold text-amber-800">
-                                          📅 {dias < 0 ? 'Vencido (aplica fee por atraso)' : `Vence en ${dias} días`}
-                                        </p>
-                                      )}
-                                    </div>
-                                  );
-                                })}
+                            )}
+
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-start justify-between gap-2">
+                                <span className="rounded-full bg-[#FCEAF2] px-2.5 py-0.5 text-[10px] font-black text-[#B9688D] truncate">
+                                  {it.origen} · {it.goTitulo}
+                                </span>
+                                <span className="text-sm font-black text-[#493744] shrink-0">
+                                  ${it.precioTotal.toFixed(2)}
+                                </span>
                               </div>
+                              <p className="mt-1 text-xs font-black text-[#493744]">
+                                {it.productoNombre} {it.cantidad > 1 ? `(x${it.cantidad})` : ''}
+                              </p>
+                              <p className="text-[11px] text-[#806B79]">{it.detalleSlot}</p>
+                            </div>
+                          </div>
+
+                          <div className="space-y-1">
+                            <div className="flex justify-between text-[11px] text-[#806B79]">
+                              <span>Abonado: <strong>${abon.toFixed(2)}</strong></span>
+                              <span>Falta: <strong className="text-[#B9688D]">${saldo.toFixed(2)}</strong> · {pct}%</span>
+                            </div>
+                            <div className="h-2 w-full rounded-full bg-[#F5E7EF] overflow-hidden">
+                              <div
+                                className={`h-full transition-all ${it.estadoPago === 'Pagado' ? 'bg-[#78A997]' : 'bg-[#D982A7]'}`}
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#FAF0F5] pt-2 text-[11px]">
+                            {it.estadoPago === 'Pagado' ? (
+                              <span className="rounded-full bg-[#F0FAF4] px-3 py-1 font-extrabold text-[#57927E]">
+                                ✓ Pagado completo
+                              </span>
+                            ) : dias !== null ? (
+                              <span className={`rounded-full px-3 py-1 font-extrabold ${dias < 0 ? 'bg-rose-100 text-rose-700' : 'bg-amber-50 text-amber-800'}`}>
+                                📅 {dias < 0 ? 'Vencido (aplica fee por atraso)' : `Vence en ${dias} días`}
+                              </span>
+                            ) : (
+                              <span className="rounded-full bg-[#FCEAF2] px-3 py-1 font-extrabold text-[#B9688D]">
+                                Pendiente de pago
+                              </span>
+                            )}
+
+                            {it.estadoConfirmacion !== 'Cancelado' && it.estadoEnvio !== 'Enviado' && (
+                              <button
+                                type="button"
+                                onClick={() => { setItemCeder(it); setDestinoCeder(''); }}
+                                className="rounded-xl border border-[#EBC9D9] bg-[#FFF5F8] px-3 py-1 text-[11px] font-extrabold text-[#B9688D]"
+                              >
+                                🔄 Ceder artículo
+                              </button>
                             )}
                           </div>
-                        );
-                      })}
-                    </div>
-                  );
-                })()}
+                        </article>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
-
-            {seccionActiva === 'perfil' && (
-              <div className="rounded-[26px] border border-[#F0DFE8] bg-white p-5 shadow-sm space-y-3">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#D982A7] text-sm font-black text-white">{inicialAvatar}</div>
-                  <div className="min-w-0">
-                    <h2 className="truncate text-base font-black text-[#493744]">{nombreJoiner || 'Mis datos y perfil'}</h2>
-                    <p className="truncate text-xs text-[#9B8492]">{usuarioEmail}</p>
-                  </div>
-                </div>
-                <form onSubmit={handleGuardarMiPerfil} className="space-y-2.5">
-                  <input type="text" placeholder="Nombre y apellido" value={nombreJoiner} onChange={(e) => setNombreJoiner(e.target.value)} className="w-full rounded-xl border border-[#EADDE5] px-3.5 py-2.5 text-xs" />
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <input type="text" placeholder="@instagram" value={instagramJoiner} onChange={(e) => setInstagramJoiner(e.target.value)} className="rounded-xl border border-[#EADDE5] px-3.5 py-2.5 text-xs" />
-                    <input type="tel" placeholder="Teléfono / WhatsApp" value={envioTelefono} onChange={(e) => setEnvioTelefono(e.target.value)} className="rounded-xl border border-[#EADDE5] px-3.5 py-2.5 text-xs" />
-                  </div>
-                  <button type="submit" disabled={guardandoNombre} className="w-full rounded-full bg-[#D982A7] py-3 text-xs font-black text-white">
-                    {guardandoNombre ? 'Guardando…' : 'Guardar mis datos'}
-                  </button>
-                </form>
-              </div>
-            )}
-
                         {seccionActiva === 'pagar' && (
               <div className="space-y-4">
                 <div className="rounded-[26px] border border-[#CDE6D9] bg-[#E8F6EF]/70 p-4 text-xs text-[#3D6B56]">
@@ -978,7 +895,7 @@ const costoEnvioElegido = PRECIOS_ENVIO[envioMetodo] ?? 0;
                   ) : (
                     <div className="space-y-2.5">
                       {itemsPagoVisibles.map((it) => {
-                        const marcado = haySeleccionManualPago ? !!seleccionadosPago[it.idUnico] : true;
+                        const marcado = !!seleccionadosPago[it.idUnico];
                         const abonPrev = Number(it.montoAbonado || 0);
                         const saldoItem = Math.max(0, it.precioTotal - abonPrev);
                         const valorInput = abonosPorItem[it.idUnico] ?? saldoItem.toFixed(2);
@@ -997,10 +914,7 @@ const costoEnvioElegido = PRECIOS_ENVIO[envioMetodo] ?? 0;
                                 type="checkbox"
                                 checked={marcado}
                                 onChange={(e) => {
-                                  const base: Record<string, boolean> = {};
-                                  itemsSinPagar.forEach((x) => {
-                                    base[x.idUnico] = haySeleccionManualPago ? !!seleccionadosPago[x.idUnico] : true;
-                                  });
+                                  const base: Record<string, boolean> = { ...seleccionadosPago };
                                   base[it.idUnico] = e.target.checked;
                                   setSeleccionadosPago(base);
                                   const nuevosAbonos = { ...abonosPorItem };
@@ -1021,6 +935,7 @@ const costoEnvioElegido = PRECIOS_ENVIO[envioMetodo] ?? 0;
                                   </span>
                                 </div>
                                 <p className="mt-1 font-black text-[#493744] truncate">{it.productoNombre}</p>
+                                {it.dueDate && <p className="text-[10px] text-[#9A6A82]">Mora según fecha elegida: ${moraPorItem(it).toFixed(2)}</p>}
                                 <p className="text-[11px] text-[#6B8276]">
                                   Abonado: ${abonPrev.toFixed(2)} / ${it.precioTotal.toFixed(2)} ·{' '}
                                   <strong className="text-[#B4781E]">Falta: ${saldoItem.toFixed(2)}</strong>
@@ -1054,9 +969,11 @@ const costoEnvioElegido = PRECIOS_ENVIO[envioMetodo] ?? 0;
                   )}
                 </section>
                 <section className="rounded-[26px] border border-[#E2EFE8] bg-white p-4 sm:p-5 shadow-sm space-y-3.5 text-xs">
-                  <div className="flex items-center justify-between rounded-2xl bg-[#E8F6EF] px-4 py-3">
-                    <span className="font-black text-[#3B5E4E]">Total de este comprobante</span>
-                    <span className="text-lg font-black text-[#468A6E]">${totalAbonoMarcados.toFixed(2)} USD</span>
+                  <div className="rounded-2xl bg-[#E8F6EF] px-4 py-3 space-y-1">
+                    <div className="flex items-center justify-between"><span className="font-black text-[#3B5E4E]">Subtotal de artículos</span><span className="font-black text-[#468A6E]">${totalPrincipalMarcado.toFixed(2)}</span></div>
+                    <div className="flex items-center justify-between text-[11px]"><span className="text-[#5B7466]">Mora · $0.50 por día después del vencimiento</span><span className="font-bold text-[#A65D7C]">${totalMoraMarcada.toFixed(2)}</span></div>
+                    <div className="flex items-center justify-between border-t border-[#CDE4D7] pt-1"><span className="font-black text-[#3B5E4E]">Total de este comprobante</span><span className="text-lg font-black text-[#468A6E]">${totalAbonoMarcados.toFixed(2)} USD</span></div>
+                    <p className="text-[10px] text-[#6B8276]">La mora usa la fecha real de transferencia, no el día de subida del comprobante.</p>
                   </div>
 
                   <div className="rounded-2xl border border-[#E7DDF0] bg-[#F6F3FC] p-3 text-[11px] text-[#5F5282]">
@@ -1088,8 +1005,9 @@ const costoEnvioElegido = PRECIOS_ENVIO[envioMetodo] ?? 0;
                         if (!refLimpia) return setMensajeComprobante('⚠️ Ingresa el N.° de comprobante.');
                         if (!fechaPagoInput) return setMensajeComprobante('⚠️ Selecciona la fecha de pago.');
                         if (!titularTransferencia.trim()) return setMensajeComprobante('⚠️ Ingresa el titular.');
-                        const dup = comprobantesPropios.some(
-                          (c) => String(c.status || '').toLowerCase() !== 'rechazado' && (String(c.reference || '').toLowerCase() === refLimpia.toLowerCase() || String(c.go_title || '').toLowerCase().includes(`ref: ${refLimpia.toLowerCase()}`))
+                        const dup = comprobantesPropios.some((c) =>
+                          String(c.status || '').toLowerCase() !== 'rechazado' &&
+                          (String(c.reference || '').trim().toLowerCase() === refLimpia.toLowerCase() || String(c.go_title || '').toLowerCase().includes(`ref: ${refLimpia.toLowerCase()}`))
                         );
                         if (dup) return setMensajeComprobante(`⚠️ Ya registraste el comprobante "${refLimpia}".`);
                         const { data: { session } } = await supabase.auth.getSession();
@@ -1097,22 +1015,25 @@ const costoEnvioElegido = PRECIOS_ENVIO[envioMetodo] ?? 0;
                         if (!token) return alert('Inicia sesión nuevamente.');
                         setSubiendoComprobante(true); setMensajeComprobante('');
                         try {
+                          if (!importeValido) throw new Error('Selecciona al menos un artículo e ingresa un abono válido para cada uno.');
                           const scopes = new Set(itemsAPagarHoy.map((i) => i.origen));
                           const detallesLista = itemsAPagarHoy.map((i) => {
                             const saldoI = Math.max(0, i.precioTotal - Number(i.montoAbonado || 0));
                             const abonoI = Math.round(Number(abonosPorItem[i.idUnico] ?? saldoI) * 100) / 100;
+                            if (!Number.isFinite(abonoI) || abonoI <= 0 || abonoI > saldoI + 0.005) throw new Error(`Revisa el abono de ${i.productoNombre}.`);
                             const claimBase = i.origen === 'GO' ? i.idUnico.replace(`-${usuarioEmail}`, '') : i.idUnico;
-                            return { idUnico: i.idUnico, claimKey: claimBase, origen: i.origen, goTitulo: i.goTitulo, productoNombre: i.productoNombre, slot: i.detalleSlot, imagenUrl: i.imagenUrl || null, monto: abonoI > 0 ? abonoI : saldoI };
+                            return { idUnico: i.idUnico, claimKey: claimBase, origen: i.origen, goTitulo: i.goTitulo, productoNombre: i.productoNombre, slot: i.detalleSlot, imagenUrl: i.imagenUrl || null, monto: abonoI, mora: moraPorItem(i), diasMora: diasMoraPorItem(i.dueDate) };
                           });
                           const form = new FormData();
                           form.append('file', comprobanteFile, comprobanteFile.name);
                           form.append('scope', scopes.size > 1 ? 'MIXTO' : scopes.has('GO') ? 'GO' : 'SHOP');
                           form.append('amount', String(totalAbonoMarcados.toFixed(2)));
+                          form.append('paymentDate', fechaPagoInput);
+                          form.append('reference', refLimpia);
+                          form.append('lateFee', String(totalMoraMarcada.toFixed(2)));
                           form.append('goTitle', `Fecha pago: ${fechaPagoInput} | Ref: ${refLimpia} | Titular: ${titularTransferencia.trim()}`);
                           form.append('itemsDetalle', JSON.stringify(detallesLista));
                           form.append('payerName', titularTransferencia.trim());
-                          form.append('paymentDate', fechaPagoInput);
-                          form.append('reference', refLimpia);
                           const response = await fetch('/api/proofs', { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form });
                           const resJson = await response.json().catch(() => ({}));
                           if (!response.ok) throw new Error(resJson.error || 'No se pudo subir.');
@@ -1178,10 +1099,6 @@ const costoEnvioElegido = PRECIOS_ENVIO[envioMetodo] ?? 0;
           </section>
         </div>
       </main>
-
-      <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 border-t border-[#efdce6] bg-white/95 px-2 pb-[max(env(safe-area-inset-bottom),8px)] pt-2 shadow-[0_-5px_22px_rgba(126,77,103,.08)] backdrop-blur sm:hidden">
-        {[{id:'inicio',icon:'⌂',label:'Inicio'},{id:'compras',icon:'▱',label:'Compras'},{id:'pagar',icon:'▣',label:'Pagos'},{id:'bodega',icon:'♧',label:'Envíos'}].map(nav => <button key={nav.id} type="button" onClick={() => setSeccionActiva(nav.id as any)} className={`flex min-h-[52px] flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-bold ${seccionActiva === nav.id ? 'bg-[#FCEAF2] text-[#A44E78]' : 'text-[#927F8B]'}`}><span className="text-xl leading-6">{nav.icon}</span>{nav.label}</button>)}
-      </nav>
 
       {itemCeder && (
         <div onClick={() => setItemCeder(null)} className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
