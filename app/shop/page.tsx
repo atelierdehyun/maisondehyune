@@ -1,25 +1,22 @@
 'use client';
-import { useState, useEffect } from 'react';
-import { supabase } from '../supabase';
+import ShopCompradoresModal from '@/components/ShopCompradoresModal';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { firebaseAuth } from '@/lib/firebaseClient';
 
-export const dynamic = 'force-dynamic';
-
-interface VarianteShop {
+type ShopVariant = {
   nombre: string;
+  integrante?: string | null;
   precio: number;
   stock: number;
   imagen?: string | null;
-}
+};
 
-interface ProductoShop {
+type ShopProduct = {
   id: number | string;
-  nombre_producto: string;
-  precio: number;
-  descripcion: string | null;
-  estado_pago: string;
-  due_date: string;
+  nombre_producto?: string;
+  precio?: number;
+  descripcion?: string | null;
   grupo?: string | null;
   integrante?: string | null;
   categoria?: string | null;
@@ -27,476 +24,1240 @@ interface ProductoShop {
   tipo_pc?: string | null;
   destacado?: boolean;
   badge_especial?: string | null;
-  imagen_producto: string | null;
+  imagen_producto?: string | null;
   fotos_extra?: string[] | null;
-  cantidad_disponible: number;
-  variantes?: VarianteShop[] | null;
-}
+  cantidad_disponible?: number;
+  variantes?: ShopVariant[] | null;
+  due_date?: string;
+};
 
-interface ItemCarrito {
-  keyUnica: string;
-  producto: ProductoShop;
-  varianteNombre?: string;
-  precioUnitario: number;
-  maxStock: number;
-  cantidad: number;
-}
-export default function AtelierShop() {
-  const router = useRouter();
-  const [productos, setProductos] = useState<ProductoShop[]>([]);
-  const [fotosIntegrantes, setFotosIntegrantes] = useState<Record<string, string>>({});
-  const [filtroGrupo, setFiltroGrupo] = useState<string>('TODOS');
-  const [filtroIntegrante, setFiltroIntegrante] = useState<string>('TODOS');
-  const [filtroEra, setFiltroEra] = useState<string>('TODOS');
-  const [filtroTipoPc, setFiltroTipoPc] = useState<string>('TODOS');
-  const [busqueda, setBusqueda] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [procesando, setProcesando] = useState(false);
-  const [usuarioEmail, setUsuarioEmail] = useState('');
-  const [perfilCliente, setPerfilCliente] = useState<{ nombre: string; ig: string }>({ nombre: '', ig: '' });
+type EditableVariant = {
+  nombre: string;
+  integrante: string;
+  precio: string;
+  stock: string;
+  imagen: string;
+};
 
-  const [carrito, setCarrito] = useState<ItemCarrito[]>([]);
-  const [mostrarCarrito, setMostrarCarrito] = useState(false);
-  const [mostrarGuia, setMostrarGuia] = useState(false);
-  const [wishlistIds, setWishlistIds] = useState<Array<number | string>>([]);
-  const [soloWishlist, setSoloWishlist] = useState(false);
-  const [productoDetalle, setProductoDetalle] = useState<ProductoShop | null>(null);
-  const [varianteSeleccionada, setVarianteSeleccionada] = useState<VarianteShop | null>(null);
-  const [fotoActivaDetalle, setFotoActivaDetalle] = useState<string>('');
-  async function cargarTienda() {
+type ProductForm = {
+  nombre_producto: string;
+  grupo: string;
+  integrante: string;
+  precio: string;
+  cantidad_disponible: string;
+  categoria: string;
+  era: string;
+  tipo_pc: string;
+  descripcion: string;
+  imagen_producto: string;
+  destacado: boolean;
+};
+
+const emptyForm: ProductForm = {
+  nombre_producto: '',
+  grupo: '',
+  integrante: '',
+  precio: '0',
+  cantidad_disponible: '0',
+  categoria: '',
+  era: '',
+  tipo_pc: '',
+  descripcion: '',
+  imagen_producto: '',
+  destacado: false,
+};
+export default function ShopAdmin() {
+  const [productoCompradores, setProductoCompradores] = useState<any | null>(null);
+  const [vistaShop, setVistaShop] = useState<'catalogo' | 'pedidos'>('catalogo');
+  const [items, setItems] = useState<ShopProduct[]>([]);
+  const [pedidosShop, setPedidosShop] = useState<any[]>([]);
+  const [perfilesJoiners, setPerfilesJoiners] = useState<any[]>([]);
+  const [comprobantesShop, setComprobantesShop] = useState<any[]>([]);
+  const [revisandoProofId, setRevisandoProofId] = useState<string | null>(null);
+  const [perfilModalShop, setPerfilModalShop] = useState<{
+    correo: string;
+    nombre: string;
+    telefono: string;
+    instagram?: string;
+    cargando: boolean;
+    items: Array<{
+      origen: 'GO' | 'SHOP';
+      grupoTitulo: string;
+      productoNombre: string;
+      slot: string;
+      cantidad: number;
+      total: number;
+      abonado: number;
+      estadoPago: string;
+      estadoLogistica: string;
+      imagenUrl: string | null;
+    }>;
+  } | null>(null);
+
+  const [busy, setBusy] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [search, setSearch] = useState('');
+  const [groupFilter, setGroupFilter] = useState('TODOS');
+  const [stockFilter, setStockFilter] = useState('TODOS');
+  const [showForm, setShowForm] = useState(false);
+  const [editing, setEditing] = useState<ShopProduct | null>(null);
+  const [form, setForm] = useState<ProductForm>(emptyForm);
+  const [variants, setVariants] = useState<EditableVariant[]>([]);
+
+  const getToken = useCallback(async () => {
+    await firebaseAuth.authStateReady();
+    const token = await firebaseAuth.currentUser?.getIdToken();
+    if (!token) throw new Error('Inicia sesión con tu cuenta administradora.');
+    return token;
+  }, []);
+
+  const load = useCallback(async () => {
+    setBusy(true);
+    setError('');
     try {
-      setLoading(true);
-      const { data: { session } } = await supabase.auth.getSession();
-      if (session?.user?.email) {
-        const mail = session.user.email.toLowerCase().trim();
-        setUsuarioEmail(mail);
-        const { data: perfil } = await supabase
-          .from('perfiles_joiners')
-          .select('*')
-          .eq('user_email', mail)
-          .maybeSingle();
-
-        setPerfilCliente({
-          nombre: perfil?.nombre_completo || mail.split('@').at(0) || 'Joiner',
-          ig: perfil?.usuario_red || '',
-        });
-
-        const { data: dataWish } = await supabase
-          .from('wishlist_joiners')
-          .select('producto_id')
-          .eq('user_email', mail);
-        setWishlistIds((dataWish || []).map((w: any) => w.producto_id));
-      }
-
-      const [{ data: dataProds }, { data: dataFotos }] = await Promise.all([
-        supabase.from('tienda_productos').select('*').order('id', { ascending: false }),
-        supabase.from('integrantes_fotos').select('*'),
+      const token = await getToken();
+      const [resProds, resPeds, resPerfiles, resOps] = await Promise.all([
+        fetch('/api/data/tienda_productos?order=%5B%22id%22%2Cfalse%5D', {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: 'no-store',
+        }),
+        fetch('/api/data/pedidos?order=%5B%22id%22%2Cfalse%5D', {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: 'no-store',
+        }),
+        fetch('/api/data/perfiles_joiners', {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: 'no-store',
+        }),
+        fetch('/api/admin/operations?collections=comprobantes_pago&limit=200', {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: 'no-store',
+        }),
       ]);
 
-      setProductos(dataProds || []);
-      const mapaFotos: Record<string, string> = {};
-      (dataFotos || []).forEach((f: any) => {
-        if (f.nombre && f.imagen_url) mapaFotos[f.nombre.toLowerCase().trim()] = f.imagen_url;
-      });
-      setFotosIntegrantes(mapaFotos);
-    } catch (e) {
-      console.error(e);
+      const jProds = await resProds.json();
+      if (!resProds.ok) throw new Error(jProds.error || 'No se pudo cargar el catálogo.');
+      setItems(Array.isArray(jProds.data) ? jProds.data : []);
+
+      const jPeds = await resPeds.json().catch(() => ({}));
+      const listaPeds = Array.isArray(jPeds.data) ? jPeds.data : [];
+      setPedidosShop(listaPeds.filter((p: any) => String(p.tipo_servicio || '').toUpperCase() === 'SHOP'));
+
+      const jPerfiles = await resPerfiles.json().catch(() => ({}));
+      setPerfilesJoiners(Array.isArray(jPerfiles.data) ? jPerfiles.data : []);
+
+      const jOps = await resOps.json().catch(() => ({}));
+      const listaProofs = Array.isArray(jOps?.data?.comprobantes_pago) ? jOps.data.comprobantes_pago : [];
+      setComprobantesShop(listaProofs.filter((c: any) => ['SHOP', 'MIXTO'].includes(String(c.scope || '').toUpperCase())));
+    } catch (err: any) {
+      setError(err.message || 'No se pudo cargar el catálogo.');
     } finally {
-      setLoading(false);
+      setBusy(false);
     }
-  }
+  }, [getToken]);
 
   useEffect(() => {
-    cargarTienda();
-  }, []);
-  const gruposUnicos = Array.from(new Set(productos.map((p) => (p.grupo || p.due_date || 'Otros').toUpperCase())));
+    load();
+  }, [load]);
+    const obtenerMetaShop = (ped: any) => {
+    const rawProd = String(ped.producto_nombre || '').replace(/^\d+x\s*/i, '');
+    const baseNom = rawProd.split('[').at(0)?.split('(').at(0)?.trim().toLowerCase() || '';
+    const matchVar = rawProd.match(/\[([^\]]+)\]/);
+    const varNom = matchVar ? String(matchVar.at(1) || '').trim().toLowerCase() : '';
 
-  const prodsDelGrupo = filtroGrupo === 'TODOS'
-    ? productos
-    : productos.filter((p) => (p.grupo || p.due_date || 'Otros').toUpperCase() === filtroGrupo);
+    const prodCat =
+      items.find((it) => String(it.nombre_producto || '').trim().toLowerCase() === baseNom) ||
+      items.find((it) => {
+        const n = String(it.nombre_producto || '').trim().toLowerCase();
+        return n && baseNom && (n.includes(baseNom) || baseNom.includes(n));
+      });
 
-    const extraerIntegrantes = (p: ProductoShop): string[] => {
-    const lista = new Set<string>();
-    const agregar = (raw?: string | null) => {
-      if (!raw) return;
-      raw
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean)
-        .forEach((nombre) => lista.add(nombre));
+    const varCat = prodCat?.variantes?.find(
+      (v) => String(v.nombre || '').trim().toLowerCase() === varNom
+    );
+
+    const foto =
+      varCat?.imagen ||
+      prodCat?.imagen_producto ||
+      (ped.imagen_producto && String(ped.imagen_producto).startsWith('http') ? ped.imagen_producto : null);
+
+    return {
+      foto,
+      integrante: varCat?.integrante || prodCat?.integrante || '',
+      era: prodCat?.era || '',
+      version: varCat?.nombre || prodCat?.tipo_pc || ped.detalles || '',
+      grupo: prodCat?.grupo || '',
     };
-    agregar(p.integrante);
-    (p.variantes || []).forEach((v: any) => agregar(v?.integrante));
-    if (lista.size === 0) lista.add('Grupal / Todos');
-    return Array.from(lista);
   };
 
-  const integrantesDisponibles = Array.from(
-    new Set(
-      prodsDelGrupo
-        .flatMap((p) => extraerIntegrantes(p))
-        .filter((n) => !['ot8', 'ot7', 'ot6', 'ot5'].includes(n.toLowerCase()))
-    )
-  );
-  const erasDisponibles = Array.from(
-    new Set(prodsDelGrupo.map((p) => (p.era || '').toUpperCase().trim()).filter(Boolean))
-  );
-  const tiposPcDisponibles = Array.from(
-    new Set(prodsDelGrupo.map((p) => p.tipo_pc || p.categoria || 'Álbum PC'))
-  );
 
-  const productosFiltrados = prodsDelGrupo.filter((p) => {
-    const listaInteg = extraerIntegrantes(p).map((x) => x.toLowerCase());
-    const eraProd = (p.era || '').toUpperCase().trim();
-    const tipoProd = p.tipo_pc || p.categoria || 'Álbum PC';
-
-    if (filtroIntegrante !== 'TODOS') {
-      const buscado = filtroIntegrante.toLowerCase().trim();
-      const esSetGrupal = listaInteg.some((x) =>
-        ['ot8', 'ot7', 'ot6', 'ot5', 'grupal / todos', 'grupal', 'todos'].includes(x)
-      );
-      if (!listaInteg.includes(buscado) && !esSetGrupal) return false;
-    }
-    if (filtroEra !== 'TODOS' && eraProd !== filtroEra) return false;
-    if (filtroTipoPc !== 'TODOS' && tipoProd !== filtroTipoPc) return false;
-    if (busqueda) {
-      const termino = busqueda.toLowerCase().trim();
-      const varsTexto = (p.variantes || [])
-        .map((v: any) => `${v?.nombre || ''} ${v?.integrante || ''}`)
-        .join(' ');
-      const camposBusqueda = [
-        p.nombre_producto, p.grupo, p.integrante, varsTexto, p.era,
-        p.tipo_pc, p.categoria, p.badge_especial, p.descripcion, p.due_date,
-      ].filter(Boolean).join(' ').toLowerCase();
-      if (!camposBusqueda.includes(termino)) return false;
-    }
-    if (soloWishlist && !wishlistIds.some((id) => String(id) === String(p.id))) return false;
-    return true;
-  });
-
-
-  const productosDestacados = productos.filter(
-    (p) => p.destacado && p.estado_pago !== 'SOLD OUT' && p.cantidad_disponible > 0
-  );
-
-  const relacionadosMismaEra = productoDetalle
-    ? productos.filter((otro) => {
-        if (String(otro.id) === String(productoDetalle.id)) return false;
-        const mismoGrupo = (otro.grupo || '').toUpperCase() === (productoDetalle.grupo || '').toUpperCase();
-        if (!mismoGrupo) return false;
-        if (productoDetalle.era && otro.era) {
-          return otro.era.toUpperCase().trim() === productoDetalle.era.toUpperCase().trim();
-        }
-        return false;
-      }).slice(0, 8)
-    : [];
-  async function toggleWishlist(prodId: number | string) {
-    if (!usuarioEmail) return alert('Inicia sesión para guardar en tu Wishlist 🩷');
-    const yaEsta = wishlistIds.some((id) => String(id) === String(prodId));
-    if (yaEsta) {
-      setWishlistIds((prev) => prev.filter((id) => String(id) !== String(prodId)));
-      await supabase.from('wishlist_joiners').delete().eq('user_email', usuarioEmail).eq('producto_id', prodId);
-    } else {
-      setWishlistIds((prev) => [...prev, prodId]);
-      await supabase.from('wishlist_joiners').insert([{ user_email: usuarioEmail, producto_id: prodId }]);
-    }
-  }
-
-  function abrirModalProducto(prod: ProductoShop) {
-    setProductoDetalle(prod);
-    const vars = Array.isArray(prod.variantes) ? prod.variantes : [];
-    const primeraDisponible = vars.find((v) => v.stock > 0) || vars.at(0) || null;
-    setVarianteSeleccionada(primeraDisponible);
-    setFotoActivaDetalle(primeraDisponible?.imagen || prod.imagen_producto || '');
-  }
-
-  function agregarAlCarrito(prod: ProductoShop, variante?: VarianteShop | null) {
-    if (!usuarioEmail) return alert('Inicia sesión primero para agregar productos al carrito 🎀');
-    const tieneVariantes = Array.isArray(prod.variantes) && prod.variantes.length > 0;
-    if (tieneVariantes && !variante) { abrirModalProducto(prod); return; }
-
-    const keyUnica = variante ? String(prod.id) + '__' + variante.nombre : String(prod.id);
-    const precioUnit = variante ? Number(variante.precio) : Number(prod.precio);
-    const maxStock = variante ? Number(variante.stock) : Number(prod.cantidad_disponible);
-    if (maxStock <= 0) return alert('Esta opción ya se agotó 🌸');
-
-    setCarrito((prev) => {
-      const existe = prev.find((i) => i.keyUnica === keyUnica);
-      if (existe) {
-        if (existe.cantidad >= maxStock) { alert('Ya agregaste el máximo stock disponible 🌸'); return prev; }
-        return prev.map((i) => (i.keyUnica === keyUnica ? { ...i, cantidad: i.cantidad + 1 } : i));
-      }
-      return [...prev, { keyUnica, producto: prod, varianteNombre: variante?.nombre, precioUnitario: precioUnit, maxStock, cantidad: 1 }];
-    });
-    setProductoDetalle(null);
-    setMostrarCarrito(true);
-  }
-
-  function cambiarCantidadCarrito(keyUnica: string, delta: number) {
-    setCarrito((prev) =>
-      prev.map((item) => {
-        if (item.keyUnica !== keyUnica) return item;
-        const nuevaCant = item.cantidad + delta;
-        if (nuevaCant > item.maxStock) return item;
-        return { ...item, cantidad: nuevaCant };
-      }).filter((item) => item.cantidad > 0)
+  const abrirMiniPerfilShop = async (correoRaw: string, nombreFallback: string, telefonoFallback = '') => {
+    const correo = correoRaw.toLowerCase().trim();
+    const perfil = perfilesJoiners.find(
+      (pf: any) => String(pf.user_email || '').toLowerCase().trim() === correo
     );
-  }
+    setPerfilModalShop({
+      correo,
+      nombre: perfil?.nombre_completo || nombreFallback,
+      telefono: perfil?.telefono || telefonoFallback || '',
+      instagram: perfil?.usuario_red || '',
+      cargando: true,
+      items: [],
+    });
 
-  const totalItemsCarrito = carrito.reduce((acc, i) => acc + i.cantidad, 0);
-  const subtotalCarrito = carrito.reduce((acc, i) => acc + i.precioUnitario * i.cantidad, 0);
-
-  async function enviarDirectoAMisPedidos() {
-    if (carrito.length === 0) return;
-    if (!usuarioEmail) { alert('Inicia sesión para realizar tu pedido.'); router.push('/joiner-login?redirect=/shop'); return; }
-    setProcesando(true);
     try {
-      const { firebaseAuth } = await import('@/lib/firebaseClient');
-      await firebaseAuth.authStateReady();
-      const token = await firebaseAuth.currentUser?.getIdToken();
-      if (!token) throw new Error('Tu sesión expiró. Vuelve a iniciar sesión.');
+      const token = await getToken();
+      const [resGos, resProdsGo, resSegs, resPeds] = await Promise.all([
+        fetch('/api/data/gos', { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' }),
+        fetch('/api/data/productos', { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' }),
+        fetch(`/api/data/seguimiento_claims?filters=${encodeURIComponent(JSON.stringify([['user_email', correo]]))}`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' }),
+        fetch(`/api/data/pedidos?filters=${encodeURIComponent(JSON.stringify([['user_email', correo]]))}`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' }),
+      ]);
 
-      const response = await fetch('/api/shop/order', {
+      const gosList = (await resGos.json().catch(() => ({})))?.data || [];
+      const prodsGoList = (await resProdsGo.json().catch(() => ({})))?.data || [];
+      const segsList = (await resSegs.json().catch(() => ({})))?.data || [];
+      const pedsList = (await resPeds.json().catch(() => ({})))?.data || [];
+
+      const mapaSeg: Record<string, any> = {};
+      segsList.forEach((s: any) => { if (s?.claim_key) mapaSeg[s.claim_key] = s; });
+
+      const itemsCompletos: any[] = [];
+      prodsGoList.forEach((p: any) => {
+        const claims = p?.claims_integrantes || {};
+        const goInfo = gosList.find((g: any) => Number(g.id) === Number(p.go_id));
+        const goTitulo = goInfo?.title || 'Group Order';
+        const goEstado = goInfo?.estado_logistica || 'Esperando cierre';
+
+        Object.entries(claims).forEach(([slot, rawClaim]: [string, any]) => {
+          if (!rawClaim) return;
+          let qty = 0;
+          if (typeof rawClaim === 'string' && rawClaim.toLowerCase().trim() === correo) qty = 1;
+          else if (typeof rawClaim === 'object') {
+            const fk = Object.keys(rawClaim).find((m) => m.toLowerCase().trim() === correo);
+            if (fk) qty = Number(rawClaim[fk] || 0);
+          }
+          if (qty > 0) {
+            const claimKey = `${p.id}-${slot}`;
+            const seg = mapaSeg[claimKey];
+            const total = Number(p.precio || 0) * qty;
+            const abonado = seg?.estado_pago === 'Pagado' ? total : Number(seg?.monto_abonado || 0);
+            itemsCompletos.push({
+              origen: 'GO',
+              grupoTitulo: goTitulo,
+              productoNombre: p.nombre_producto || 'Artículo GO',
+              slot,
+              cantidad: qty,
+              total,
+              abonado,
+              estadoPago: seg?.estado_pago || (abonado >= total && total > 0 ? 'Pagado' : 'Sin pagar'),
+              estadoLogistica: goEstado,
+              imagenUrl: p.imagen_producto || null,
+            });
+          }
+        });
+      });
+
+            pedsList.forEach((ped: any) => {
+        if (ped.estado_confirmacion === 'Cancelado') return;
+        const total = Number(ped.total_pagar || 0);
+        const abonado = ped.estado_pago === 'Pagado' ? total : Number(ped.monto_abonado || 0);
+        const meta = obtenerMetaShop(ped);
+        const detallesTexto = [
+          meta.integrante && `🎤 ${meta.integrante}`,
+          meta.era && `💿 ${meta.era}`,
+          meta.version && `✨ ${meta.version}`,
+        ]
+          .filter(Boolean)
+          .join(' · ');
+        itemsCompletos.push({
+          origen: 'SHOP',
+          grupoTitulo: meta.grupo ? `Shop · ${meta.grupo}` : 'Tienda / Shop',
+          productoNombre: ped.producto_nombre || ped.detalles || 'Artículo Tienda',
+          slot: detallesTexto || ped.estado_envio || 'En bodega',
+          cantidad: 1,
+          total,
+          abonado,
+          estadoPago: ped.estado_pago || (abonado >= total && total > 0 ? 'Pagado' : 'Sin pagar'),
+          estadoLogistica: ped.estado_envio || 'En bodega',
+          imagenUrl: meta.foto,
+        });
+      });
+
+
+      setPerfilModalShop((prev) => (prev && prev.correo === correo ? { ...prev, cargando: false, items: itemsCompletos } : prev));
+    } catch {
+      setPerfilModalShop((prev) => (prev ? { ...prev, cargando: false } : null));
+    }
+  };
+  const groups = useMemo(
+    () =>
+      Array.from(
+        new Set(items.map((item) => item.grupo?.trim()).filter(Boolean) as string[])
+      ).sort(),
+    [items]
+  );
+
+  // El stock de un producto con variantes se calcula desde sus variantes.
+  // Así, una publicación solo cuenta como disponible si al menos una PC tiene stock.
+  const obtenerStockShop = (item: ShopProduct) => {
+    const variantes = Array.isArray(item.variantes) ? item.variantes : [];
+    if (variantes.length > 0) {
+      return variantes.reduce((total, variante) => total + Math.max(0, Number(variante.stock || 0)), 0);
+    }
+    return Math.max(0, Number(item.cantidad_disponible || 0));
+  };
+
+  const filteredItems = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    const filtrados = items.filter((item) => {
+      const variantsText = (item.variantes || [])
+        .map((v) => `${v.nombre || ''} ${v.integrante || ''}`)
+        .join(' ');
+      const matchesSearch =
+        !term ||
+        [
+          item.nombre_producto,
+          item.grupo,
+          item.integrante,
+          item.era,
+          item.categoria,
+          item.tipo_pc,
+          variantsText,
+        ]
+          .filter(Boolean)
+          .some((value) => String(value).toLowerCase().includes(term));
+
+      const stock = obtenerStockShop(item);
+      const matchesGroup = groupFilter === 'TODOS' || item.grupo === groupFilter;
+      const matchesStock =
+        stockFilter === 'TODOS' ||
+        (stockFilter === 'DISPONIBLE' && stock > 0) ||
+        (stockFilter === 'AGOTADO' && stock <= 0);
+
+      return matchesSearch && matchesGroup && matchesStock;
+    });
+
+    // Orden estable: disponibles primero; dentro de cada grupo se conserva
+    // el orden original del catálogo.
+    return filtrados
+      .map((item, index) => ({ item, index, disponible: obtenerStockShop(item) > 0 }))
+      .sort((a, b) => Number(b.disponible) - Number(a.disponible) || a.index - b.index)
+      .map(({ item }) => item);
+  }, [items, search, groupFilter, stockFilter]);
+
+  const totalStock = items.reduce(
+    (total, item) => total + Math.max(0, Number(item.cantidad_disponible || 0)),
+    0
+  );
+
+  const openNew = () => {
+    setEditing(null);
+    setForm(emptyForm);
+    setVariants([]);
+    setShowForm(true);
+    setError('');
+    setNotice('');
+  };
+
+  const openEdit = (item: ShopProduct) => {
+    setEditing(item);
+    setForm({
+      nombre_producto: item.nombre_producto || '',
+      grupo: item.grupo || '',
+      integrante: item.integrante || '',
+      precio: String(item.precio ?? 0),
+      cantidad_disponible: String(item.cantidad_disponible ?? 0),
+      categoria: item.categoria || '',
+      era: item.era || '',
+      tipo_pc: item.tipo_pc || '',
+      descripcion: item.descripcion || '',
+      destacado: Boolean(item.destacado),
+      imagen_producto: item.imagen_producto || '',
+    });
+    setVariants(
+      (item.variantes || []).map((variant) => ({
+        nombre: variant.nombre || '',
+        integrante: variant.integrante || '',
+        precio: String(variant.precio ?? 0),
+        stock: String(variant.stock ?? 0),
+        imagen: variant.imagen || '',
+      }))
+    );
+    setShowForm(true);
+    setError('');
+    setNotice('');
+  };
+
+  const addVariant = () => {
+    setVariants((current) => [
+      ...current,
+      {
+        nombre: '',
+        integrante: '',
+        precio: '0',
+        stock: '1',
+        imagen: '',
+      },
+    ]);
+  };
+
+  const updateVariant = (index: number, field: keyof EditableVariant, value: string) => {
+    setVariants((current) =>
+      current.map((variant, i) => (i === index ? { ...variant, [field]: value } : variant))
+    );
+  };
+
+  const removeVariant = (index: number) => {
+    setVariants((current) => current.filter((_, i) => i !== index));
+  };
+    const comprimirFotoShop = async (file: File): Promise<File> => {
+    if (!file.type.startsWith('image/') || file.type === 'image/gif') return file;
+    try {
+      const bmp = await createImageBitmap(file);
+      const scale = Math.min(1, 1400 / Math.max(bmp.width, bmp.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(bmp.width * scale));
+      canvas.height = Math.max(1, Math.round(bmp.height * scale));
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return file;
+      ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+      bmp.close();
+      const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/webp', 0.82));
+      if (blob) return new File([blob], 'shop.webp', { type: 'image/webp' });
+      return file;
+    } catch {
+      return file;
+    }
+  };
+
+  const uploadCover = async (file: File) => {
+    setSaving(true);
+    setError('');
+    setNotice('');
+    try {
+      const token = await getToken();
+      const optimizada = await comprimirFotoShop(file);
+      const data = new FormData();
+      data.append('file', optimizada);
+      data.append('folder', 'shop');
+
+      const response = await fetch('/api/media/upload', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({
-          items: carrito.map((i) => ({
-            productId: i.producto.id,
-            variantName: i.varianteNombre,
-            quantity: i.cantidad,
-          })),
-          name: perfilCliente.nombre,
-          instagram: perfilCliente.ig,
-        }),
+        headers: { Authorization: `Bearer ${token}` },
+        body: data,
       });
       const result = await response.json();
-      if (!response.ok) {
-        throw new Error(
-          result.error === 'OUT_OF_STOCK'
-            ? 'Uno de los artículos ya no tiene suficiente stock. Actualiza la tienda.'
-            : result.error || 'No se pudo registrar el pedido.'
-        );
+      if (!response.ok || !result.secure_url) {
+        throw new Error(result.error || 'No se pudo subir la imagen.');
       }
-      setCarrito([]);
-      setMostrarCarrito(false);
-      await cargarTienda();
-      router.push('/mi-escritorio');
+      setForm((current) => ({ ...current, imagen_producto: result.secure_url }));
+      setNotice('✅ ¡Foto subida! Ahora dale clic abajo a "Guardar cambios" ♡');
     } catch (error: any) {
-      alert(error.message || 'No se pudo completar el pedido.');
+      setError(error.message || 'No se pudo subir la portada.');
     } finally {
-      setProcesando(false);
+      setSaving(false);
     }
-  }
-  if (loading) return <div className="min-h-screen bg-[#FFF7FA] flex items-center justify-center text-sm font-semibold text-[#B84B7B]">Preparando tu tienda ✦</div>;
+  };
 
-  const todasFotosDetalle = [
-    productoDetalle?.imagen_producto,
-    ...(productoDetalle?.fotos_extra || []),
-    ...(productoDetalle?.variantes || []).map((variante) => variante.imagen),
-  ].filter((foto): foto is string => Boolean(foto));
+  
 
+  const uploadVariantImage = async (index: number, file: File) => {
+    setSaving(true);
+    setError('');
+    setNotice('');
+    try {
+      const token = await getToken();
+      const data = new FormData();
+      data.append('file', file);
+      data.append('folder', 'shop');
+
+      const response = await fetch('/api/media/upload', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: data,
+      });
+      const result = await response.json();
+      if (!response.ok || !result.secure_url) {
+        throw new Error(result.error || 'No se pudo subir la imagen.');
+      }
+      setVariants((current) =>
+        current.map((variant, i) => (i === index ? { ...variant, imagen: result.secure_url } : variant))
+      );
+      setNotice('¡Foto de PC subida correctamente! ♡');
+    } catch (error: any) {
+      setError(error.message || 'No se pudo subir la foto de la variante.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const saveProduct = async () => {
+    if (!form.nombre_producto.trim()) {
+      setError('Escribe el nombre del producto o set.');
+      return;
+    }
+    if (!form.grupo.trim()) {
+      setError('Indica el grupo del producto.');
+      return;
+    }
+    const price = Number(form.precio);
+    const stock = Number(form.cantidad_disponible);
+    if (!Number.isFinite(price) || price < 0) {
+      setError('El precio debe ser un número válido.');
+      return;
+    }
+    if (!Number.isInteger(stock) || stock < 0) {
+      setError('El stock debe ser un número entero igual o mayor que cero.');
+      return;
+    }
+    for (const variant of variants) {
+      const variantPrice = Number(variant.precio);
+      const variantStock = Number(variant.stock);
+      if (!variant.nombre.trim()) {
+        setError('Todas las PCs / variantes deben tener un nombre.');
+        return;
+      }
+      if (!Number.isFinite(variantPrice) || variantPrice < 0) {
+        setError('Revisa el precio de las PCs del set.');
+        return;
+      }
+      if (!Number.isInteger(variantStock) || variantStock < 0) {
+        setError('El stock de cada PC debe ser un número entero igual o mayor que cero.');
+        return;
+      }
+    }
+
+    setSaving(true);
+    setError('');
+    setNotice('');
+    try {
+      const token = await getToken();
+                  const variantesLimpias = variants.map((variant) => ({
+        nombre: variant.nombre.trim(),
+        integrante: variant.integrante.trim() || null,
+        precio: Number(variant.precio),
+        stock: Number(variant.stock),
+        imagen: variant.imagen.trim() || null,
+      }));
+
+
+      const tieneVariantes = variantesLimpias.length > 0;
+      const integrantesSet = Array.from(
+        new Set(variantesLimpias.map((v) => v.integrante).filter(Boolean) as string[])
+      ).join(', ');
+      const precioFinal = tieneVariantes
+        ? Math.min(...variantesLimpias.map((v) => v.precio))
+        : price;
+      const stockFinal = tieneVariantes
+        ? variantesLimpias.reduce((acc, v) => acc + v.stock, 0)
+        : stock;
+
+      const values = {
+        nombre_producto: form.nombre_producto.trim(),
+        grupo: form.grupo.trim(),
+        due_date: form.grupo.trim().toLowerCase(),
+        integrante: form.integrante.trim() || integrantesSet || null,
+        precio: precioFinal,
+        cantidad_disponible: stockFinal,
+        estado_pago: stockFinal > 0 ? 'INSTOCK' : 'SOLD OUT',
+        categoria: form.categoria.trim() || null,
+        era: form.era.trim() || null,
+        tipo_pc: form.tipo_pc.trim() || null,
+        descripcion: form.descripcion.trim() || null,
+        destacado: form.destacado,
+        imagen_producto: form.imagen_producto.trim() || null,
+        variantes: variantesLimpias,
+      };
+
+            const isEditing = Boolean(editing);
+      let response = await fetch('/api/data/tienda_productos', {
+        method: isEditing ? 'PATCH' : 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(
+          isEditing
+            ? { filters: [['id', editing!.id]], values }
+            : { records: [{ ...values, fotos_extra: [] }] }
+        ),
+      });
+      let result = await response.json();
+      if (isEditing && response.ok && result.data?.count === 0) {
+        response = await fetch('/api/data/tienda_productos', {
+          method: 'PATCH',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ filters: [['__id', String(editing!.id)]], values }),
+        });
+        result = await response.json();
+      }
+      if (!response.ok) throw new Error(result.error || 'No se pudo guardar el producto.');
+
+
+      setShowForm(false);
+      setEditing(null);
+      setForm(emptyForm);
+      setNotice(isEditing ? 'Producto actualizado correctamente.' : 'Producto agregado al catálogo.');
+      await load();
+    } catch (err: any) {
+      setError(err.message || 'No se pudo guardar el producto.');
+    } finally {
+      setSaving(false);
+    }
+  };
+  const deleteProduct = async (item: ShopProduct) => {
+    if (!window.confirm(`¿Eliminar "${item.nombre_producto || 'este producto'}" del catálogo?`)) return;
+    setSaving(true);
+    try {
+      const token = await getToken();
+      const response = await fetch('/api/data/tienda_productos', {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ filters: [['id', item.id]] }),
+      });
+      if (!response.ok) throw new Error('No se pudo eliminar el producto.');
+      setNotice('Producto eliminado del catálogo.');
+      await load();
+    } catch (err: any) {
+      setError(err.message || 'No se pudo eliminar.');
+    } finally {
+      setSaving(false);
+    }
+  };
+    const quitarPedidoShop = async (ped: any, nombreCliente: string, devolverStock: boolean) => {
+    const msg = devolverStock
+      ? `¿Quitar "${ped.producto_nombre || 'este artículo'}" de ${nombreCliente} y DEVOLVER +1 al stock?`
+      : `¿Eliminar el duplicado "${ped.producto_nombre || 'este artículo'}" de ${nombreCliente} SIN sumar stock (mantener agotado)?`;
+    if (!window.confirm(msg)) return;
+    setSaving(true);
+    setError('');
+    try {
+      const token = await getToken();
+      let resDel = await fetch('/api/data/pedidos', {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ filters: [['id', ped.id]] }),
+      });
+      const jsonDel = await resDel.json().catch(() => ({}));
+      if (resDel.ok && jsonDel?.data?.count === 0) {
+        resDel = await fetch('/api/data/pedidos', {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ filters: [['__id', String(ped.id)]] }),
+        });
+      }
+      if (!resDel.ok) throw new Error('No se pudo quitar el pedido.');
+
+      if (devolverStock) {
+        const matchCant = String(ped.producto_nombre || '').match(/^(\d+)x\s*/i);
+        const cantDevuelta = matchCant ? Math.max(1, Number(matchCant[1])) : 1;
+        const rawProd = String(ped.producto_nombre || '').replace(/^\d+x\s*/i, '');
+        const baseNom = rawProd.split('[').at(0)?.split('(').at(0)?.trim().toLowerCase() || '';
+        const matchVar = rawProd.match(/\[([^\]]+)\]/);
+        const varNom = matchVar ? String(matchVar.at(1) || '').trim().toLowerCase() : '';
+
+        const prodCat = items.find((it) => String(it.nombre_producto || '').trim().toLowerCase() === baseNom);
+        if (prodCat) {
+          const vars = Array.isArray(prodCat.variantes) ? [...prodCat.variantes] : [];
+          let nuevoStockTotal = Number(prodCat.cantidad_disponible || 0) + cantDevuelta;
+          if (vars.length > 0 && varNom) {
+            const idxV = vars.findIndex((v) => String(v.nombre || '').trim().toLowerCase() === varNom);
+            if (idxV >= 0) {
+              vars[idxV] = { ...vars[idxV], stock: Number(vars[idxV].stock || 0) + cantDevuelta };
+              nuevoStockTotal = vars.reduce((s, v) => s + Math.max(0, Number(v.stock || 0)), 0);
+            }
+          }
+          await fetch('/api/data/tienda_productos', {
+            method: 'PATCH',
+            headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              filters: [['id', prodCat.id]],
+              values: {
+                cantidad_disponible: nuevoStockTotal,
+                estado_pago: nuevoStockTotal > 0 ? 'INSTOCK' : 'SOLD OUT',
+                ...(vars.length > 0 ? { variantes: vars } : {}),
+              },
+            }),
+          });
+        }
+      }
+
+      setNotice(
+        devolverStock
+          ? `✅ Se quitó "${ped.producto_nombre}" y se devolvió el stock.`
+          : `✅ Duplicado "${ped.producto_nombre}" eliminado sin sumar stock.`
+      );
+      await load();
+    } catch (err: any) {
+      setError(err?.message || 'Error al quitar el pedido.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+
+
+  const verComprobanteShop = async (proofId: string) => {
+    try {
+      const token = await getToken();
+      const res = await fetch(`/api/proofs?id=${encodeURIComponent(proofId)}`, {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: 'no-store',
+      });
+      const json = await res.json();
+      if (!res.ok || !json?.url) throw new Error(json?.error || 'No se pudo abrir el comprobante.');
+      window.open(json.url, '_blank', 'noopener,noreferrer');
+    } catch (err: any) {
+      alert(err?.message || 'Error al abrir comprobante.');
+    }
+  };
+
+  const aprobarComprobanteShop = async (proofId: string, status: 'Verificado' | 'Rechazado') => {
+    setRevisandoProofId(proofId);
+    try {
+      const token = await getToken();
+      const res = await fetch('/api/proofs', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ id: proofId, status }),
+      });
+      if (!res.ok) throw new Error('No se pudo actualizar el comprobante.');
+      await load();
+      alert(status === 'Verificado' ? '✅ ¡Comprobante verificado y pago acreditado!' : '❌ Comprobante rechazado.');
+    } catch (err: any) {
+      alert(err?.message || 'Error al revisar comprobante.');
+    } finally {
+      setRevisandoProofId(null);
+    }
+  };
   return (
-    <main className="min-h-screen overflow-x-clip bg-[#FFF8FA] text-[#3F3540] pb-28 selection:bg-pink-200">
-      <header className="sticky top-0 z-40 border-b border-[#F3DCE7] bg-[#FFF9FB]/95 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3 sm:px-6">
-          <Link href="/shop" className="flex min-w-0 items-center gap-2" aria-label="Hyuneatelier Shop">
-            <span className="flex h-9 w-9 items-center justify-center rounded-2xl bg-[#F9DCE9] text-[#B83E78] text-lg">♡</span>
-            <span className="leading-tight">
-              <span className="block text-[19px] font-extrabold tracking-[-0.06em] text-[#B83E78]">hyuneatelier</span>
-              <span className="block text-[8px] font-bold tracking-[0.24em] text-[#A98A9B]">K-POP COLLECTIBLES</span>
-            </span>
-          </Link>
-          <div className="flex items-center gap-2">
-            <button type="button" onClick={() => setMostrarGuia(true)} className="rounded-full border border-[#F0D5E2] bg-white px-3 py-2 text-[11px] font-bold text-[#A83D72] shadow-sm">¿Cómo comprar?</button>
-            <button type="button" onClick={() => setMostrarCarrito(true)} className="relative flex h-10 w-10 items-center justify-center rounded-full bg-[#C43D7D] text-white shadow-sm" aria-label="Abrir carrito">
-              <span className="text-base">♧</span>
-              {totalItemsCarrito > 0 && <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-[#FFF9FB] bg-[#F4D36E] px-1 text-[10px] font-black text-[#59472A]">{totalItemsCarrito}</span>}
-            </button>
+    <main className="min-h-screen bg-[#fff9fc] px-4 py-6 text-[#594653] sm:px-7 lg:px-9">
+      <div className="mx-auto max-w-[1450px] space-y-6">
+        <header className="flex flex-wrap items-center justify-between gap-4 rounded-[28px] border border-[#f0e3eb] bg-white p-5 shadow-sm sm:p-7">
+          <div>
+            <p className="text-[10px] font-black uppercase tracking-[.22em] text-[#bd83a0]">Hyuneatelier · administración</p>
+            <h1 className="mt-1 text-3xl font-black">Hyuneatelier Shop 🛍️</h1>
+            <p className="mt-1 text-sm text-[#93818d]">Catálogo visual, sets de photocards por PC individual y pedidos de tienda.</p>
           </div>
+
+          <div className="flex flex-wrap gap-2">
+            <Link href="/admin" className="rounded-xl border border-[#efdfE8] px-4 py-2.5 text-sm font-bold">← Dashboard</Link>
+            <Link href="/shop" target="_blank" className="rounded-xl border border-[#efdfE8] px-4 py-2.5 text-sm font-bold text-[#a4567d]">Ver tienda ↗</Link>
+            <button onClick={load} disabled={busy || saving} className="rounded-xl bg-[#f8e8f0] px-4 py-2.5 text-sm font-bold text-[#a4567d] disabled:opacity-50">↻ Actualizar</button>
+          </div>
+        </header>
+
+        <div className="grid grid-cols-2 gap-2 max-w-md">
+          <button
+            type="button"
+            onClick={() => setVistaShop('catalogo')}
+            className={`rounded-2xl py-3 px-4 text-sm font-black transition ${vistaShop === 'catalogo' ? 'bg-[#b34c80] text-white shadow-sm' : 'bg-white border border-[#f0e3eb] text-[#8e4e70]'}`}
+          >
+            🛍️ Catálogo ({items.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setVistaShop('pedidos')}
+            className={`rounded-2xl py-3 px-4 text-sm font-black transition ${vistaShop === 'pedidos' ? 'bg-[#b34c80] text-white shadow-sm' : 'bg-white border border-[#f0e3eb] text-[#8e4e70]'}`}
+          >
+            📋 Pedidos Shop ({pedidosShop.length})
+          </button>
         </div>
-      </header>
-      <div className="mx-auto w-full max-w-6xl space-y-5 px-3 pt-4 sm:px-6 sm:pt-8">
-        <section className="overflow-hidden rounded-[28px] border border-[#F2D8E5] bg-gradient-to-br from-[#FCEAF2] via-[#FFF9F5] to-[#EAF5EF] p-4 shadow-[0_8px_30px_rgba(190,104,146,0.07)] sm:p-7">
-          <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <p className="mb-1 text-[9px] font-extrabold uppercase tracking-[0.24em] text-[#B87998]">THE ATELIER EDIT</p>
-              <h1 className="text-[25px] font-extrabold tracking-[-0.045em] text-[#B83E78] sm:text-3xl">Hyuneatelier Shop<span className="ml-1 text-[#D9AFC3]">♡</span></h1>
-              <p className="mt-1 text-[10px] font-medium tracking-[0.12em] text-[#8F7885]">K-POP COLLECTIBLES · PHOTOCARDS · MERCH</p>
-            </div>
-            <button type="button" onClick={() => setMostrarGuia(true)} className="rounded-xl border border-white/90 bg-white/75 px-3 py-2 text-[10px] font-bold text-[#9C6480] shadow-sm">Guía de compra ↗</button>
-          </div>
 
-          <div className="mb-4 flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            <button type="button" onClick={() => { setFiltroGrupo('TODOS'); setFiltroIntegrante('TODOS'); setFiltroEra('TODOS'); setFiltroTipoPc('TODOS'); }} className={`shrink-0 rounded-xl px-4 py-2.5 text-[11px] font-extrabold transition ${filtroGrupo === 'TODOS' ? 'bg-[#C43D7D] text-white shadow-sm' : 'border border-white bg-white/80 text-[#806B77]'}`}>Todos los grupos</button>
-            {gruposUnicos.map((g, i) => (
-              <button key={g} type="button" onClick={() => { setFiltroGrupo(g); setFiltroIntegrante('TODOS'); setFiltroEra('TODOS'); setFiltroTipoPc('TODOS'); }} className={`shrink-0 rounded-xl px-4 py-2.5 text-[11px] font-extrabold transition ${filtroGrupo === g ? 'bg-[#C43D7D] text-white shadow-sm' : `border border-white ${i % 3 === 0 ? 'bg-[#FCE4EE]' : i % 3 === 1 ? 'bg-[#E7F2E9]' : 'bg-[#FFF0CC]'} text-[#806B77]`}`}>{g}</button>
-            ))}
-          </div>
+        {error && <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">{error}</div>}
+        {notice && <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">{notice}</div>}
 
-          <div className="mb-4">
-            <div className="mb-2 flex items-center justify-between">
-              <p className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#987B8B]">Shop by member</p>
-              <span className="text-[10px] text-[#A98A9B]">Desliza para ver más →</span>
-            </div>
-            <div className="flex gap-3 overflow-x-auto pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-              <button type="button" onClick={() => setFiltroIntegrante('TODOS')} className="flex w-[62px] shrink-0 flex-col items-center gap-1.5">
-                <span className={`flex h-[54px] w-[54px] items-center justify-center rounded-full border-2 text-[11px] font-black ${filtroIntegrante === 'TODOS' ? 'border-[#C43D7D] bg-[#C43D7D] text-white' : 'border-white bg-[#FCE4EE] text-[#B83E78]'}`}>ALL</span>
-                <span className={`text-[10px] font-bold ${filtroIntegrante === 'TODOS' ? 'text-[#B83E78]' : 'text-[#806F79]'}`}>Todos</span>
+        {vistaShop === 'catalogo' && (
+          <section className="rounded-[28px] border border-[#f0e3eb] bg-white p-5 sm:p-7 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-2xl font-black">Tu catálogo visual</h2>
+                <p className="mt-1 text-sm text-[#93818d]">{items.length} publicaciones · {totalStock} unidades disponibles en total.</p>
+              </div>
+              <button onClick={openNew} disabled={saving} className="rounded-2xl bg-[#b34c80] px-5 py-3 text-sm font-black text-white shadow-sm hover:bg-[#9f3e70]">
+                + Agregar producto / set
               </button>
-              {integrantesDisponibles.map((integ) => {
-                const fotoMember = fotosIntegrantes[integ.toLowerCase().trim()];
-                const activo = filtroIntegrante === integ;
-                return <button key={integ} type="button" onClick={() => setFiltroIntegrante(activo ? 'TODOS' : integ)} className="flex w-[62px] shrink-0 flex-col items-center gap-1.5">
-                  <span className={`h-[54px] w-[54px] overflow-hidden rounded-full border-2 bg-white p-[2px] ${activo ? 'border-[#C43D7D] ring-2 ring-[#F4C9DC]' : 'border-white shadow-sm'}`}>
-                    {fotoMember ? <img src={fotoMember} alt={integ} loading="lazy" decoding="async" className="h-full w-full rounded-full object-cover"/> : <span className="flex h-full w-full items-center justify-center rounded-full bg-[#EAF3EC] text-xs font-black text-[#668A73]">{integ.slice(0,2).toUpperCase()}</span>}
-                  </span>
-                  <span className={`max-w-[62px] truncate text-[10px] font-bold ${activo ? 'text-[#B83E78]' : 'text-[#806F79]'}`}>{integ}</span>
-                </button>;
-              })}
             </div>
-          </div>
 
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-[1.3fr_1fr_1fr]">
-            <label className="col-span-2 flex min-h-[50px] min-w-0 items-center gap-3 rounded-[18px] border border-[#F0DCE6] bg-white px-4 py-3 shadow-[0_3px_12px_rgba(177,112,143,0.05)] sm:col-span-1">
-              <span className="shrink-0 text-lg leading-none text-[#C45A8A]">⌕</span>
-              <input type="search" placeholder="Buscar photocards, álbumes, integrantes..." value={busqueda} onChange={(e) => setBusqueda(e.target.value)} className="min-w-0 flex-1 bg-transparent text-[13px] text-[#51444D] outline-none placeholder:text-[#B7A8B0]"/>
-              {busqueda && <button type="button" aria-label="Borrar búsqueda" onClick={() => setBusqueda('')} className="shrink-0 rounded-full bg-[#F9EAF1] px-2 py-1 text-xs font-bold text-[#A85A7D]">✕</button>}
-            </label>
-            <label className="relative flex min-h-[76px] min-w-0 flex-col justify-center gap-1.5 rounded-[18px] border border-[#D8E9DC] bg-[#F1F8F1] px-3 py-2.5">
-              <span className="text-[9px] font-extrabold uppercase text-[#66866D]">Era / Serie</span>
-              <select value={filtroEra} onChange={(e) => setFiltroEra(e.target.value)} className="w-full appearance-none truncate bg-transparent pr-5 text-[12px] font-bold text-[#45664D] outline-none">
-                <option value="TODOS">Todas las eras</option>
-                {erasDisponibles.map((er) => <option key={er} value={er}>{er}</option>)}
+            <div className="grid gap-3 md:grid-cols-[1fr_220px_190px]">
+              <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar producto, grupo, integrante o PC…" className="min-w-0 rounded-2xl border border-[#eee3eb] bg-[#fffafd] px-4 py-3 text-sm outline-none" />
+              <select value={groupFilter} onChange={(e) => setGroupFilter(e.target.value)} className="rounded-2xl border border-[#eee3eb] bg-white px-4 py-3 text-sm outline-none">
+                <option value="TODOS">Todos los grupos</option>
+                {groups.map((group) => <option key={group} value={group}>{group}</option>)}
               </select>
-            </label>
-            <label className="relative flex min-h-[76px] min-w-0 flex-col justify-center gap-1.5 rounded-[18px] border border-[#F0E2BC] bg-[#FFF8E9] px-3 py-2.5">
-              <span className="text-[9px] font-extrabold uppercase text-[#9B8047]">Tipo</span>
-              <select value={filtroTipoPc} onChange={(e) => setFiltroTipoPc(e.target.value)} className="w-full appearance-none truncate bg-transparent pr-5 text-[12px] font-bold text-[#796338] outline-none">
-                <option value="TODOS">Todos los tipos</option>
-                {tiposPcDisponibles.map((tp) => <option key={tp} value={tp}>{tp}</option>)}
+              <select value={stockFilter} onChange={(e) => setStockFilter(e.target.value)} className="rounded-2xl border border-[#eee3eb] bg-white px-4 py-3 text-sm outline-none">
+                <option value="TODOS">Todo el inventario</option>
+                <option value="DISPONIBLE">Con stock</option>
+                <option value="AGOTADO">Agotados</option>
               </select>
-            </label>
-          </div>
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[10px] font-medium text-[#9A8490]">{productosFiltrados.length} piezas en el catálogo</span>
-            <button type="button" onClick={() => setSoloWishlist(!soloWishlist)} className={`rounded-full px-3 py-1.5 text-[10px] font-bold ${soloWishlist ? 'bg-[#C43D7D] text-white' : 'border border-[#F0D5E2] bg-white/80 text-[#A83D72]'}`}>{soloWishlist ? '♥ Wishlist activa' : `♡ Wishlist (${wishlistIds.length})`}</button>
-          </div>
-        </section>
-        {productosDestacados.length > 0 && !soloWishlist && (
-          <section className="space-y-3">
-            <div className="flex items-end justify-between px-1"><div><p className="text-[9px] font-extrabold uppercase tracking-[0.2em] text-[#B98A56]">CURATED FOR YOU</p><h2 className="text-lg font-black tracking-tight text-[#594A53]">Picks del Atelier</h2></div></div>
-            <div className="flex gap-3 overflow-x-auto pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-              {productosDestacados.slice(0,6).map((dest) => <button key={dest.id} type="button" onClick={() => abrirModalProducto(dest)} className="w-[148px] shrink-0 overflow-hidden rounded-[20px] border border-[#F1DFE7] bg-white p-2 text-left shadow-sm">
-                <div className="relative aspect-[4/5] overflow-hidden rounded-[14px] bg-[#F7F1F4]">{dest.imagen_producto && <img src={dest.imagen_producto} alt={dest.nombre_producto} className="h-full w-full object-cover"/>}<span className="absolute left-2 top-2 rounded-full bg-white/90 px-2 py-1 text-[8px] font-extrabold text-[#A83D72]">{dest.badge_especial || 'Atelier pick'}</span></div>
-                <p className="mt-2 truncate text-[9px] font-bold uppercase text-[#B45A83]">{dest.grupo} {dest.integrante ? `· ${dest.integrante}` : ''}</p><p className="mt-0.5 line-clamp-2 min-h-[30px] text-[11px] font-bold text-[#51444D]">{dest.nombre_producto}</p><p className="mt-1 text-[12px] font-black text-[#C43D7D]">${Number(dest.precio).toFixed(2)}</p>
-              </button>)}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+              {filteredItems.map((item, idx) => {
+                const stock = Number(item.cantidad_disponible || 0);
+                const vars = Array.isArray(item.variantes) ? item.variantes : [];
+                return (
+                  <article key={item.id || idx} className="rounded-3xl border border-[#f0e3eb] bg-[#fffcfd] overflow-hidden flex flex-col justify-between shadow-xs">
+                    <div>
+                      <div className="relative h-52 bg-white border-b border-[#f5eaf0] flex items-center justify-center p-3">
+                        {item.imagen_producto ? (
+                          <img src={item.imagen_producto} alt={item.nombre_producto || ''} className="max-h-full max-w-full object-contain" />
+                        ) : (
+                          <span className="text-4xl">🛍️</span>
+                        )}
+                        <span className={`absolute top-3 right-3 rounded-full px-2.5 py-1 text-[10px] font-black ${stock > 0 ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}`}>
+                          {stock > 0 ? `${stock} disp.` : 'AGOTADO'}
+                        </span>
+                      </div>
+
+                      <div className="p-4 space-y-2">
+                        <div className="flex flex-wrap gap-1">
+                          {item.grupo && <span className="rounded-full bg-pink-100 px-2.5 py-0.5 text-[10px] font-black uppercase text-pink-700">{item.grupo}</span>}
+                          {item.integrante && <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-[10px] font-bold text-indigo-700">{item.integrante}</span>}
+                        </div>
+                        <h3 className="text-sm font-black text-zinc-900 line-clamp-2">{item.nombre_producto}</h3>
+                        <p className="text-base font-black text-[#b34c80]">
+                          {vars.length > 0 ? `Desde $${Number(item.precio || 0).toFixed(2)}` : `$${Number(item.precio || 0).toFixed(2)}`} USD
+                        </p>
+
+                        {vars.length > 0 && (
+                          <div className="pt-1 space-y-1">
+                            <p className="text-[10px] font-black uppercase text-zinc-400">PCs del set ({vars.length}):</p>
+                            <div className="flex flex-wrap gap-1">
+                              {vars.map((v, vi) => (
+                                <span key={vi} className={`rounded-lg border px-2 py-0.5 text-[10px] font-bold ${Number(v.stock || 0) > 0 ? 'bg-white border-pink-200 text-zinc-700' : 'bg-zinc-100 border-zinc-200 text-zinc-400 line-through'}`}>
+                                  {v.integrante ? `${v.integrante}: ` : ''}{v.nombre} (${Number(v.precio || 0).toFixed(2)} · x{v.stock})
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                                       {(() => {
+                      const nomProd = String(item.nombre_producto || '').trim().toLowerCase();
+                      const compradores = pedidosShop
+                        .filter((ped) => {
+                          if (ped.estado_confirmacion === 'Cancelado') return false;
+                          const rawP = String(ped.producto_nombre || '').replace(/^\d+x\s*/i, '');
+                          const baseP = rawP.split('[').at(0)?.split('(').at(0)?.trim().toLowerCase() || '';
+                          return baseP === nomProd || (nomProd && baseP && (baseP.includes(nomProd) || nomProd.includes(baseP)));
+                        })
+                        .sort((a, b) => String(a.created_at || a.id || '').localeCompare(String(b.created_at || b.id || '')));
+
+                                                              if (compradores.length === 0) return null;
+                    return (
+                      <div className="mx-4 mb-3 rounded-2xl border border-pink-100 bg-[#fff7fb] p-2.5 space-y-1.5">
+                        <p className="text-[10px] font-black uppercase text-[#a4567d]">
+                          🙋‍♀️ Quién lo pidió ({compradores.length}):
+                        </p>
+                        {compradores.map((ped, ci) => {
+                          const mailC = String(ped.user_email || '').toLowerCase().trim();
+                          const pf = perfilesJoiners.find((x) => String(x.user_email || '').toLowerCase().trim() === mailC);
+                          const nomC = pf?.nombre_completo || mailC.split('@').at(0) || 'Joiner';
+                          const matchVar = String(ped.producto_nombre || '').match(/\[([^\]]+)\]/);
+                          const varTxt = matchVar ? String(matchVar.at(1) || '') : '';
+                          const rawFecha = ped.created_at || ped.fecha_pedido;
+                          const dObj = rawFecha?.seconds ? new Date(rawFecha.seconds * 1000) : rawFecha ? new Date(rawFecha) : null;
+                          const fechaFmt = dObj && !Number.isNaN(dObj.getTime())
+                            ? dObj.toLocaleString('es-EC', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
+                            : 'Pedido registrado';
+                          const esDup = compradores.filter((x) => String(x.user_email || '').toLowerCase().trim() === mailC).length > 1;
+                          return (
+                            <div key={ped.id || ci} className={`flex items-center justify-between gap-1.5 rounded-xl border px-2 py-1 text-[10px] ${esDup ? 'border-amber-300 bg-amber-50' : 'border-pink-100 bg-white'}`}>
+                              <div className="min-w-0">
+                                <p className="font-black text-zinc-900 truncate">
+                                  {ci + 1}. {nomC} {varTxt ? `(${varTxt})` : ''} {esDup ? '⚠️' : ''}
+                                </p>
+                                <p className="text-[9px] text-zinc-500">
+                                  {fechaFmt} · {ped.estado_pago || 'Sin pagar'}
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                disabled={saving}
+                                onClick={() => quitarPedidoShop(ped, nomC, false)}
+                                title="Eliminar duplicado sin sumar stock"
+                                className="shrink-0 rounded-lg bg-rose-50 border border-rose-200 px-1.5 py-0.5 text-[9px] font-extrabold text-rose-600 hover:bg-rose-100"
+                              >
+                                🗑️ Quitar
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
+                  })()}
+
+                                      <div className="p-4 pt-0 space-y-2">
+                    <button
+                      type="button"
+                      onClick={() => setProductoCompradores(item)}
+                      className="w-full rounded-xl border border-[#e3efe9] bg-[#f4fbf8] hover:bg-[#e7f5ee] py-2 text-xs font-extrabold text-[#4c7a65]"
+                    >
+                      👥 Ver compradores y duplicados ›
+                    </button>
+                    <div className="flex gap-2">
+                      <button onClick={() => openEdit(item)} disabled={saving} className="flex-1 rounded-xl bg-[#f8e8f0] hover:bg-[#f0d5e3] py-2.5 text-xs font-black text-[#a4567d]">✏️ Editar</button>
+                      <button onClick={() => deleteProduct(item)} disabled={saving} className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs font-bold text-rose-600">🗑️</button>
+                    </div>
+                  </div>
+                  </article>
+                );
+              })}
             </div>
           </section>
         )}
+        {vistaShop === 'pedidos' && (
+          <section className="rounded-[28px] border border-[#f0e3eb] bg-white p-5 sm:p-7 space-y-4">
+            {(() => {
+              const agrupados: Record<string, { correo: string; pedidos: any[]; total: number; pagado: boolean }> = {};
+              pedidosShop.forEach((ped) => {
+                const c = String(ped.user_email || '').toLowerCase().trim() || 'sin-correo';
+                if (!agrupados[c]) agrupados[c] = { correo: c, pedidos: [], total: 0, pagado: true };
+                agrupados[c].pedidos.push(ped);
+                agrupados[c].total += Number(ped.total_pagar || 0);
+                if (ped.estado_pago !== 'Pagado') agrupados[c].pagado = false;
+              });
+              const listaClientes = Object.values(agrupados);
 
-        <section className="space-y-3">
-          <div className="flex items-end justify-between px-1"><div><p className="text-[9px] font-extrabold uppercase tracking-[0.2em] text-[#B98A9D]">THE COLLECTION</p><h2 className="text-lg font-black tracking-tight text-[#594A53]">{soloWishlist ? 'Tu Wishlist' : 'Explora el catálogo'}</h2></div><span className="text-[10px] text-[#A98A9B]">{productosFiltrados.length} resultados</span></div>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 sm:gap-4">
-            {productosFiltrados.map((p) => {
-              const tieneVars = Array.isArray(p.variantes) && p.variantes.length > 0;
-              const agotado = p.estado_pago === 'SOLD OUT' || p.cantidad_disponible <= 0;
-              return <article key={p.id} className="group min-w-0 overflow-hidden rounded-[22px] border border-[#F1E2E9] bg-white p-2 shadow-sm">
-                <div className="relative">
-                  <button type="button" onClick={() => abrirModalProducto(p)} className="relative block w-full overflow-hidden rounded-[16px] bg-[#F6F0F3] text-left">
-                    <div className="aspect-[4/5] w-full">{p.imagen_producto ? <img src={p.imagen_producto} alt={p.nombre_producto} className="h-full w-full object-cover"/> : <div className="flex h-full items-center justify-center text-3xl text-[#D5A8BD]">♡</div>}</div>
-                    {agotado && <span className="absolute inset-0 flex items-center justify-center bg-[#45343F]/40 text-[10px] font-extrabold text-white">SOLD OUT</span>}
-                    {!agotado && p.cantidad_disponible === 1 && <span className="absolute bottom-2 left-2 rounded-full bg-[#C43D7D] px-2.5 py-1 text-[8px] font-bold text-white">Última unidad</span>}
-                  </button>
-                  <button type="button" onClick={() => toggleWishlist(p.id)} className={`absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-full border border-white/80 shadow-sm ${wishlistIds.some((id) => String(id) === String(p.id)) ? 'bg-[#FCE5EF]/95 text-[#C43D7D]' : 'bg-white/90 text-[#9B7F8D]'}`}>{wishlistIds.some((id) => String(id) === String(p.id)) ? '♥' : '♡'}</button>
-                  <span className="absolute left-2 top-2 max-w-[68%] truncate rounded-full bg-[#FFFCFD]/95 px-2.5 py-1 text-[8px] font-bold text-[#856779]">{p.badge_especial || p.tipo_pc || p.categoria || 'Photocard'}</span>
-                </div>
-                <div className="px-1 pb-1 pt-2.5">
-                  <div className="flex min-h-[15px] items-center gap-1 overflow-hidden text-[8px] font-extrabold uppercase text-[#B45A83]"><span className="truncate">{p.grupo || p.due_date}</span>{p.integrante && p.integrante !== 'Grupal / Todos' && <span className="truncate text-[#7E9A83]">· {p.integrante}</span>}</div>
-                  <button type="button" onClick={() => abrirModalProducto(p)} className="mt-1.5 line-clamp-2 min-h-[36px] w-full text-left text-[11px] font-bold leading-[1.35] text-[#51444D]">{p.nombre_producto}</button>
-                  <div className="mt-2 flex min-h-[34px] items-center justify-between gap-1 border-t border-[#F4EAF0] pt-2">
-                    <span className="text-[13px] font-extrabold text-[#C43D7D]">{tieneVars ? `Desde $${Number(p.precio).toFixed(2)}` : `$${Number(p.precio).toFixed(2)}`}</span>
-                    <span className={`shrink-0 rounded-full px-2 py-1 text-[8px] font-bold ${agotado ? 'bg-[#F3F0F2] text-[#A99DA4]' : 'bg-[#EDF5EE] text-[#6F9276]'}`}>{agotado ? 'Agotado' : `Stock ${p.cantidad_disponible}`}</span>
+              return (
+                <>
+                  <h2 className="text-xl font-black">📋 Compras realizadas en Shop ({listaClientes.length} clientes · {pedidosShop.length} artículos)</h2>
+                  {listaClientes.length === 0 ? (
+                    <p className="text-sm text-zinc-400 py-8 text-center">Aún no hay pedidos registrados en la tienda.</p>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                      {listaClientes.map((grupo) => {
+                        const correo = grupo.correo;
+                        const perfil = perfilesJoiners.find((pf) => String(pf.user_email || '').toLowerCase().trim() === correo);
+                        const nombreCliente = perfil?.nombre_completo || correo.split('@').at(0) || 'Cliente';
+                        const tel = perfil?.telefono || '';
+                        const digitos = tel.replace(/\D/g, '');
+                        const numWsp = digitos.startsWith('0') ? '593' + digitos.slice(1) : digitos.startsWith('593') ? digitos : digitos ? '593' + digitos : '';
+                        const proofsCliente = comprobantesShop.filter((c) => String(c.owner_email || '').toLowerCase().trim() === correo);
+
+                        return (
+                          <article key={correo} className="rounded-3xl border border-[#f0e3eb] bg-[#fffcfd] p-4 space-y-3">
+                            <div className="flex justify-between items-start gap-2 border-b pb-2.5">
+                              <div>
+                                <button
+                                  type="button"
+                                  onClick={() => abrirMiniPerfilShop(correo, nombreCliente, tel)}
+                                  className="text-left text-sm font-black text-zinc-900 hover:text-[#b34c80] underline decoration-pink-300"
+                                >
+                                  {nombreCliente} ↗
+                                </button>
+                                {tel ? (
+                                  <div className="flex items-center gap-1.5 mt-1">
+                                    <span className="text-xs font-extrabold text-emerald-700">📱 {tel}</span>
+                                    {numWsp && (
+                                      <a
+                                        href={'https://wa.me/' + numWsp + '?text=' + encodeURIComponent('¡Holis, ' + nombreCliente + '! 🎀 Te escribo de *hyuneatelier* sobre tus compras en Shop ✨')}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="rounded-lg bg-emerald-600 px-2 py-0.5 text-[10px] font-extrabold text-white"
+                                      >
+                                        💬 WhatsApp
+                                      </a>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <p className="text-[11px] text-zinc-400 mt-0.5">Sin teléfono registrado</p>
+                                )}
+                              </div>
+                              <div className="text-right">
+                                <span className="text-xs font-black text-[#b34c80] block">${grupo.total.toFixed(2)}</span>
+                                <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black ${grupo.pagado ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'}`}>
+                                  {grupo.pagado ? 'Pagado' : 'Pendiente'}
+                                </span>
+                              </div>
+                            </div>
+
+                                                        <div className="space-y-2">
+                              {grupo.pedidos.map((ped) => {
+                                const meta = obtenerMetaShop(ped);
+                                return (
+                                  <div key={ped.id} className="flex items-center gap-3 bg-white border rounded-2xl p-2.5">
+                                    {meta.foto ? (
+                                      <img
+                                        src={meta.foto}
+                                        alt=""
+                                        onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                                        className="w-12 h-12 rounded-xl object-contain border shrink-0 bg-white"
+                                      />
+                                    ) : (
+                                      <div className="w-12 h-12 rounded-xl bg-pink-50 flex items-center justify-center text-lg shrink-0">🛍️</div>
+                                    )}
+                                    <div className="min-w-0 flex-1 space-y-0.5">
+                                      <p className="text-xs font-black text-zinc-900">{ped.producto_nombre}</p>
+                                      <div className="flex flex-wrap gap-1">
+                                        {meta.integrante && <span className="rounded bg-pink-50 px-1.5 py-0.5 text-[10px] font-extrabold text-pink-700">🎤 {meta.integrante}</span>}
+                                        {meta.era && <span className="rounded bg-purple-50 px-1.5 py-0.5 text-[10px] font-bold text-purple-700">💿 {meta.era}</span>}
+                                        {meta.version && <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">✨ {meta.version}</span>}
+                                      </div>
+                                                                                                                  {ped.created_at && (
+                                        <p className="text-[10px] text-zinc-400">
+                                          🕒 {new Date(ped.created_at).toLocaleString('es-EC', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
+                                        </p>
+                                      )}
+                                      <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
+                                        <p className="text-xs font-black text-[#b34c80]">${Number(ped.total_pagar || 0).toFixed(2)} USD · <span className="text-[10px] font-bold text-zinc-500">{ped.estado_pago}</span></p>
+                                        <div className="flex gap-1">
+                                          <button
+                                            type="button"
+                                            disabled={saving}
+                                            onClick={() => quitarPedidoShop(ped, nombreCliente, false)}
+                                            className="rounded-lg border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-extrabold text-rose-600 hover:bg-rose-100 disabled:opacity-50"
+                                          >
+                                            🗑️ Duplicado
+                                          </button>
+                                          <button
+                                            type="button"
+                                            disabled={saving}
+                                            onClick={() => quitarPedidoShop(ped, nombreCliente, true)}
+                                            className="rounded-lg border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-extrabold text-amber-800 hover:bg-amber-100 disabled:opacity-50"
+                                          >
+                                            ↩️ +Stock
+                                          </button>
+                                        </div>
+                                      </div>
+
+                                    </div>
+                                  </div>
+                                );
+                              })}
+
+                            </div>
+
+
+                            {proofsCliente.length > 0 && (
+                              <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-2.5 space-y-2">
+                                <p className="text-[10px] font-black uppercase text-amber-900">💳 Comprobantes ({proofsCliente.length})</p>
+                                {proofsCliente.map((pr) => (
+                                  <div key={pr.id} className="rounded-xl bg-white border p-2 flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+                                    <div>
+                                      <p className="font-black">${Number(pr.amount || 0).toFixed(2)} USD</p>
+                                      <p className="text-[10px] text-zinc-500">{pr.status}</p>
+                                    </div>
+                                    <div className="flex gap-1">
+                                      <button type="button" onClick={() => verComprobanteShop(pr.id)} className="rounded-lg bg-zinc-100 px-2 py-1 text-[10px] font-bold">👁️ Ver</button>
+                                      {pr.status !== 'Verificado' && (
+                                        <button type="button" disabled={revisandoProofId === pr.id} onClick={() => aprobarComprobanteShop(pr.id, 'Verificado')} className="rounded-lg bg-emerald-600 text-white px-2 py-1 text-[10px] font-bold">✅ Verificado</button>
+                                      )}
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </article>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
+              );
+            })()}
+          </section>
+        )}
+        {perfilModalShop && (
+          <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="bg-white border border-pink-100 rounded-3xl max-w-2xl w-full max-h-[88vh] overflow-y-auto p-5 sm:p-6 space-y-4 shadow-2xl">
+              <div className="flex justify-between items-start gap-3 border-b pb-3">
+                <div>
+                  <p className="text-[10px] font-black uppercase tracking-widest text-pink-500">Perfil del Cliente</p>
+                  <h3 className="text-lg font-black text-zinc-900">{perfilModalShop.nombre}</h3>
+                  <div className="flex flex-wrap items-center gap-2 mt-1">
+                    {perfilModalShop.telefono && <span className="text-xs font-extrabold text-emerald-700">📱 {perfilModalShop.telefono}</span>}
+                    {perfilModalShop.instagram && <span className="text-xs font-bold text-pink-600">{perfilModalShop.instagram}</span>}
                   </div>
-                  <button type="button" disabled={agotado} onClick={() => (tieneVars ? abrirModalProducto(p) : agregarAlCarrito(p, null))} className={`mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-[13px] py-2.5 text-[10px] font-extrabold ${agotado ? 'bg-[#F2EFF1] text-[#B7ADB3]' : 'bg-[#F9E7EF] text-[#B43D77]'}`}>{agotado ? 'No disponible' : tieneVars ? 'Elegir opción  ↗' : 'Añadir al carrito  +'}</button>
                 </div>
-              </article>;
-            })}
+                <button type="button" onClick={() => setPerfilModalShop(null)} className="rounded-full bg-zinc-100 px-3 py-1.5 text-xs font-black text-zinc-600">✕ Cerrar</button>
+              </div>
+
+              {perfilModalShop.cargando ? (
+                <p className="text-xs text-center text-zinc-400 py-8">Cargando todos sus GOs y compras en Shop...</p>
+              ) : (
+                (() => {
+                  const totalGlobal = perfilModalShop.items.reduce((s, it) => s + it.total, 0);
+                  const abonadoGlobal = perfilModalShop.items.reduce((s, it) => s + it.abonado, 0);
+                  const pendienteGlobal = Math.max(0, totalGlobal - abonadoGlobal);
+                  return (
+                    <div className="space-y-4">
+                      <div className="grid grid-cols-3 gap-2">
+                        <div className="rounded-2xl bg-[#fff7fa] border border-pink-100 p-3 text-center">
+                          <p className="text-base font-black text-zinc-900">${totalGlobal.toFixed(2)}</p>
+                          <p className="text-[10px] font-bold uppercase text-zinc-400">Total pedidos</p>
+                        </div>
+                        <div className="rounded-2xl bg-emerald-50 border border-emerald-100 p-3 text-center">
+                          <p className="text-base font-black text-emerald-700">${abonadoGlobal.toFixed(2)}</p>
+                          <p className="text-[10px] font-bold uppercase text-emerald-700">Pagado / Abonado</p>
+                        </div>
+                        <div className="rounded-2xl bg-amber-50 border border-amber-100 p-3 text-center">
+                          <p className="text-base font-black text-amber-800">${pendienteGlobal.toFixed(2)}</p>
+                          <p className="text-[10px] font-bold uppercase text-amber-800">Pendiente</p>
+                        </div>
+                      </div>
+
+                      <div className="space-y-2">
+                        <p className="text-xs font-black text-zinc-800">📦 Todos sus GOs y compras en Shop ({perfilModalShop.items.length})</p>
+                        {perfilModalShop.items.map((it, idx) => (
+                          <div key={idx} className="rounded-2xl border p-3 flex items-center justify-between gap-3 bg-[#fffcfd]">
+                            <div className="flex items-center gap-3 min-w-0">
+                                                            {it.imagenUrl ? (
+                                <img
+                                  src={it.imagenUrl}
+                                  alt=""
+                                  onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                                  className="w-12 h-12 rounded-xl object-contain border bg-white shrink-0"
+                                />
+                              ) : (
+                                <div className="w-12 h-12 rounded-xl bg-pink-50 border flex items-center justify-center shrink-0">🧸</div>
+                              )}
+
+                              <div className="min-w-0">
+                                <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded-full ${it.origen === 'SHOP' ? 'bg-purple-100 text-purple-700' : 'bg-pink-100 text-pink-700'}`}>
+                                  {it.grupoTitulo}
+                                </span>
+                                <p className="text-xs font-black text-zinc-900 truncate mt-0.5">{it.productoNombre}</p>
+                                <p className="text-[11px] text-zinc-500">{it.slot} · x{it.cantidad} · {it.estadoLogistica}</p>
+                              </div>
+                            </div>
+                            <div className="text-right shrink-0">
+                              <p className="text-xs font-black text-zinc-900">${it.total.toFixed(2)}</p>
+                              <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${it.estadoPago === 'Pagado' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'}`}>
+                                {it.estadoPago}
+                              </span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()
+              )}
+            </div>
           </div>
-        </section>
+        )}
       </div>
-      <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-[#F0DCE6] bg-white/95 px-2 pt-2 backdrop-blur-xl" style={{paddingBottom:'max(env(safe-area-inset-bottom), 8px)'}}>
-        <div className="mx-auto grid max-w-xl grid-cols-5 gap-1">
-          <Link href="/shop" className="flex flex-col items-center gap-1 rounded-xl py-1.5 text-[#C43D7D]"><span className="text-[19px]">▤</span><span className="text-[9px] font-extrabold">Tienda</span></Link>
-          <Link href="/gos" className="flex flex-col items-center gap-1 rounded-xl py-1.5 text-[#8E7C86]"><span className="text-[19px]">🎀</span><span className="text-[9px] font-bold">GOs</span></Link>
-          <button type="button" onClick={() => setSoloWishlist(!soloWishlist)} className={`flex flex-col items-center gap-1 rounded-xl py-1.5 ${soloWishlist ? 'text-[#C43D7D]' : 'text-[#8E7C86]'}`}><span className="text-[19px]">♡</span><span className="text-[9px] font-bold">Wishlist</span></button>
-          <Link href="/mi-escritorio" className="flex flex-col items-center gap-1 rounded-xl py-1.5 text-[#8E7C86]"><span className="text-[19px]">📦</span><span className="text-[9px] font-bold">Bodega</span></Link>
-          <button type="button" onClick={() => setMostrarCarrito(true)} className="relative flex flex-col items-center gap-1 rounded-xl py-1.5 text-[#8E7C86]"><span className="text-[19px]">🛒</span><span className="text-[9px] font-bold">Carrito{totalItemsCarrito > 0 ? ` (${totalItemsCarrito})` : ''}</span></button>
-        </div>
-      </nav>
+      {showForm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#352532]/40 p-3 backdrop-blur-sm">
+          <div className="my-auto w-full max-w-2xl rounded-[28px] border border-[#f0e3eb] bg-white p-5 shadow-2xl sm:p-7 max-h-[90vh] overflow-y-auto">
+                        <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-[10px] font-black uppercase tracking-[.2em] text-[#bd83a0]">Hyuneatelier Shop</p>
+                <h2 className="mt-1 text-2xl font-black">{editing ? 'Editar producto / set' : 'Agregar producto / set'}</h2>
+              </div>
+              <button onClick={() => setShowForm(false)} disabled={saving} className="rounded-full bg-[#faf2f6] px-3 py-2 text-sm font-bold">✕</button>
+            </div>
+            {saving && <div className="mt-3 rounded-xl bg-amber-50 border border-amber-200 p-2.5 text-xs font-bold text-amber-800">⏳ Procesando y subiendo foto… espera un segundito ♡</div>}
+            {error && <div className="mt-3 rounded-xl bg-rose-50 border border-rose-200 p-2.5 text-xs font-bold text-rose-700">{error}</div>}
+            {notice && <div className="mt-3 rounded-xl bg-emerald-50 border border-emerald-200 p-2.5 text-xs font-bold text-emerald-800">{notice}</div>}
 
-      {productoDetalle && (
-        <div className="fixed inset-0 z-[60] flex items-end justify-center overflow-hidden bg-[#34232D]/55 backdrop-blur-sm sm:items-center sm:p-5" onClick={() => setProductoDetalle(null)}>
-          <div className="relative box-border max-h-[94dvh] w-full min-w-0 max-w-[100vw] overflow-y-auto rounded-t-[28px] border border-[#F1DCE6] bg-[#FFFAFC] shadow-2xl sm:max-w-xl sm:rounded-[28px]" onClick={(e) => e.stopPropagation()}>
-            <div className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-[#F2E5EB] bg-[#FFFAFC]/95 px-4 py-3">
-              <span className="truncate text-[9px] font-extrabold uppercase text-[#B45A83]">{productoDetalle.grupo} {productoDetalle.era ? `· ${productoDetalle.era}` : ''}</span>
-              <button type="button" onClick={() => setProductoDetalle(null)} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#F7EAF0]">✕</button>
-            </div>
-            <div className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 sm:p-5">
-              <div className="space-y-2">
-                <div className="flex items-center justify-center overflow-hidden rounded-[20px] bg-[#F3EDF0]">
-                  {fotoActivaDetalle ? <img src={fotoActivaDetalle} alt={productoDetalle.nombre_producto} className="max-h-[48dvh] w-full object-contain"/> : <div className="flex h-64 w-full items-center justify-center text-4xl text-[#D5A8BD]">♡</div>}
-                </div>
-                {todasFotosDetalle.length > 1 && <div className="flex gap-2 overflow-x-auto pb-1">{todasFotosDetalle.map((foto, i) => <button key={`${foto}-${i}`} type="button" onClick={() => setFotoActivaDetalle(foto)} className={`h-16 w-16 shrink-0 overflow-hidden rounded-xl border-2 ${fotoActivaDetalle === foto ? 'border-[#C43D7D]' : 'border-transparent'}`}><img src={foto} alt="" className="h-full w-full object-cover"/></button>)}</div>}
-              </div>
-              <div className="flex flex-col gap-3">
-                <div><p className="text-[9px] font-extrabold uppercase text-[#B45A83]">{productoDetalle.integrante || productoDetalle.tipo_pc || 'COLLECTIBLE'}</p><h2 className="mt-1 text-xl font-black text-[#493B44]">{productoDetalle.nombre_producto}</h2><p className="mt-2 text-sm font-black text-[#C43D7D]">${Number(varianteSeleccionada ? varianteSeleccionada.precio : productoDetalle.precio).toFixed(2)} USD</p></div>
-                <p className="text-xs leading-relaxed text-[#82727B]">{productoDetalle.descripcion || 'Artículo disponible en Hyune Atelier Shop.'}</p>
-                {Array.isArray(productoDetalle.variantes) && productoDetalle.variantes.length > 0 && <div className="space-y-2"><p className="text-[10px] font-extrabold uppercase text-[#806B77]">Elige tu opción</p><div className="grid grid-cols-2 gap-2">{productoDetalle.variantes.map((v, idx) => <button key={idx} type="button" disabled={v.stock <= 0} onClick={() => { setVarianteSeleccionada(v); setFotoActivaDetalle(v.imagen || productoDetalle.imagen_producto || ''); }} className={`rounded-2xl border p-3 text-left ${v.stock <= 0 ? 'bg-[#F3F0F2] text-[#B7ADB3]' : varianteSeleccionada?.nombre === v.nombre ? 'border-[#C43D7D] bg-[#FCEAF2]' : 'bg-white'}`}><span className="block text-[11px] font-bold">{v.nombre}</span><span className="mt-1 block text-[9px]">{v.stock > 0 ? `Stock: ${v.stock}` : 'Agotado'}</span><span className="mt-1 block text-[12px] font-black text-[#C43D7D]">${Number(v.precio).toFixed(2)}</span></button>)}</div></div>}
-                <button type="button" disabled={productoDetalle.estado_pago === 'SOLD OUT' || productoDetalle.cantidad_disponible <= 0 || (varianteSeleccionada !== null && varianteSeleccionada.stock <= 0)} onClick={() => agregarAlCarrito(productoDetalle, varianteSeleccionada)} className="mt-auto w-full rounded-2xl bg-[#C43D7D] px-4 py-3.5 text-xs font-extrabold text-white disabled:bg-[#D8CDD3]">Añadir al carrito · ${Number(varianteSeleccionada ? varianteSeleccionada.precio : productoDetalle.precio).toFixed(2)}</button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-      {mostrarGuia && (
-        <div className="fixed inset-0 z-[70] flex items-end justify-center bg-[#34232D]/50 p-0 backdrop-blur-sm sm:items-center sm:p-4" onClick={() => setMostrarGuia(false)}>
-          <div className="w-full max-w-md space-y-4 rounded-t-[28px] bg-[#FFFAFC] p-5 shadow-2xl sm:rounded-[28px]" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between"><h3 className="text-lg font-black text-[#51414B]">¿Cómo comprar?</h3><button type="button" onClick={() => setMostrarGuia(false)} className="h-8 w-8 rounded-full bg-[#F7EAF0]">✕</button></div>
-            <div className="space-y-2 text-xs text-[#766771]">
-              <div className="rounded-2xl bg-[#FCEAF2] p-3"><b className="text-[#A83D72]">01 · Elige tus piezas</b><p>Filtra por grupo o integrante y agrégalas al carrito.</p></div>
-              <div className="rounded-2xl bg-[#F1F7F0] p-3"><b className="text-[#66836B]">02 · Revisa tus pedidos</b><p>Envía el carrito a Mis Pedidos y sube tu comprobante.</p></div>
-              <div className="rounded-2xl bg-[#FFF5DF] p-3"><b className="text-[#927641]">03 · Acumula en bodega</b><p>Tus compras pagadas se guardan en tu bodega para combinar envíos.</p></div>
-            </div>
-            <button type="button" onClick={() => setMostrarGuia(false)} className="w-full rounded-2xl bg-[#C43D7D] py-3 text-xs font-extrabold text-white">¡Entendido!</button>
-          </div>
-        </div>
-      )}
 
-      {mostrarCarrito && (
-        <div className="fixed inset-0 z-[80] flex justify-end bg-[#34232D]/50 backdrop-blur-sm" onClick={() => setMostrarCarrito(false)}>
-          <div className="flex h-full w-full max-w-md flex-col bg-[#FFFAFC] shadow-2xl" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between border-b border-[#F0DFE7] px-5 py-4">
-              <div><p className="text-[9px] font-extrabold uppercase text-[#B45A83]">YOUR BAG</p><h3 className="text-lg font-black text-[#51414B]">Carrito ({totalItemsCarrito})</h3></div>
-              <button type="button" onClick={() => setMostrarCarrito(false)} className="h-9 w-9 rounded-full bg-[#F7EAF0]">✕</button>
-            </div>
-            <div className="flex-1 space-y-3 overflow-y-auto p-4">
-              {carrito.length === 0 ? <div className="py-16 text-center"><p className="text-3xl text-[#D58EAF]">♡</p><p className="mt-2 text-sm font-bold text-[#806F79]">Tu carrito está vacío</p></div> : carrito.map((item) => (
-                <div key={item.keyUnica} className="flex items-center gap-3 rounded-2xl border border-[#F0E2E9] bg-white p-3">
-                  <div className="h-16 w-16 shrink-0 overflow-hidden rounded-xl bg-[#F4EDF1]">{item.producto.imagen_producto && <img src={item.producto.imagen_producto} alt="" className="h-full w-full object-cover"/>}</div>
-                  <div className="min-w-0 flex-1"><p className="truncate text-xs font-bold text-[#51444D]">{item.producto.nombre_producto}</p>{item.varianteNombre && <p className="text-[10px] text-[#9A8490]">{item.varianteNombre}</p>}<p className="mt-1 text-xs font-black text-[#C43D7D]">${(item.precioUnitario * item.cantidad).toFixed(2)}</p></div>
-                  <div className="flex items-center gap-2 rounded-xl bg-[#F9EFF4] px-2 py-1"><button type="button" onClick={() => cambiarCantidadCarrito(item.keyUnica,-1)} className="px-1 font-bold">−</button><span className="text-xs font-bold">{item.cantidad}</span><button type="button" onClick={() => cambiarCantidadCarrito(item.keyUnica,1)} className="px-1 font-bold text-[#C43D7D]">+</button></div>
+            <div className="mt-5 grid gap-4 sm:grid-cols-2">
+              <label className="sm:col-span-2">
+                <span className="mb-1.5 block text-xs font-bold">Nombre del producto o set *</span>
+                <input value={form.nombre_producto} onChange={(e) => setForm({ ...form, nombre_producto: e.target.value })} className="w-full rounded-xl border border-[#eee3eb] px-4 py-3 text-sm" />
+              </label>
+              <label>
+                <span className="mb-1.5 block text-xs font-bold">Grupo *</span>
+                <input value={form.grupo} onChange={(e) => setForm({ ...form, grupo: e.target.value })} className="w-full rounded-xl border border-[#eee3eb] px-4 py-3 text-sm" />
+              </label>
+              <label>
+                <span className="mb-1.5 block text-xs font-bold">Integrante (si es individual)</span>
+                <input value={form.integrante} onChange={(e) => setForm({ ...form, integrante: e.target.value })} className="w-full rounded-xl border border-[#eee3eb] px-4 py-3 text-sm" />
+              </label>
+              <label>
+                <span className="mb-1.5 block text-xs font-bold">Precio base (USD)</span>
+                <input type="number" min="0" step="0.01" value={form.precio} onChange={(e) => setForm({ ...form, precio: e.target.value })} className="w-full rounded-xl border border-[#eee3eb] px-4 py-3 text-sm" />
+              </label>
+              <label>
+                <span className="mb-1.5 block text-xs font-bold">Stock (si no tiene variantes)</span>
+                <input type="number" min="0" step="1" value={form.cantidad_disponible} onChange={(e) => setForm({ ...form, cantidad_disponible: e.target.value })} className="w-full rounded-xl border border-[#eee3eb] px-4 py-3 text-sm" />
+              </label>
+              <label className="sm:col-span-2">
+                <span className="mb-1.5 block text-xs font-bold">Era / serie</span>
+                <input value={form.era} onChange={(e) => setForm({ ...form, era: e.target.value })} className="w-full rounded-xl border border-[#eee3eb] px-4 py-3 text-sm" />
+              </label>
+              <label className="sm:col-span-2">
+                <span className="mb-1.5 block text-xs font-bold">Descripción</span>
+                <textarea value={form.descripcion} onChange={(e) => setForm({ ...form, descripcion: e.target.value })} rows={2} className="w-full rounded-xl border border-[#eee3eb] px-4 py-3 text-sm" />
+              </label>
+
+              <section className="sm:col-span-2 rounded-2xl border border-[#f0e3eb] bg-[#fffafd] p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h3 className="font-black text-[#594653]">PCs del Set / Variantes individuales</h3>
+                    <p className="text-[11px] text-[#93818d]">Cada PC puede tener distinto integrante, precio, foto y stock.</p>
+                  </div>
+                  <button type="button" onClick={addVariant} className="rounded-xl bg-[#b34c80] px-4 py-2 text-xs font-bold text-white shrink-0">+ Añadir PC</button>
                 </div>
-              ))}
-            </div>
-            {carrito.length > 0 && (
-              <div className="space-y-3 border-t border-[#F0DFE7] bg-white p-4">
-                <div className="flex items-center justify-between text-sm"><span className="font-bold text-[#806F79]">Subtotal</span><span className="text-lg font-black text-[#C43D7D]">${subtotalCarrito.toFixed(2)} USD</span></div>
-                <button type="button" disabled={procesando} onClick={enviarDirectoAMisPedidos} className="w-full rounded-2xl bg-[#C43D7D] py-4 text-xs font-extrabold text-white disabled:opacity-60">{procesando ? 'Guardando...' : `Enviar a Mis Pedidos · $${subtotalCarrito.toFixed(2)}`}</button>
+                {variants.map((variant, index) => (
+                  <div key={index} className="rounded-xl border border-[#f0e3eb] bg-white p-3 space-y-2">
+                    <div className="flex justify-between items-center">
+                      <p className="text-xs font-black text-[#a4567d]">PC / Variante {index + 1}</p>
+                      <button type="button" onClick={() => removeVariant(index)} className="text-xs font-bold text-rose-500">Eliminar</button>
+                    </div>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <input value={variant.nombre} onChange={(e) => updateVariant(index, 'nombre', e.target.value)} placeholder="Nombre de la PC *" className="rounded-xl border px-3 py-2 text-xs font-bold" />
+                      <input value={variant.integrante} onChange={(e) => updateVariant(index, 'integrante', e.target.value)} placeholder="Integrante (ej: Sunoo...)" className="rounded-xl border px-3 py-2 text-xs" />
+                      <input type="number" min="0" step="0.01" value={variant.precio} onChange={(e) => updateVariant(index, 'precio', e.target.value)} placeholder="Precio ($)" className="rounded-xl border px-3 py-2 text-xs font-bold" />
+                      <input type="number" min="0" step="1" value={variant.stock} onChange={(e) => updateVariant(index, 'stock', e.target.value)} placeholder="Stock" className="rounded-xl border px-3 py-2 text-xs font-bold" />
+                    </div>
+                    <label className="flex cursor-pointer items-center justify-center rounded-xl border border-dashed border-[#d9a6bf] bg-[#fff7fb] px-3 py-2 text-xs font-semibold text-[#a64d78]">
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        disabled={saving}
+                        onChange={(e) => {
+                          const f = e.target.files ? e.target.files.item(0) : null;
+                          if (f) uploadVariantImage(index, f);
+                          e.target.value = '';
+                        }}
+                      />
+                      ♡ Foto de esta PC
+                    </label>
+                    {variant.imagen && <img src={variant.imagen} alt="" className="max-h-24 rounded-xl object-contain" />}
+                  </div>
+                ))}
+              </section>
+
+              <div className="sm:col-span-2 space-y-2">
+                <span className="block text-xs font-bold">Imagen principal (foto general del set o producto)</span>
+                <label className="flex cursor-pointer items-center justify-center rounded-xl border border-dashed border-[#d9a6bf] bg-[#fff7fb] px-4 py-4 text-sm font-semibold text-[#a64d78]">
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    disabled={saving}
+                    onChange={(e) => {
+                      const f = e.target.files ? e.target.files.item(0) : null;
+                      if (f) uploadCover(f);
+                      e.target.value = '';
+                    }}
+                  />
+                  ♡ Seleccionar foto desde mi dispositivo
+                </label>
+                {form.imagen_producto && <img src={form.imagen_producto} alt="" className="max-h-40 rounded-xl object-contain" />}
               </div>
-            )}
+            </div>
+
+            <div className="mt-6 flex justify-end gap-2">
+              <button onClick={() => setShowForm(false)} disabled={saving} className="rounded-xl border border-[#eee3eb] px-5 py-3 text-sm font-bold">Cancelar</button>
+              <button onClick={saveProduct} disabled={saving} className="rounded-xl bg-[#b34c80] px-5 py-3 text-sm font-black text-white disabled:opacity-50">
+                {saving ? 'Guardando…' : editing ? 'Guardar cambios' : 'Agregar producto'}
+              </button>
+            </div>
           </div>
         </div>
       )}
+          <ShopCompradoresModal
+        producto={productoCompradores}
+        onClose={() => setProductoCompradores(null)}
+      />
     </main>
   );
 }
