@@ -829,45 +829,49 @@ export default function ShopAdmin() {
                         })
                         .sort((a, b) => String(a.created_at || a.id || '').localeCompare(String(b.created_at || b.id || '')));
 
-                      if (compradores.length === 0) return null;
-                      return (
-                        <div className="mx-4 mb-3 rounded-2xl border border-pink-100 bg-[#fff7fb] p-2.5 space-y-1.5">
-                          <p className="text-[10px] font-black uppercase text-[#a4567d]">
-                            🙋‍♀️ Quién lo pidió ({compradores.length}):
-                          </p>
-                          {compradores.map((ped, ci) => {
-                            const mailC = String(ped.user_email || '').toLowerCase().trim();
-                            const pf = perfilesJoiners.find((x) => String(x.user_email || '').toLowerCase().trim() === mailC);
-                            const nomC = pf?.nombre_completo || mailC.split('@').at(0) || 'Joiner';
-                            const matchVar = String(ped.producto_nombre || '').match(/\[([^\]]+)\]/);
-                            const varTxt = matchVar ? String(matchVar.at(1) || '') : '';
-                            return (
-                              <div key={ped.id || ci} className="flex items-center justify-between gap-1.5 rounded-xl bg-white border border-pink-100 px-2 py-1 text-[10px]">
-                                <div className="min-w-0">
-                                  <p className="font-black text-zinc-900 truncate">
-                                    {ci + 1}. {nomC} {varTxt ? `(${varTxt})` : ''}
-                                  </p>
-                                  <p className="text-[9px] text-zinc-400">
-                                    {ped.created_at
-                                      ? new Date(ped.created_at).toLocaleString('es-EC', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
-                                      : 'Pedido registrado'} · {ped.estado_pago}
-                                  </p>
-                                </div>
-                                <button
-                                  type="button"
-                                  disabled={saving}
-                                  onClick={() => quitarPedidoShop(ped, nomC, false)}
-                                  title="Eliminar duplicado sin sumar stock"
-                                  className="shrink-0 rounded-lg bg-rose-50 border border-rose-200 px-1.5 py-0.5 text-[9px] font-extrabold text-rose-600 hover:bg-rose-100"
-                                >
-                                  🗑️ Quitar
-                                </button>
+                                                              if (compradores.length === 0) return null;
+                    return (
+                      <div className="mx-4 mb-3 rounded-2xl border border-pink-100 bg-[#fff7fb] p-2.5 space-y-1.5">
+                        <p className="text-[10px] font-black uppercase text-[#a4567d]">
+                          🙋‍♀️ Quién lo pidió ({compradores.length}):
+                        </p>
+                        {compradores.map((ped, ci) => {
+                          const mailC = String(ped.user_email || '').toLowerCase().trim();
+                          const pf = perfilesJoiners.find((x) => String(x.user_email || '').toLowerCase().trim() === mailC);
+                          const nomC = pf?.nombre_completo || mailC.split('@').at(0) || 'Joiner';
+                          const matchVar = String(ped.producto_nombre || '').match(/\[([^\]]+)\]/);
+                          const varTxt = matchVar ? String(matchVar.at(1) || '') : '';
+                          const rawFecha = ped.created_at || ped.fecha_pedido;
+                          const dObj = rawFecha?.seconds ? new Date(rawFecha.seconds * 1000) : rawFecha ? new Date(rawFecha) : null;
+                          const fechaFmt = dObj && !Number.isNaN(dObj.getTime())
+                            ? dObj.toLocaleString('es-EC', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
+                            : 'Pedido registrado';
+                          const esDup = compradores.filter((x) => String(x.user_email || '').toLowerCase().trim() === mailC).length > 1;
+                          return (
+                            <div key={ped.id || ci} className={`flex items-center justify-between gap-1.5 rounded-xl border px-2 py-1 text-[10px] ${esDup ? 'border-amber-300 bg-amber-50' : 'border-pink-100 bg-white'}`}>
+                              <div className="min-w-0">
+                                <p className="font-black text-zinc-900 truncate">
+                                  {ci + 1}. {nomC} {varTxt ? `(${varTxt})` : ''} {esDup ? '⚠️' : ''}
+                                </p>
+                                <p className="text-[9px] text-zinc-500">
+                                  {fechaFmt} · {ped.estado_pago || 'Sin pagar'}
+                                </p>
                               </div>
-                            );
-                          })}
-                        </div>
-                      );
-                    })()}
+                              <button
+                                type="button"
+                                disabled={saving}
+                                onClick={() => quitarPedidoShop(ped, nomC, false)}
+                                title="Eliminar duplicado sin sumar stock"
+                                className="shrink-0 rounded-lg bg-rose-50 border border-rose-200 px-1.5 py-0.5 text-[9px] font-extrabold text-rose-600 hover:bg-rose-100"
+                              >
+                                🗑️ Quitar
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
+                  })()}
 
                                       <div className="p-4 pt-0 space-y-2">
                     <button
