@@ -52,12 +52,15 @@ export default function MiEscritorioJoiner() {
   const [solicitudesPrevias, setSolicitudesPrevias] = useState<any[]>([]);
   const [wishlistProds, setWishlistProds] = useState<any[]>([]);
   const [avisosGo, setAvisosGo] = useState<any[]>([]);
+  const [cesiones, setCesiones] = useState<any[]>([]);
+  const [itemCeder, setItemCeder] = useState<ItemEscritorio | null>(null);
+  const [correoDestinatario, setCorreoDestinatario] = useState('');
+  const [guardandoCesion, setGuardandoCesion] = useState(false);
   const [loading, setLoading] = useState(true);
 
     const [seleccionadosPago, setSeleccionadosPago] = useState<Record<string, boolean>>({});
   const [abonosPorItem, setAbonosPorItem] = useState<Record<string, string>>({});
   const [titularTransferencia, setTitularTransferencia] = useState('');
-  const [montoAbono, setMontoAbono] = useState('');
 
   const [comprobanteFile, setComprobanteFile] = useState<File | null>(null);
   const [subiendoComprobante, setSubiendoComprobante] = useState(false);
@@ -88,6 +91,11 @@ export default function MiEscritorioJoiner() {
 
 
       if (email && session?.access_token) {
+        try {
+          const cesionesRes = await fetch('/api/cesiones-pedidos', { headers: { Authorization: `Bearer ${session.access_token}` }, cache: 'no-store' });
+          const cesionesJson = await cesionesRes.json().catch(() => ({}));
+          setCesiones(cesionesRes.ok && Array.isArray(cesionesJson.data) ? cesionesJson.data : []);
+        } catch { setCesiones([]); }
         try {
           const response = await fetch('/api/joiner/updates', {
             headers: { Authorization: `Bearer ${session.access_token}` },
@@ -245,11 +253,61 @@ export default function MiEscritorioJoiner() {
     else { alert('✅ ¡Tus datos quedaron guardados!'); cargarMisPedidos(); }
   }
 
+  async function solicitarCesion(e: React.FormEvent) {
+    e.preventDefault();
+    if (!itemCeder || !correoDestinatario.trim()) return;
+    setGuardandoCesion(true);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) throw new Error('Inicia sesión nuevamente.');
+      const payloadItem = {
+        idUnico: itemCeder.idUnico,
+        origen: itemCeder.origen,
+        shop_order_id: itemCeder.origen === 'SHOP' ? itemCeder.idUnico.replace(/^shop-/, '') : undefined,
+        claim_key: itemCeder.origen === 'GO' ? itemCeder.idUnico.split(`-${usuarioEmail}`)[0] : undefined,
+        slot: itemCeder.detalleSlot,
+        productoNombre: itemCeder.productoNombre,
+        goTitulo: itemCeder.goTitulo,
+        cantidad: itemCeder.cantidad,
+        montoAbonado: itemCeder.montoAbonado || 0,
+        estadoPago: itemCeder.estadoPago,
+      };
+      const res = await fetch('/api/cesiones-pedidos', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+        body: JSON.stringify({ action: 'create', recipient_email: correoDestinatario, item: payloadItem }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || 'No se pudo enviar la solicitud.');
+      alert('Solicitud enviada. El pedido seguirá a tu nombre hasta que la otra persona acepte.');
+      setItemCeder(null); setCorreoDestinatario(''); await cargarMisPedidos();
+    } catch (err: any) { alert(err?.message || 'Error al solicitar la cesión.'); }
+    finally { setGuardandoCesion(false); }
+  }
+
+  async function responderCesion(id: string, accept: boolean) {
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) throw new Error('Inicia sesión nuevamente.');
+      const res = await fetch('/api/cesiones-pedidos', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+        body: JSON.stringify({ action: 'respond', id, accept }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || 'No se pudo responder.');
+      alert(accept ? 'Cesión aceptada. El pedido ya aparece en tu cuenta.' : 'Cesión rechazada.');
+      await cargarMisPedidos();
+    } catch (err: any) { alert(err?.message || 'Error al responder la cesión.'); }
+  }
+
   const todosLosItems = grupos.flatMap((g) => g.items);
   const itemsPagadosTodos = todosLosItems.filter(
     (i) => i.estadoPago === 'Pagado' && i.estadoConfirmacion !== 'Cancelado' && i.estadoEnvio !== 'Enviado'
   );
-  const itemsPagadosEnBodega = itemsPagadosTodos.filter((i) => i.origen === 'SHOP' || i.estadoLogistica === 'Llegó a hyuneatelier');
+  const idsEnvioEnCurso = new Set(solicitudesPrevias
+    .filter((sol) => !['Enviado', 'Entregado', 'Cancelado', 'Rechazado', 'Rechazado por compañera'].includes(String(sol.estado_despacho || '')))
+    .flatMap((sol) => Array.isArray(sol.items_detalle) ? sol.items_detalle.map((it: any) => String(it.idUnico || '')) : [])
+    .filter(Boolean));
+  const itemsPagadosEnBodega = itemsPagadosTodos.filter((i) => (i.origen === 'SHOP' || i.estadoLogistica === 'Llegó a hyuneatelier') && !idsEnvioEnCurso.has(i.idUnico));
   const itemsPagadosEnCamino = itemsPagadosTodos.filter((i) => i.origen === 'GO' && i.estadoLogistica !== 'Llegó a hyuneatelier');
   const itemsMarcados = itemsPagadosEnBodega.filter((i) => seleccionadosEnvio[i.idUnico]);
   const costoEnvioElegido = PRECIOS_ENVIO[envioMetodo] ?? 0;
@@ -284,10 +342,6 @@ export default function MiEscritorioJoiner() {
     if (itemsMarcados.length === 0 && extrasLimpios.length === 0) {
       return alert('Marca al menos 1 artículo pagado en bodega o agrega tus compras previas de WhatsApp 📦');
     }
-    const scopesSeleccionados = new Set(itemsMarcados.map((item) => item.origen));
-    if (scopesSeleccionados.size > 1) {
-      return alert('GO y Shop tienen envíos independientes. Solicita primero una sección y luego la otra.');
-    }
     if (!envioNombre || !envioTelefono || !envioCiudad || !envioDireccion) {
       return alert('Completa todos tus datos de dirección y teléfono 🚚');
     }
@@ -299,7 +353,8 @@ export default function MiEscritorioJoiner() {
       lineasWsp.push('• [Foto compra previa WhatsApp] ' + fotoExtraWspUrl);
     }
     const listaTexto = [...lineasWeb, ...lineasWsp].join('\n');
-    const tipoServicioEnvio = itemsMarcados.length > 0 ? itemsMarcados[0].origen : 'WHATSAPP';
+    const origenes = new Set(itemsMarcados.map((item) => item.origen));
+    const tipoServicioEnvio = origenes.size > 1 ? 'MIXTO' : itemsMarcados.length > 0 ? itemsMarcados[0].origen : 'WHATSAPP';
 
     const { error } = await supabase.from('solicitudes_envio').insert([{
       user_email: usuarioEmail,
@@ -312,6 +367,7 @@ export default function MiEscritorioJoiner() {
       metodo_envio: envioMetodo,
       costo_envio: costoEnvioElegido,
       articulos_incluidos: listaTexto,
+      items_detalle: itemsMarcados.map((i) => ({ idUnico: i.idUnico, origen: i.origen, productoNombre: i.productoNombre, slot: i.detalleSlot })),
       estado_despacho: 'Pendiente',
     }]);
 
@@ -364,12 +420,15 @@ export default function MiEscritorioJoiner() {
 
   const inicialAvatar = (nombreJoiner || usuarioEmail).slice(0, 2).toUpperCase();
   const itemsSinPagar = todosLosItems.filter((i) => i.estadoPago !== 'Pagado' && i.estadoConfirmacion !== 'Cancelado');
-  const haySeleccionManualPago = Object.values(seleccionadosPago).some(Boolean);
-  const itemsAPagarHoy = haySeleccionManualPago ? itemsSinPagar.filter((i) => seleccionadosPago[i.idUnico]) : itemsSinPagar;
-  const totalAbonadoPendientes = itemsAPagarHoy.reduce((acc, i) => acc + Number(i.montoAbonado || 0), 0);
-  const totalPendientePagar = Math.max(0, itemsAPagarHoy.reduce((acc, i) => acc + i.precioTotal, 0) - totalAbonadoPendientes);
-  const importeTransferencia = montoAbono.trim() === '' ? totalPendientePagar : Number(montoAbono);
-  const importeValido = Number.isFinite(importeTransferencia) && importeTransferencia > 0 && importeTransferencia <= totalPendientePagar + 0.005;
+  const itemsAPagarHoy = itemsSinPagar.filter((i) => !!seleccionadosPago[i.idUnico]);
+  const totalPendientePagar = itemsAPagarHoy.reduce((acc, i) => acc + Math.max(0, i.precioTotal - Number(i.montoAbonado || 0)), 0);
+  const importeTransferencia = Math.round(itemsAPagarHoy.reduce((acc, i) => acc + Number(abonosPorItem[i.idUnico] ?? Math.max(0, i.precioTotal - Number(i.montoAbonado || 0))), 0) * 100) / 100;
+  const importesPorItemValidos = itemsAPagarHoy.length > 0 && itemsAPagarHoy.every((i) => {
+    const saldo = Math.max(0, i.precioTotal - Number(i.montoAbonado || 0));
+    const valor = Number(abonosPorItem[i.idUnico] ?? saldo);
+    return Number.isFinite(valor) && valor > 0 && valor <= saldo + 0.005;
+  });
+  const importeValido = importesPorItemValidos && importeTransferencia > 0 && importeTransferencia <= totalPendientePagar + 0.005;
 
   return (
     <div className="min-h-screen bg-[#FFF9FC] font-sans text-[#51434D] pb-24">
@@ -389,6 +448,29 @@ export default function MiEscritorioJoiner() {
         </div>
       </header>
       <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 sm:py-8">
+        {cesiones.some((c) => c.recipient_email === usuarioEmail && c.status === 'PENDIENTE') && (
+          <section className="rounded-2xl border border-[#EAD8E2] bg-white p-4 shadow-sm space-y-3">
+            <h2 className="text-sm font-black text-[#594553]">🎁 Solicitudes de cesión para ti</h2>
+            {cesiones.filter((c) => c.recipient_email === usuarioEmail && c.status === 'PENDIENTE').map((c) => (
+              <div key={c.id} className="rounded-xl bg-[#FFF7FA] p-3 text-xs space-y-2">
+                <p><strong>{c.requester_email}</strong> quiere cederte <strong>{c.product_name}</strong> {c.quantity > 1 ? `(x${c.quantity})` : ''}.</p>
+                <p className="text-[#8C7482]">{c.group_title || c.origen} · {c.payment_status} · Abonado: ${Number(c.amount_paid || 0).toFixed(2)}</p>
+                <div className="flex gap-2"><button type="button" onClick={() => responderCesion(c.id, true)} className="flex-1 rounded-full bg-[#78A997] px-3 py-2 font-black text-white">Aceptar cesión</button><button type="button" onClick={() => responderCesion(c.id, false)} className="flex-1 rounded-full bg-[#F8EAF0] px-3 py-2 font-black text-[#A65D7C]">Rechazar</button></div>
+              </div>
+            ))}
+          </section>
+        )}
+        {itemCeder && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+            <form onSubmit={solicitarCesion} className="w-full max-w-md space-y-3 rounded-3xl bg-white p-5 shadow-xl">
+              <h2 className="text-base font-black text-[#594553]">Ceder pedido</h2>
+              <p className="text-xs text-[#806B79]">{itemCeder.productoNombre} {itemCeder.cantidad > 1 ? `(x${itemCeder.cantidad})` : ''}. Seguirá a tu nombre hasta que la otra persona acepte.</p>
+              <label className="block text-xs font-bold text-[#806B79]">Correo de la persona que recibirá el pedido</label>
+              <input type="email" required value={correoDestinatario} onChange={(e) => setCorreoDestinatario(e.target.value)} placeholder="correo@ejemplo.com" className="w-full rounded-xl border border-[#EADDE5] px-3 py-2.5 text-sm" />
+              <div className="flex gap-2"><button type="button" onClick={() => { setItemCeder(null); setCorreoDestinatario(''); }} className="flex-1 rounded-full bg-[#F8EAF0] px-3 py-2.5 text-xs font-black text-[#A65D7C]">Cancelar</button><button type="submit" disabled={guardandoCesion} className="flex-1 rounded-full bg-[#D982A7] px-3 py-2.5 text-xs font-black text-white disabled:opacity-50">{guardandoCesion ? 'Enviando…' : 'Enviar solicitud'}</button></div>
+            </form>
+          </div>
+        )}
         <section className="relative overflow-hidden rounded-[28px] border border-[#F0D7E4] bg-gradient-to-br from-[#FCEAF2] via-[#FFF5F8] to-[#F0F8F4] p-5 shadow-sm sm:p-7">
           <div className="flex flex-col justify-between gap-5 md:flex-row md:items-end">
             <div className="max-w-xl">
@@ -439,11 +521,11 @@ export default function MiEscritorioJoiner() {
               <>
                 {itemsSinPagar.length > 0 && (
                   <section className="rounded-[26px] border border-[#CFE6D9] bg-gradient-to-br from-[#F0FAF4] via-white to-[#FFF8F0] p-4 sm:p-5 shadow-sm space-y-3">
-                    <h3 className="text-lg font-black text-[#435B4E]">Saldo pendiente: ${totalPendientePagar.toFixed(2)} USD</h3>
+                    <h3 className="text-lg font-black text-[#435B4E]">Saldo de los artículos seleccionados: ${totalPendientePagar.toFixed(2)} USD</h3>
                                         <div className="space-y-2 rounded-2xl border border-[#E2EEE6] bg-white/80 p-3">
                       <p className="text-[11px] font-extrabold text-[#5B7466]">Marca qué vas a pagar hoy y cuánto abonas a cada artículo:</p>
                       {itemsSinPagar.map((it) => {
-                        const marcado = haySeleccionManualPago ? !!seleccionadosPago[it.idUnico] : true;
+                        const marcado = !!seleccionadosPago[it.idUnico];
                         const saldoItem = Math.max(0, it.precioTotal - Number(it.montoAbonado || 0));
                         const valorInput = abonosPorItem[it.idUnico] ?? saldoItem.toFixed(2);
                         return (
@@ -453,10 +535,7 @@ export default function MiEscritorioJoiner() {
                                 type="checkbox"
                                 checked={marcado}
                                 onChange={(e) => {
-                                  const base: Record<string, boolean> = {};
-                                  itemsSinPagar.forEach((x) => {
-                                    base[x.idUnico] = haySeleccionManualPago ? !!seleccionadosPago[x.idUnico] : true;
-                                  });
+                                  const base: Record<string, boolean> = { ...seleccionadosPago };
                                   base[it.idUnico] = e.target.checked;
                                   setSeleccionadosPago(base);
                                   const nuevosAbonos = { ...abonosPorItem };
@@ -464,14 +543,7 @@ export default function MiEscritorioJoiner() {
                                     nuevosAbonos[it.idUnico] = saldoItem.toFixed(2);
                                   }
                                   setAbonosPorItem(nuevosAbonos);
-                                  const sumaNueva = itemsSinPagar
-                                    .filter((x) => base[x.idUnico])
-                                    .reduce((s, x) => {
-                                      const salX = Math.max(0, x.precioTotal - Number(x.montoAbonado || 0));
-                                      const v = Number(nuevosAbonos[x.idUnico] ?? salX);
-                                      return s + (Number.isFinite(v) && v > 0 ? v : 0);
-                                    }, 0);
-                                  setMontoAbono(sumaNueva > 0 ? sumaNueva.toFixed(2) : '');
+
                                 }}
                                 className="h-4 w-4 accent-[#78A997]"
                               />
@@ -493,12 +565,7 @@ export default function MiEscritorioJoiner() {
                                   onChange={(e) => {
                                     const nextAbonos = { ...abonosPorItem, [it.idUnico]: e.target.value };
                                     setAbonosPorItem(nextAbonos);
-                                    const sumaNueva = itemsAPagarHoy.reduce((s, x) => {
-                                      const salX = Math.max(0, x.precioTotal - Number(x.montoAbonado || 0));
-                                      const v = Number(nextAbonos[x.idUnico] ?? salX);
-                                      return s + (Number.isFinite(v) && v > 0 ? v : 0);
-                                    }, 0);
-                                    setMontoAbono(sumaNueva > 0 ? sumaNueva.toFixed(2) : '');
+
                                   }}
                                   className="w-20 rounded-lg border border-[#CFE6D9] bg-[#F8FCFA] px-2 py-1 text-right font-black text-[#435B4E]"
                                 />
@@ -510,7 +577,7 @@ export default function MiEscritorioJoiner() {
                     </div>
 
                     <input type="text" placeholder="Nombre del titular de la cuenta que transfiere" value={titularTransferencia} onChange={(e) => setTitularTransferencia(e.target.value)} className="w-full rounded-xl border border-[#DCE9E0] bg-white px-3 py-2.5 text-xs" />
-                    <input type="number" step="0.01" value={montoAbono} onChange={(e) => setMontoAbono(e.target.value)} placeholder={'Monto a abonar (ej. ' + totalPendientePagar.toFixed(2) + ')'} className="w-full rounded-xl border border-[#DCE9E0] bg-white px-3 py-2.5 text-xs" />
+                    <div className="rounded-xl border border-[#DCE9E0] bg-white px-3 py-2.5 text-xs font-black text-[#435B4E]">Total del comprobante: ${importeTransferencia.toFixed(2)} USD <span className="font-normal text-[#8B9B91]">(calculado con los importes seleccionados)</span></div>
 
                     <div className="rounded-2xl border border-[#DCE9E0] bg-white p-3 space-y-2">
                       <label className="block text-[11px] font-extrabold text-[#5B7466]">Adjuntar comprobante · Foto o PDF</label>
@@ -540,6 +607,7 @@ export default function MiEscritorioJoiner() {
                             } catch {}
                           }
                                                     const scopes = new Set(itemsAPagarHoy.map((i) => i.origen));
+                          if (!itemsAPagarHoy.length || !importeValido) throw new Error('Selecciona al menos un artículo e indica un abono válido para cada uno.');
                           const detallesLista = itemsAPagarHoy.map((i) => {
                             const saldoI = Math.max(0, i.precioTotal - Number(i.montoAbonado || 0));
                             const abonoI = Math.round(Number(abonosPorItem[i.idUnico] ?? saldoI) * 100) / 100;
@@ -552,7 +620,7 @@ export default function MiEscritorioJoiner() {
                               productoNombre: i.productoNombre,
                               slot: i.detalleSlot,
                               imagenUrl: i.imagenUrl || null,
-                              monto: abonoI > 0 ? abonoI : saldoI,
+                              monto: abonoI,
                             };
                           });
                           const resumenGos = detallesLista
@@ -602,7 +670,7 @@ export default function MiEscritorioJoiner() {
 </p>
                             <p className="text-[11px] text-[#B87595]">{item.detalleSlot} · {item.estadoPago}</p>
                           </div>
-                          <span className="font-black">${item.precioTotal.toFixed(2)}</span>
+                          <div className="flex items-center gap-2"><span className="font-black">${item.precioTotal.toFixed(2)}</span><button type="button" onClick={() => setItemCeder(item)} className="rounded-full border border-[#EAD8E2] px-2.5 py-1 text-[10px] font-bold text-[#A65D7C]">Ceder</button></div>
                         </div>
                       ))}
                     </article>
