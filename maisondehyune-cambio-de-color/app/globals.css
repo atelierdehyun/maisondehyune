@@ -1,0 +1,31 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+  --ha-page: #ffffff;
+  --ha-surface: #ffffff;
+  --ha-surface-soft: #fff9fb;
+  --ha-border: #eee6eb;
+  --ha-ink: #493744;
+  --ha-muted: #806b79;
+  --ha-rose: #b85d8a;
+  --ha-rose-soft: #f9edf2;
+  --ha-sage: #57927e;
+  --ha-warning: #a97828;
+}
+
+html { background: var(--ha-page); }
+body { min-height: 100vh; background: var(--ha-page); color: #594653; }
+button, input, select, textarea { font: inherit; }
+button, a { -webkit-tap-highlight-color: transparent; }
+:focus-visible { outline: 2px solid #b85d8a; outline-offset: 2px; }
+::selection { background: #f3dce6; color: #493744; }
+
+/* Motion is intentionally subtle and respects accessibility preferences. */
+@keyframes marquee { 0% { transform: translateX(0%); } 100% { transform: translateX(-50%); } }
+@keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}
