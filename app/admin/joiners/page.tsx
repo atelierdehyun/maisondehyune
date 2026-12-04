@@ -277,7 +277,7 @@ export default function AdminJoinersPage() {
                       {activo.telefono && <span className="font-bold text-[#6F5B68]">📞 {activo.telefono}</span>}
                       {telLimpio && (
                         <a
-                          href={`https://wa.me{telLimpio.startsWith('593') ? telLimpio : '593' + telLimpio.replace(/^0/, '')}`}
+                          href={`https://wa.me/${telLimpio.startsWith('593') ? telLimpio : '593' + telLimpio.replace(/^0/, '')}`}
                           target="_blank"
                           rel="noreferrer"
                           className="rounded-full bg-[#57927E] px-2.5 py-0.5 text-[10px] font-extrabold text-white"
