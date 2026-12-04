@@ -331,26 +331,69 @@ export default function PagosAdminPage() {
    const [seleccionadosBorrar, setSeleccionadosBorrar] = useState<Record<string, boolean>>({});
   const idsMarcadosBorrar = Object.keys(seleccionadosBorrar).filter((k) => seleccionadosBorrar[k]);
 
+  const eliminarComprobanteEnServidor = async (proofId: string, token: string) => {
+    const res = await fetch('/api/proofs?id=' + encodeURIComponent(proofId), {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+      cache: 'no-store',
+    });
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(payload?.error || payload?.message || `No se pudo eliminar el comprobante ${proofId} (HTTP ${res.status}).`);
+    }
+    if (payload?.success === false || payload?.deleted === false) {
+      throw new Error(payload?.error || payload?.message || `El servidor no confirmó la eliminación de ${proofId}.`);
+    }
+    return payload;
+  };
+
   const borrarComprobantesMarcados = async () => {
-    if (idsMarcadosBorrar.length === 0) return;
-    if (!window.confirm(`¿Eliminar definitivamente ${idsMarcadosBorrar.length} comprobante(s) seleccionado(s)?`)) return;
+    const ids = [...idsMarcadosBorrar];
+    if (ids.length === 0) return;
+    if (!window.confirm(`¿Eliminar definitivamente ${ids.length} comprobante(s) seleccionado(s)?`)) return;
     setProcesando(true);
     setError('');
+    setAviso('');
     try {
       const token = await getToken();
-      for (const pid of idsMarcadosBorrar) {
-        await fetch('/api/proofs?id=' + encodeURIComponent(pid), {
-          method: 'DELETE',
-          headers: { Authorization: `Bearer ${token}` },
-        });
+      const eliminados: string[] = [];
+      const fallidos: { id: string; error: string }[] = [];
+
+      for (const pid of ids) {
+        try {
+          await eliminarComprobanteEnServidor(pid, token);
+          eliminados.push(pid);
+        } catch (err: any) {
+          fallidos.push({ id: pid, error: err?.message || 'Error desconocido' });
+        }
       }
-      setSeleccionadosBorrar({});
-      setSelectedId(null);
-      setVistaMovilDetalle(false);
-      setAviso(`🗑️ ${idsMarcadosBorrar.length} comprobante(s) eliminado(s).`);
+
+      if (eliminados.length > 0) {
+        setProofs((actuales) => actuales.filter((p) => !eliminados.includes(p.id)));
+        setSeleccionadosBorrar((actuales) => {
+          const next = { ...actuales };
+          eliminados.forEach((id) => delete next[id]);
+          return next;
+        });
+        if (selectedId && eliminados.includes(selectedId)) {
+          setSelectedId(null);
+          setVistaMovilDetalle(false);
+        }
+      }
+
       await cargarTodo();
-    } catch {
-      setError('No se pudieron eliminar algunos comprobantes.');
+
+      if (fallidos.length > 0) {
+        const detalle = fallidos.map((x) => `${x.id}: ${x.error}`).join(' · ');
+        setError(`Se eliminaron ${eliminados.length} de ${ids.length}. No se pudieron eliminar ${fallidos.length}: ${detalle}`);
+      } else {
+        setSeleccionadosBorrar({});
+        setSelectedId(null);
+        setVistaMovilDetalle(false);
+        setAviso(`🗑️ ${eliminados.length} comprobante(s) eliminado(s) correctamente.`);
+      }
+    } catch (err: any) {
+      setError(err?.message || 'No se pudieron eliminar los comprobantes.');
     } finally {
       setProcesando(false);
     }
@@ -359,21 +402,24 @@ export default function PagosAdminPage() {
   const eliminarComprobanteDuplicado = async (proofId: string) => {
     if (!window.confirm('¿Eliminar este comprobante duplicado definitivamente?')) return;
     setProcesando(true);
+    setError('');
+    setAviso('');
     try {
       const token = await getToken();
-      await fetch('/api/proofs?id=' + encodeURIComponent(proofId), {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      setAviso('🗑️ Comprobante duplicado eliminado.');
+      await eliminarComprobanteEnServidor(proofId, token);
+      setProofs((actuales) => actuales.filter((p) => p.id !== proofId));
+      if (selectedId === proofId) {
+        setSelectedId(null);
+        setVistaMovilDetalle(false);
+      }
       await cargarTodo();
-    } catch {
-      setError('No se pudo eliminar el duplicado.');
+      setAviso('🗑️ Comprobante duplicado eliminado correctamente.');
+    } catch (err: any) {
+      setError(err?.message || 'No se pudo eliminar el duplicado.');
     } finally {
       setProcesando(false);
     }
   };
-
 
 
   const abrirFotoComprobante = async (proofId: string) => {
@@ -758,8 +804,8 @@ useEffect(() => {
                  const telFinal = normalizarTelefonoEc(perfilActivo.telefono || pedTel);
                  const msgWsp = encodeURIComponent(`¡Holis, ${perfilActivo.nombre}! 🎀 Te escribo de Hyuneatelier sobre tu comprobante por $${Number(proofActivo.amount || 0).toFixed(2)} USD ✨`);
                  const hrefWsp = telFinal
-                   ? `https://wa.me/${telFinal}?text=${msgWsp}`
-                   : `https://wa.me/?text=${msgWsp}`;
+                   ? `https://whatsapp.com{telFinal}&text=${msgWsp}`
+                   : `https://whatsapp.com{msgWsp}`;
                  return (
                    <a href={hrefWsp} target="_blank" rel="noreferrer" className="rounded-full bg-[#E8F6EF] px-3 py-1.5 text-[11px] font-extrabold text-[#468A6E]">
                      💬 WhatsApp
@@ -770,7 +816,7 @@ useEffect(() => {
                  👤 Historial del joiner
                </Link>
              </div>
-                  </div>
+
 
                 <div className="grid grid-cols-2 gap-2 lg:hidden">
                   <button type="button" onClick={() => setTabMovilModal('detalle')} className={`rounded-full py-2 text-xs font-black ${tabMovilModal === 'detalle' ? 'bg-[#B85D8A] text-white' : 'bg-[#FFF5F8] text-[#806B79]'}`}>
