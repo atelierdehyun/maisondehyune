@@ -193,14 +193,14 @@ export default function AdminDashboard() {
             type="button"
             onClick={cargarCuentas}
             disabled={cargando}
-            className="rounded-2xl border border-[#f0dce7] bg-white px-4 py-2.5 text-xs font-black text-[#a4567d] shadow-sm hover:bg-[#fff5fa] disabled:opacity-50"
+            className="rounded-2xl border border-[#EEE6EB] bg-white px-4 py-2.5 text-xs font-black text-[#a4567d] shadow-sm hover:bg-[#FFF9FB] disabled:opacity-50"
           >
             {cargando ? 'Actualizando…' : '↻ Actualizar todo'}
           </button>
         </header>
 
         <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-          <Link href="/admin/centro" className="rounded-3xl border border-[#f0dce7] bg-white p-4 shadow-sm hover:border-[#d982a7]">
+          <Link href="/admin/centro" className="rounded-3xl border border-[#EEE6EB] bg-white p-4 shadow-sm hover:border-[#d982a7]">
             <p className="text-[11px] font-bold text-[#8d7684]">💳 Pagos por verificar</p>
             <p className="mt-1.5 text-2xl font-black text-[#b85d8a]">{pagosPendientes.length}</p>
           </Link>
@@ -208,11 +208,11 @@ export default function AdminDashboard() {
             <p className="text-[11px] font-bold text-[#5b7466]">🚚 Envíos por verificar</p>
             <p className="mt-1.5 text-2xl font-black text-[#528c72]">{enviosPendientes.length}</p>
           </Link>
-          <div className="rounded-3xl border border-[#f0dce7] bg-white p-4 shadow-sm">
+          <div className="rounded-3xl border border-[#EEE6EB] bg-white p-4 shadow-sm">
             <p className="text-[11px] font-bold text-[#8d7684]">📦 Shop en bodega</p>
             <p className="mt-1.5 text-2xl font-black text-[#493744]">{enBodegaCount}</p>
           </div>
-          <div className="rounded-3xl border border-[#f0dce7] bg-white p-4 shadow-sm">
+          <div className="rounded-3xl border border-[#EEE6EB] bg-white p-4 shadow-sm">
             <p className="text-[11px] font-bold text-[#8d7684]">🛍️ Pedidos activos</p>
             <p className="mt-1.5 text-2xl font-black text-[#493744]">{granUnidades}</p>
             <p className="text-[10px] text-[#9a8793]">GOs: {resumenGo.unidades} · Shop: {resumenShop.unidades}</p>
@@ -224,14 +224,14 @@ export default function AdminDashboard() {
         </section>
 
         {(pagosPendientes.length > 0 || enviosPendientes.length > 0) && (
-          <section className="rounded-[28px] border border-[#f0dce7] bg-white p-5 shadow-sm space-y-3">
+          <section className="rounded-[28px] border border-[#EEE6EB] bg-white p-5 shadow-sm space-y-3">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-black text-[#493744]">Pendientes por revisar</h2>
               <Link href="/admin/centro" className="text-xs font-extrabold text-[#b85d8a]">Ver pagos ›</Link>
             </div>
             <div className="grid gap-2.5 sm:grid-cols-2">
               {pagosPendientes.slice(0, 2).map((p: any) => (
-                <Link key={p.id} href="/admin/centro" className="flex items-center justify-between rounded-2xl border border-[#f4e6ee] bg-[#fff9fc] p-3 text-xs hover:border-[#d982a7]">
+                <Link key={p.id} href="/admin/centro" className="flex items-center justify-between rounded-2xl border border-[#EEE6EB] bg-[#FFFFFF] p-3 text-xs hover:border-[#d982a7]">
                   <div>
                     <p className="font-black text-[#493744]">💳 {p.payer_name || p.owner_email}</p>
                     <p className="font-extrabold text-[#b85d8a]">${Number(p.amount || 0).toFixed(2)} USD</p>
@@ -263,8 +263,8 @@ export default function AdminDashboard() {
               { href: '/admin/joiners', icon: '👥', label: 'Joiners', sub: 'Perfiles' },
               { href: '/mi-escritorio?preview=1', icon: '👁️', label: 'Vista Joiner', sub: 'Simular' },
             ].map((card) => (
-              <Link key={card.href} href={card.href} className="flex flex-col items-center rounded-3xl border border-[#f0dce7] bg-white p-3.5 text-center shadow-sm hover:-translate-y-0.5 hover:border-[#d982a7] transition">
-                <span className="grid h-10 w-10 place-items-center rounded-2xl bg-[#FCEAF2] text-lg">{card.icon}</span>
+              <Link key={card.href} href={card.href} className="flex flex-col items-center rounded-3xl border border-[#EEE6EB] bg-white p-3.5 text-center shadow-sm hover:-translate-y-0.5 hover:border-[#d982a7] transition">
+                <span className="grid h-10 w-10 place-items-center rounded-2xl bg-[#F9EDF2] text-lg">{card.icon}</span>
                 <p className="mt-2 text-xs font-black text-[#493744]">{card.label}</p>
                 <p className="text-[10px] text-[#967E8D]">{card.sub}</p>
               </Link>
@@ -275,14 +275,14 @@ export default function AdminDashboard() {
           <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs font-bold text-rose-700">{error}</div>
         )}
 
-        <section className="rounded-[30px] border border-[#f0e3eb] bg-white p-5 sm:p-7 space-y-5 shadow-sm">
+        <section className="rounded-[30px] border border-[#EEE6EB] bg-white p-5 sm:p-7 space-y-5 shadow-sm">
           <div>
             <p className="text-[10px] font-black uppercase tracking-[.22em] text-[#c17b9d]">Contabilidad · Hyuneatelier</p>
             <h2 className="mt-1 text-xl font-black text-[#514653]">📊 Resumen de Shop y fondos de GOs</h2>
           </div>
 
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <div className="rounded-2xl border border-[#f0e3eb] bg-[#fff8fc] p-4">
+            <div className="rounded-2xl border border-[#EEE6EB] bg-[#fff8fc] p-4">
               <p className="text-[10px] font-black uppercase text-[#9a8793]">Shop · total vendido</p>
               <p className="mt-1 text-2xl font-black text-[#514653]">${resumenShop.total.toFixed(2)}</p>
               <p className="text-[11px] font-bold text-[#b34c80] mt-0.5">{resumenShop.unidades} artículos de tu tienda</p>
@@ -330,7 +330,7 @@ export default function AdminDashboard() {
               )}
             </div>
 
-            <div className="rounded-2xl border border-[#f2e2eb] bg-[#fffafd] p-4 space-y-2.5">
+            <div className="rounded-2xl border border-[#f2e2eb] bg-[#FFFFFF] p-4 space-y-2.5">
               <div className="flex justify-between items-center border-b border-[#f2e2eb] pb-2">
                 <h3 className="text-sm font-black text-[#a4567d]">🛍️ Ventas en Shop ({desgloseShop.length})</h3>
                 <span className="text-xs font-black text-[#a4567d]">${resumenShop.total.toFixed(2)}</span>

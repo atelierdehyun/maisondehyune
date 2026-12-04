@@ -253,7 +253,7 @@ export default function Masterlist() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#FFF0F4] flex items-center justify-center font-sans text-xs text-[#A66C8D]">
+      <div className="min-h-screen bg-[#FFFFFF] flex items-center justify-center font-sans text-xs text-[#A66C8D]">
         ✧ preparando tus Group Orders... 🧸
       </div>
     );
@@ -265,7 +265,7 @@ export default function Masterlist() {
   const slotsFinales = slotsDisponiblesList.length > 0 ? slotsDisponiblesList : Object.keys(activeProducto?.stock_slots || {});
 
   return (
-    <div className="min-h-screen bg-[#FFF0F4] font-sans text-[#594653] pb-32">
+    <div className="min-h-screen bg-[#FFFFFF] font-sans text-[#594653] pb-32">
       <div className="bg-white/90 border-b border-[#F1D8E5] px-4 py-3 sticky top-0 z-30 backdrop-blur-xl">
         <div className="max-w-5xl mx-auto flex flex-wrap justify-between items-center gap-2">
           <div className="flex items-center gap-3">
@@ -280,7 +280,7 @@ export default function Masterlist() {
         </div>
       </div>
       <div className="mx-auto max-w-5xl px-4 pt-6 pb-2">
-        <div className="rounded-[26px] border border-[#F0D7E4] bg-gradient-to-r from-[#FCEAF2] via-white to-[#F0F8F4] px-5 py-5 shadow-sm">
+        <div className="rounded-[26px] border border-[#EEE6EB] bg-gradient-to-r from-[#F9EDF2] via-white to-[#F0F8F4] px-5 py-5 shadow-sm">
           <p className="text-[10px] font-black uppercase tracking-[0.22em] text-[#C47A9C]">hyuneatelier · comunidad</p>
           <h1 className="mt-1 text-2xl font-black text-[#493744] sm:text-3xl">Group Orders <span className="text-[#D889AA]">♡</span></h1>
           <p className="mt-1 text-xs leading-5 text-[#806B79]">Encuentra tu catálogo, elige tus integrantes y reúne tus claims en un solo lugar.</p>
@@ -289,13 +289,13 @@ export default function Masterlist() {
 
       <div className="max-w-5xl mx-auto px-4 pt-6">
         {!goSeleccionado ? (
-          <div className="bg-white/95 border border-[#F0D7E4] rounded-[28px] p-5 sm:p-6 shadow-sm space-y-5">
+          <div className="bg-white/95 border border-[#EEE6EB] rounded-[28px] p-5 sm:p-6 shadow-sm space-y-5">
             <div className="flex flex-wrap justify-between items-center gap-3">
               <div>
                 <h1 className="text-xl font-black text-[#493744]">Group Orders disponibles</h1>
                 <p className="text-xs text-[#8D7885]">Explora los catálogos, elige tus integrantes y reúne todos tus slots en una sola confirmación ✨</p>
               </div>
-              <div className="flex gap-1.5 bg-[#FFF0F5] p-1 rounded-xl border border-[#F4DCE8]">
+              <div className="flex gap-1.5 bg-[#FFF9FB] p-1 rounded-xl border border-[#F4DCE8]">
                 {(['stray kids', 'enhypen', 'otros'] as const).map((b) => (
                   <button key={b} type="button" onClick={() => setBandaSeleccionada(b)} className={`px-3.5 py-1.5 rounded-lg text-xs font-extrabold uppercase ${bandaSeleccionada === b ? 'bg-[#D96B9F] text-white shadow-sm' : 'text-[#A78D9B]'}`}>
                     {b}
@@ -306,7 +306,7 @@ export default function Masterlist() {
             <div className="grid grid-cols-1 min-[420px]:grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-5">
               {gosFiltrados.map((g) => (
                 <button key={g.id} type="button" onClick={() => abrirGo(g.id)} className="min-w-0 h-full p-3 sm:p-4 rounded-2xl border border-[#F3DFE9] text-left bg-white hover:border-[#E5A9C5] hover:shadow-md transition-all flex flex-col gap-3">
-                  <div className="w-full aspect-[4/3] bg-[#FFF7FA] rounded-xl flex items-center justify-center p-2 border border-pink-50">
+                  <div className="w-full aspect-[4/3] bg-[#FFF9FB] rounded-xl flex items-center justify-center p-2 border border-pink-50">
                     {g.imagen_general ? <img src={g.imagen_general} alt={g.title} className="block w-full h-full object-contain" /> : <span className="text-xs text-zinc-300 font-bold">Sin fotografía</span>}
                   </div>
                   <div className="min-w-0 flex-1">
@@ -330,7 +330,7 @@ export default function Masterlist() {
                       window.history.replaceState(null, '', '/gos');
                     }
                   }}
-                  className="py-2.5 px-3 bg-white text-[#725D6B] font-bold text-xs uppercase rounded-xl border border-[#EEDCE6]"
+                  className="py-2.5 px-3 bg-white text-[#725D6B] font-bold text-xs uppercase rounded-xl border border-[#EEE6EB]"
                 >
                   ⬅️ Ver otros
                 </button>
@@ -347,24 +347,24 @@ export default function Masterlist() {
                 </button>
               </div>
 
-              <div className="bg-white rounded-2xl p-4 border border-[#EEDCE6]/80 flex flex-col gap-3 shadow-2xs">
-                <div className="w-full min-h-[220px] max-h-[440px] bg-[#FFF9FC] rounded-xl flex items-center justify-center p-3 border overflow-hidden">
+              <div className="bg-white rounded-2xl p-4 border border-[#EEE6EB]/80 flex flex-col gap-3 shadow-2xs">
+                <div className="w-full min-h-[220px] max-h-[440px] bg-[#FFFFFF] rounded-xl flex items-center justify-center p-3 border overflow-hidden">
                   {(activeProducto?.imagen_producto || activeGo?.imagen_general) && <img src={activeProducto?.imagen_producto || activeGo?.imagen_general || ''} alt="" className="block w-full h-full max-h-[400px] object-contain rounded-lg" />}
                 </div>
                 <div>
                   <span className="bg-[#D96B9F] text-white text-[10px] font-bold px-2.5 py-0.5 rounded-full uppercase">{activeGo?.status || 'ABIERTO'}</span>
                   <h3 className="text-base font-black text-[#594653] uppercase mt-1">{activeGo?.title}</h3>
-                  {activeProducto?.descripcion && <p className="text-xs text-zinc-600 bg-[#FFF9FC] p-3 rounded-xl border mt-2 whitespace-pre-line">{activeProducto.descripcion}</p>}
+                  {activeProducto?.descripcion && <p className="text-xs text-zinc-600 bg-[#FFFFFF] p-3 rounded-xl border mt-2 whitespace-pre-line">{activeProducto.descripcion}</p>}
                 </div>
               </div>
-              {message && <p className="text-xs font-bold text-center text-[#C85B90] bg-[#FFF0F5] py-2 rounded-xl border border-[#F0D0E0]">{message}</p>}
+              {message && <p className="text-xs font-bold text-center text-[#C85B90] bg-[#FFF9FB] py-2 rounded-xl border border-[#F0D0E0]">{message}</p>}
             </div>
             <div className="md:col-span-7 flex flex-col gap-4">
-              <div className="bg-white border border-[#EEDCE6]/80 rounded-2xl p-4 space-y-3 shadow-2xs">
+              <div className="bg-white border border-[#EEE6EB]/80 rounded-2xl p-4 space-y-3 shadow-2xs">
                 <p className="text-[11px] font-bold text-[#A995A1] uppercase">Productos de este GO</p>
                 <div className="flex flex-wrap gap-2">
                   {productosDelGo.map((p) => (
-                    <button key={p.id} type="button" onClick={() => setProductoSeleccionado(p.id)} className={`px-3 py-2 rounded-xl text-xs font-extrabold border ${Number(activeProducto?.id) === Number(p.id) ? 'bg-[#D96B9F] text-white shadow-sm border-zinc-950' : 'bg-[#FFF9FC] text-[#725D6B] border-[#EEDCE6]'}`}>
+                    <button key={p.id} type="button" onClick={() => setProductoSeleccionado(p.id)} className={`px-3 py-2 rounded-xl text-xs font-extrabold border ${Number(activeProducto?.id) === Number(p.id) ? 'bg-[#D96B9F] text-white shadow-sm border-zinc-950' : 'bg-[#FFFFFF] text-[#725D6B] border-[#EEE6EB]'}`}>
                       {p.nombre_producto} (${Number(p.precio).toFixed(2)})
                     </button>
                   ))}
@@ -372,7 +372,7 @@ export default function Masterlist() {
               </div>
 
               {activeProducto && (
-                <div className="bg-white p-5 rounded-2xl border border-[#EEDCE6]/80 space-y-4 shadow-2xs">
+                <div className="bg-white p-5 rounded-2xl border border-[#EEE6EB]/80 space-y-4 shadow-2xs">
                   <div className="flex justify-between items-center border-b pb-2">
                     <span className="text-xs font-extrabold text-[#594653] uppercase">Elige tus slots — {activeProducto.nombre_producto}</span>
                     <span className="text-xs font-black text-[#C85B90]">${Number(activeProducto.precio).toFixed(2)} USD c/u</span>
@@ -383,7 +383,7 @@ export default function Masterlist() {
 const stockD = Math.max(0, Number(stockBase));
                       const enCarrito = carritoGlobal.find((i) => i.keyUnica === activeProducto.id + '-' + int)?.cantidad || 0;
                       return (
-                        <div key={int} className="bg-[#FFF9FC]/70 p-3 rounded-xl border border-[#EEDCE6]/80 flex justify-between items-center">
+                        <div key={int} className="bg-[#FFFFFF]/70 p-3 rounded-xl border border-[#EEE6EB]/80 flex justify-between items-center">
                           <div>
                             <p className="text-xs font-black uppercase text-[#594653]">{int}</p>
                             <p className="text-[10px] font-mono text-[#A995A1]">Disponibles: {stockD}</p>
@@ -427,7 +427,7 @@ const stockD = Math.max(0, Number(stockBase));
                 <>
                   <div className="space-y-2.5 max-h-56 overflow-y-auto pr-1">
                     {carritoGlobal.map((item) => (
-                      <div key={item.keyUnica} className="flex items-center justify-between gap-2 bg-[#FFF9FC] border p-2.5 rounded-2xl text-xs">
+                      <div key={item.keyUnica} className="flex items-center justify-between gap-2 bg-[#FFFFFF] border p-2.5 rounded-2xl text-xs">
                         <div className="truncate">
                           <p className="font-bold text-zinc-900 truncate">{item.productoNombre} — <span className="text-[#C85B90]">{item.integrante}</span> ({item.cantidad})</p>
                           <p className="font-extrabold text-[#725D6B]">${(item.precioUnitario * item.cantidad).toFixed(2)} USD</p>
@@ -437,12 +437,12 @@ const stockD = Math.max(0, Number(stockBase));
                     ))}
                   </div>
                   <form onSubmit={handleConfirmarTodoElCarrito} className="space-y-2.5 border-t pt-3">
-                    <input type="text" required placeholder="Nombre Completo" value={formNombre} onChange={(e) => setFormNombre(e.target.value)} className="border rounded-xl px-3 py-2 text-xs bg-[#FFF9FC] w-full" />
-                    <input type="text" required placeholder="Instagram (sin @)" value={formInstagram} onChange={(e) => setFormInstagram(e.target.value)} className="border rounded-xl px-3 py-2 text-xs bg-[#FFF9FC] w-full font-bold text-[#C85B90]" />
-                    <input type="tel" required placeholder="Teléfono / WhatsApp" value={formTelefono} onChange={(e) => setFormTelefono(e.target.value)} className="border rounded-xl px-3 py-2 text-xs bg-[#FFF9FC] w-full" />
-                    <input type="text" required placeholder="Ciudad / Provincia" value={formCiudad} onChange={(e) => setFormCiudad(e.target.value)} className="border rounded-xl px-3 py-2 text-xs bg-[#FFF9FC] w-full" />
-                    <input type="text" required placeholder="Dirección exacta" value={formDireccion} onChange={(e) => setFormDireccion(e.target.value)} className="border rounded-xl px-3 py-2 text-xs bg-[#FFF9FC] w-full" />
-                    <select value={formMetodoEnvio} onChange={(e) => setFormMetodoEnvio(e.target.value)} className="border rounded-xl px-3 py-2 text-xs bg-[#FFF9FC] font-bold w-full">
+                    <input type="text" required placeholder="Nombre Completo" value={formNombre} onChange={(e) => setFormNombre(e.target.value)} className="border rounded-xl px-3 py-2 text-xs bg-[#FFFFFF] w-full" />
+                    <input type="text" required placeholder="Instagram (sin @)" value={formInstagram} onChange={(e) => setFormInstagram(e.target.value)} className="border rounded-xl px-3 py-2 text-xs bg-[#FFFFFF] w-full font-bold text-[#C85B90]" />
+                    <input type="tel" required placeholder="Teléfono / WhatsApp" value={formTelefono} onChange={(e) => setFormTelefono(e.target.value)} className="border rounded-xl px-3 py-2 text-xs bg-[#FFFFFF] w-full" />
+                    <input type="text" required placeholder="Ciudad / Provincia" value={formCiudad} onChange={(e) => setFormCiudad(e.target.value)} className="border rounded-xl px-3 py-2 text-xs bg-[#FFFFFF] w-full" />
+                    <input type="text" required placeholder="Dirección exacta" value={formDireccion} onChange={(e) => setFormDireccion(e.target.value)} className="border rounded-xl px-3 py-2 text-xs bg-[#FFFFFF] w-full" />
+                    <select value={formMetodoEnvio} onChange={(e) => setFormMetodoEnvio(e.target.value)} className="border rounded-xl px-3 py-2 text-xs bg-[#FFFFFF] font-bold w-full">
                       <option value="Servientrega a Domicilio">🚚 Servientrega a Domicilio</option>
                       <option value="Retiro Físico en Cumbayá">🍰 Retiro Físico en Cumbayá</option>
                     </select>
@@ -461,7 +461,7 @@ const stockD = Math.max(0, Number(stockBase));
         <div className="fixed inset-0 bg-[#D96B9F]/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
           <div className="bg-white border border-[#F0D0E0] rounded-3xl p-6 max-w-md w-full space-y-3 shadow-xl text-center">
             <h4 className="text-sm font-black text-[#C85B90] uppercase">✨ ¡Tus apartados ya están registrados! 🐻</h4>
-            <div className="bg-[#FFF9FC] p-4 rounded-2xl text-left text-xs space-y-1.5 text-[#725D6B] border">
+            <div className="bg-[#FFFFFF] p-4 rounded-2xl text-left text-xs space-y-1.5 text-[#725D6B] border">
               <p><strong>🏦 Banco Pichincha (Ahorros):</strong> #2213367970</p>
               <p><strong>👤 Titular:</strong> Isabel Revollar — <strong>CI:</strong> 1752806388</p>
               <p className="whitespace-pre-line text-[11px] bg-white p-2.5 rounded-lg border mt-1">{datosUltimoClaim.desglose}</p>

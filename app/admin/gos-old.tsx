@@ -979,12 +979,12 @@ export default function AdminPanelPremium() {
   const coloresAvatar = ['bg-[#8fc9bd]', 'bg-[#e88db4]', 'bg-[#e8c96f]', 'bg-[#a9a4dc]', 'bg-[#8ebbd9]', 'bg-[#c4a0d8]'];
 
   if (loading) {
-    return <div className="min-h-screen bg-[#fff8fb] flex items-center justify-center text-sm font-semibold text-pink-700">🎀 Preparando tu Atelier...</div>;
+    return <div className="min-h-screen bg-[#FFF9FB] flex items-center justify-center text-sm font-semibold text-pink-700">🎀 Preparando tu Atelier...</div>;
   }
 
   if (usuarioEmail.toLowerCase() !== correoAdmin.toLowerCase()) {
     return (
-      <div className="min-h-screen bg-[#fff8fb] flex items-center justify-center p-6">
+      <div className="min-h-screen bg-[#FFF9FB] flex items-center justify-center p-6">
         <div className="w-full max-w-md rounded-3xl border border-pink-100 bg-white p-8 text-center shadow-sm">
           <div className="text-4xl mb-3">🔒</div>
           <h1 className="text-xl font-black text-zinc-900">Área privada</h1>
@@ -996,17 +996,17 @@ export default function AdminPanelPremium() {
   }
 
   const tabsAdmin = [
-    { id: 'joiners', label: 'Pedidos y pagos', icon: '🧾', note: 'Revisar apartados y cobrar', tint: 'bg-[#fce7f0]', active: 'bg-[#fce7f0] text-[#a83f70] ring-[#f4c9dc]' },
+    { id: 'joiners', label: 'Pedidos y pagos', icon: '🧾', note: 'Revisar apartados y cobrar', tint: 'bg-[#F9EDF2]', active: 'bg-[#F9EDF2] text-[#a83f70] ring-[#f4c9dc]' },
     { id: 'envios', label: 'Envíos', icon: '📮', note: 'Preparar y despachar paquetes', tint: 'bg-[#e4f4ef]', active: 'bg-[#e4f4ef] text-[#397d70] ring-[#c8e8dd]' },
     { id: 'stock', label: 'Stock y GOs', icon: '📦', note: 'Controlar cupos y estado', tint: 'bg-[#fff3cf]', active: 'bg-[#fff3cf] text-[#927126] ring-[#f3e2a9]' },
     { id: 'lanzar', label: 'Crear publicaciones', icon: '✨', note: 'Añadir GO o producto', tint: 'bg-[#e9e8fb]', active: 'bg-[#e9e8fb] text-[#6861a6] ring-[#d8d5f2]' },
     { id: 'items', label: 'Editar catálogo', icon: '🪄', note: 'Modificar productos existentes', tint: 'bg-[#e4f1fb]', active: 'bg-[#e4f1fb] text-[#477b9e] ring-[#cde3f4]' },
   ];
   const resumenSeccion: Record<string, { titulo: string; descripcion: string; paso: string; color: string }> = {
-    joiners: { titulo: 'Pedidos y pagos', descripcion: 'Aquí puedes revisar quién pidió, cuánto debe y si su pago está confirmado.', paso: 'Busca a la persona o selecciona un GO para ver sus pedidos.', color: 'from-[#fff0f6] to-[#fff9ed]' },
+    joiners: { titulo: 'Pedidos y pagos', descripcion: 'Aquí puedes revisar quién pidió, cuánto debe y si su pago está confirmado.', paso: 'Busca a la persona o selecciona un GO para ver sus pedidos.', color: 'from-[#FFF9FB] to-[#fff9ed]' },
     envios: { titulo: 'Envíos', descripcion: 'Revisa las solicitudes que llegan desde Mi escritorio y registra la guía cuando despaches.', paso: 'Copia o escribe el número de rastreo y pulsa «Marcar enviado».', color: 'from-[#eaf7f2] to-[#f4fbf8]' },
     stock: { titulo: 'Stock y Group Orders', descripcion: 'Controla los cupos disponibles de cada integrante y el avance de cada GO.', paso: 'Elige un GO, actualiza las cantidades y guarda los cambios.', color: 'from-[#fff7dc] to-[#fffaf0]' },
-    lanzar: { titulo: 'Crear publicaciones', descripcion: 'Desde aquí agregas nuevos Group Orders, productos de la tienda y fotos de integrantes.', paso: 'Completa los campos del formulario y revisa la información antes de publicar.', color: 'from-[#f0efff] to-[#fff5fa]' },
+    lanzar: { titulo: 'Crear publicaciones', descripcion: 'Desde aquí agregas nuevos Group Orders, productos de la tienda y fotos de integrantes.', paso: 'Completa los campos del formulario y revisa la información antes de publicar.', color: 'from-[#f0efff] to-[#FFF9FB]' },
     items: { titulo: 'Editar catálogo', descripcion: 'Encuentra publicaciones que ya existen para corregir su información.', paso: 'Filtra por Tienda o GO, busca el artículo y pulsa «Editar».', color: 'from-[#eaf4fc] to-[#f6f3ff]' },
   };
 
@@ -1020,7 +1020,7 @@ export default function AdminPanelPremium() {
           </div>
           <div className="flex items-center gap-2">
             <span className="hidden sm:inline text-[11px] text-zinc-400">{usuarioEmail}</span>
-            <Link href="/admin/centro" className="rounded-xl border border-[#f0d7e4] bg-[#fff0f6] px-3 py-2 text-[11px] font-bold text-[#a34f79]">Centro de operaciones</Link>
+            <Link href="/admin/centro" className="rounded-xl border border-[#EEE6EB] bg-[#FFF9FB] px-3 py-2 text-[11px] font-bold text-[#a34f79]">Centro de operaciones</Link>
             <Link href="/admin/fotos" className="rounded-xl border border-[#dcece5] bg-[#eef8f3] px-3 py-2 text-[11px] font-bold text-[#477b69]">Biblioteca de fotos</Link>
             <Link href="/admin/migracion" className="rounded-xl border border-[#ead8f4] bg-[#f8f2fc] px-3 py-2 text-[11px] font-bold text-[#8a6aa7]">Migración Firebase</Link>
             <Link href="/gos" className="rounded-xl border border-pink-100 bg-pink-50 px-3 py-2 text-[11px] font-bold text-pink-700 hover:bg-pink-100">← Catálogo</Link>
@@ -1030,7 +1030,7 @@ export default function AdminPanelPremium() {
 
       <div className="mx-auto flex max-w-[1720px] gap-4 px-4 sm:px-6 pt-4 lg:pt-6">
         <aside className="hidden lg:block w-60 shrink-0">
-          <div className="sticky top-24 rounded-3xl border border-[#f2dce8] bg-white/95 p-3 shadow-[0_12px_35px_rgba(170,120,150,0.08)]">
+          <div className="sticky top-24 rounded-3xl border border-[#EEE6EB] bg-white/95 p-3 shadow-[0_12px_35px_rgba(170,120,150,0.08)]">
             <p className="px-3 pb-3 pt-2 text-[10px] font-black uppercase tracking-[0.18em] text-zinc-400">Espacio de trabajo</p>
             <nav className="space-y-1">
               {tabsAdmin.map((tab) => (
@@ -1040,14 +1040,14 @@ export default function AdminPanelPremium() {
                 </button>
               ))}
             </nav>
-            <div className="mt-4 rounded-2xl bg-gradient-to-br from-[#fff0f6] via-[#fff8e8] to-[#edf8f4] p-3"><p className="text-[10px] font-bold text-[#a83f70]">Tu Atelier, en orden ✨</p><p className="mt-1 text-[10px] leading-relaxed text-zinc-500">Gestiona pedidos, envíos, stock y publicaciones desde un solo lugar.</p></div>
+            <div className="mt-4 rounded-2xl bg-gradient-to-br from-[#FFF9FB] via-[#fff8e8] to-[#edf8f4] p-3"><p className="text-[10px] font-bold text-[#a83f70]">Tu Atelier, en orden ✨</p><p className="mt-1 text-[10px] leading-relaxed text-zinc-500">Gestiona pedidos, envíos, stock y publicaciones desde un solo lugar.</p></div>
           </div>
         </aside>
 
         <main className="min-w-0 flex-1">
           <div className="mb-4 flex gap-2 overflow-x-auto pb-1 lg:hidden">
             {tabsAdmin.map((tab) => (
-              <button key={tab.id} type="button" onClick={() => setPestanaAdmin(tab.id as any)} className={`shrink-0 rounded-xl px-3 py-2 text-[11px] font-bold ${pestanaAdmin === tab.id ? `${tab.active} shadow-sm ring-1` : 'border border-[#f0e2eb] bg-white text-[#766d78]'}`}>
+              <button key={tab.id} type="button" onClick={() => setPestanaAdmin(tab.id as any)} className={`shrink-0 rounded-xl px-3 py-2 text-[11px] font-bold ${pestanaAdmin === tab.id ? `${tab.active} shadow-sm ring-1` : 'border border-[#EEE6EB] bg-white text-[#766d78]'}`}>
                 {tab.icon} {tab.label}{tab.id === 'envios' ? ` (${solicitudesEnvio.filter((s) => s.estado_despacho !== 'Enviado').length})` : ''}
               </button>
             ))}
@@ -1064,7 +1064,7 @@ export default function AdminPanelPremium() {
               </div>
             </div>
           </div>
-          <div className="rounded-3xl border border-[#f1dce8] bg-white/95 p-4 sm:p-6 shadow-[0_12px_40px_rgba(170,120,150,0.06)]">
+          <div className="rounded-3xl border border-[#EEE6EB] bg-white/95 p-4 sm:p-6 shadow-[0_12px_40px_rgba(170,120,150,0.06)]">
         {pestanaAdmin === 'joiners' && (
           <div className="space-y-5">
             <div className="flex flex-wrap justify-between items-center gap-3">
@@ -1075,7 +1075,7 @@ export default function AdminPanelPremium() {
               <input type="text" placeholder="Buscar por nombre o correo..." value={busqueda} onChange={(e) => setBusqueda(e.target.value)} className="bg-white border border-zinc-200 rounded-xl px-4 py-2 text-xs w-full sm:w-72 shadow-2xs" />
             </div>
 
-                        <form onSubmit={registrarClaimManual} className="rounded-2xl border border-[#ead9e3] bg-gradient-to-br from-white to-[#fff4f8] p-4 shadow-sm space-y-3">
+                        <form onSubmit={registrarClaimManual} className="rounded-2xl border border-[#EEE6EB] bg-gradient-to-br from-white to-[#fff4f8] p-4 shadow-sm space-y-3">
               <div><h3 className="text-sm font-black text-[#514653]">➕ Registrar pedido recibido por WhatsApp</h3><p className="mt-1 text-[10px] text-zinc-500">Solo permite registrar personas que ya tengan una cuenta y perfil de Joiner.</p></div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <select value={manualGoId} onChange={(e) => { setManualGoId(e.target.value); setManualProductoId(''); setManualSlot(''); }} className="w-full rounded-xl border bg-white px-3 py-2 text-xs" required>
@@ -1110,7 +1110,7 @@ export default function AdminPanelPremium() {
                     key={grp}
                     type="button"
                     onClick={() => { setFiltroGrupoAdmin(grp); setFiltroCategoria('TODOS'); setJoinerSeleccionado(''); }}
-                    className={`px-3 py-1 rounded-full text-[11px] font-extrabold uppercase ${filtroGrupoAdmin === grp ? 'bg-[#df82aa] text-white' : 'bg-[#fce7f0] text-[#a83f70] hover:bg-pink-100'}`}
+                    className={`px-3 py-1 rounded-full text-[11px] font-extrabold uppercase ${filtroGrupoAdmin === grp ? 'bg-[#df82aa] text-white' : 'bg-[#F9EDF2] text-[#a83f70] hover:bg-pink-100'}`}
                   >
                     🎤 {grp}
                   </button>
@@ -1153,13 +1153,13 @@ export default function AdminPanelPremium() {
                   <h3 className="text-sm font-black text-[#514653]">👤 Pagos por Joiner</h3>
                   <p className="text-[11px] text-[#8b7c89]">Un perfil reúne todos sus GOs, incluso si participa en varios grupos.</p>
                 </div>
-                <button type="button" onClick={() => setJoinerSeleccionado('')} className="rounded-full border border-[#ead9e3] bg-white px-3 py-1.5 text-[10px] font-bold text-[#8b647a]">Ver todas las personas</button>
+                <button type="button" onClick={() => setJoinerSeleccionado('')} className="rounded-full border border-[#EEE6EB] bg-white px-3 py-1.5 text-[10px] font-bold text-[#8b647a]">Ver todas las personas</button>
               </div>
               <div className="flex flex-wrap gap-2">
                 {([
                   ['TODOS', 'Todos'], ['PAGADO', '💚 Pagados'], ['ABONADO', '💛 Abonados'], ['SIN_PAGAR', '🩷 Sin pagar'],
                 ] as [string, string][]).map(([valor, etiqueta]) => (
-                  <button key={valor} type="button" onClick={() => { setFiltroEstadoPago(valor as any); setJoinerSeleccionado(''); }} className={`rounded-full px-3 py-1.5 text-[10px] font-extrabold ${filtroEstadoPago === valor ? 'bg-[#776a79] text-white' : 'border border-[#f0e2eb] bg-white text-[#766d78]'}`}>{etiqueta}</button>
+                  <button key={valor} type="button" onClick={() => { setFiltroEstadoPago(valor as any); setJoinerSeleccionado(''); }} className={`rounded-full px-3 py-1.5 text-[10px] font-extrabold ${filtroEstadoPago === valor ? 'bg-[#776a79] text-white' : 'border border-[#EEE6EB] bg-white text-[#766d78]'}`}>{etiqueta}</button>
                 ))}
               </div>
               {joinerSeleccionado && <p className="rounded-xl border border-pink-200 bg-pink-50 px-3 py-2 text-[11px] font-bold text-pink-700">Mostrando pedidos de: {perfilesJoinersPago.find((p: any) => p.correo === joinerSeleccionado)?.nombreReal || joinerSeleccionado}</p>}
@@ -1172,7 +1172,7 @@ export default function AdminPanelPremium() {
                   const mensaje = `¡Holis, ${perfil.nombreReal}! 🎀 Te comparto el resumen de tus Group Orders de hyuneatelier:\n\n${desglose}\n\nTotal GOs: $${perfil.total.toFixed(2)} USD\nAbonado: $${perfil.abonado.toFixed(2)} USD\nSaldo pendiente: $${perfil.falta.toFixed(2)} USD\n\nQuedo atenta a tu comprobante. ¡Muchas gracias! ♡`;
                   const estadoLabel = perfil.estado === 'PAGADO' ? '💚 Pagado' : perfil.estado === 'ABONADO' ? '💛 Abonado' : '🩷 Sin pagar';
                   return (
-                    <article key={perfil.correo} className={`rounded-2xl border bg-white p-4 shadow-sm ${joinerSeleccionado === perfil.correo ? 'border-pink-400 ring-2 ring-pink-100' : 'border-[#f0dce7]'}`}>
+                    <article key={perfil.correo} className={`rounded-2xl border bg-white p-4 shadow-sm ${joinerSeleccionado === perfil.correo ? 'border-pink-400 ring-2 ring-pink-100' : 'border-[#EEE6EB]'}`}>
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0"><p className="text-sm font-black capitalize text-[#514653]">{perfil.nombreReal}</p><p className="break-words [overflow-wrap:anywhere] text-[10px] text-zinc-400">{perfil.correo}</p><p className="mt-1 text-[10px] font-bold text-[#a45e7c]">{grupos.join(' · ')}</p></div>
                         <span className={`shrink-0 rounded-full px-2 py-1 text-[9px] font-extrabold ${perfil.estado === 'PAGADO' ? 'bg-emerald-50 text-emerald-700' : perfil.estado === 'ABONADO' ? 'bg-amber-50 text-amber-800' : 'bg-rose-50 text-rose-700'}`}>{estadoLabel}</span>
@@ -1190,7 +1190,7 @@ export default function AdminPanelPremium() {
                     </article>
                   );
                 })}
-                {perfilesJoinersPago.length === 0 && <div className="col-span-full rounded-2xl border border-dashed border-[#ead9e3] bg-white p-6 text-center text-xs text-zinc-400">No hay Joiners con GOs para estos filtros.</div>}
+                {perfilesJoinersPago.length === 0 && <div className="col-span-full rounded-2xl border border-dashed border-[#EEE6EB] bg-white p-6 text-center text-xs text-zinc-400">No hay Joiners con GOs para estos filtros.</div>}
               </div>
             </section>}
 
@@ -1211,13 +1211,13 @@ export default function AdminPanelPremium() {
                       const pendientes = pedidosGo.filter((t) => t.items.some((it) => it.estadoPago !== 'Pagado')).length;
                       const totalSlots = pedidosGo.reduce((sum, t) => sum + t.items.reduce((n, it) => n + it.cantidad, 0), 0);
                       return (
-                        <button key={g.id} type="button" onClick={() => setFiltroCategoria(g.title)} className="rounded-2xl border border-[#f0dce7] bg-gradient-to-br from-white to-[#fff7fb] p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-[#df82aa] hover:shadow-md">
+                        <button key={g.id} type="button" onClick={() => setFiltroCategoria(g.title)} className="rounded-2xl border border-[#EEE6EB] bg-gradient-to-br from-white to-[#FFF9FB] p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-[#df82aa] hover:shadow-md">
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0"><p className="text-[9px] font-black uppercase tracking-[0.16em] text-[#b17b96]">{g.group_name}</p><h4 className="mt-1 truncate text-sm font-black text-[#514653]">{g.title}</h4></div>
                             <span className={`shrink-0 rounded-full px-2 py-1 text-[9px] font-extrabold ${g.status === 'HIDDEN' ? 'bg-zinc-100 text-zinc-500' : 'bg-[#e4f4ef] text-[#397d70]'}`}>{g.status === 'HIDDEN' ? 'Oculto' : 'Visible'}</span>
                           </div>
                           <div className="mt-4 grid grid-cols-3 gap-2">
-                            <div className="rounded-xl bg-[#fce7f0] p-2"><p className="text-lg font-black text-[#a83f70]">{pedidosGo.length}</p><p className="text-[9px] font-semibold text-[#a45e7c]">Joiners</p></div>
+                            <div className="rounded-xl bg-[#F9EDF2] p-2"><p className="text-lg font-black text-[#a83f70]">{pedidosGo.length}</p><p className="text-[9px] font-semibold text-[#a45e7c]">Joiners</p></div>
                             <div className="rounded-xl bg-[#fff3cf] p-2"><p className="text-lg font-black text-[#927126]">{pendientes}</p><p className="text-[9px] font-semibold text-[#927126]">Por cobrar</p></div>
                             <div className="rounded-xl bg-[#e4f1fb] p-2"><p className="text-lg font-black text-[#477b9e]">{totalSlots}</p><p className="text-[9px] font-semibold text-[#477b9e]">Slots</p></div>
                           </div>
@@ -1226,7 +1226,7 @@ export default function AdminPanelPremium() {
                       );
                     })}
                   {gosAdmin.filter((g) => filtroGrupoAdmin === 'TODOS' || (g.group_name || 'OTROS').toUpperCase().trim() === filtroGrupoAdmin).length === 0 && (
-                    <div className="rounded-2xl border border-dashed border-[#ead9e3] bg-[#fffafd] p-6 text-center text-xs text-[#8b7c89]">Todavía no hay GOs en este grupo.</div>
+                    <div className="rounded-2xl border border-dashed border-[#EEE6EB] bg-[#FFFFFF] p-6 text-center text-xs text-[#8b7c89]">Todavía no hay GOs en este grupo.</div>
                   )}
                 </div>
               </section>
@@ -1284,7 +1284,7 @@ export default function AdminPanelPremium() {
                   </table>
                 </div>
                 </div>
-                {tarjetasFiltradas.length === 0 && <div className="rounded-2xl border border-dashed border-[#ead9e3] bg-white p-6 text-center text-xs text-zinc-400">Todavía no hay Joiners registrados en este GO.</div>}
+                {tarjetasFiltradas.length === 0 && <div className="rounded-2xl border border-dashed border-[#EEE6EB] bg-white p-6 text-center text-xs text-zinc-400">Todavía no hay Joiners registrados en este GO.</div>}
               </section>
             )}
             <section id="detalle-pedidos-joiner" className="scroll-mt-24 space-y-3">
@@ -1601,7 +1601,7 @@ export default function AdminPanelPremium() {
               })()}
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              <div className="rounded-2xl bg-[#fce7f0] p-3"><p className="text-xl font-black text-[#a83f70]">{productosStockFiltrados.length}</p><p className="text-[10px] font-bold text-[#a45e7c]">Publicaciones en este GO</p></div>
+              <div className="rounded-2xl bg-[#F9EDF2] p-3"><p className="text-xl font-black text-[#a83f70]">{productosStockFiltrados.length}</p><p className="text-[10px] font-bold text-[#a45e7c]">Publicaciones en este GO</p></div>
               <div className="rounded-2xl bg-[#e4f4ef] p-3"><p className="text-xl font-black text-[#397d70]">{productosStockFiltrados.reduce((n, p) => n + Number(p.cantidad_disponible || 0), 0)}</p><p className="text-[10px] font-bold text-[#397d70]">Stock total registrado</p></div>
               <div className="rounded-2xl bg-[#fff3cf] p-3"><p className="text-xl font-black text-[#927126]">{productosStockFiltrados.reduce((n, p) => n + Object.values(inputsStock[p.id] || {}).reduce((a, v) => a + Math.max(0, Number(v) || 0), 0), 0)}</p><p className="text-[10px] font-bold text-[#927126]">Cupos disponibles por integrante</p></div>
             </div>
@@ -1631,7 +1631,7 @@ export default function AdminPanelPremium() {
                   <button type="button" onClick={() => handleGuardarStockBD(prod.id)} className="w-full bg-[#776a79] text-white text-xs font-bold py-2.5 rounded-xl">💾 Guardar stock</button>
                 </div>
               ))}
-              {productosStockFiltrados.length === 0 && <div className="md:col-span-2 rounded-2xl border border-dashed border-[#ead9e3] bg-[#fffafd] p-8 text-center"><p className="text-2xl">📦</p><p className="mt-2 text-sm font-extrabold text-[#514653]">Este GO todavía no tiene artículos</p><p className="mt-1 text-xs text-[#8b7c89]">Puedes crear uno desde «Crear publicaciones».</p><button type="button" onClick={() => setPestanaAdmin('lanzar')} className="mt-3 rounded-xl bg-[#df82aa] px-4 py-2 text-[11px] font-bold text-white">Crear artículo para GO</button></div>}
+              {productosStockFiltrados.length === 0 && <div className="md:col-span-2 rounded-2xl border border-dashed border-[#EEE6EB] bg-[#FFFFFF] p-8 text-center"><p className="text-2xl">📦</p><p className="mt-2 text-sm font-extrabold text-[#514653]">Este GO todavía no tiene artículos</p><p className="mt-1 text-xs text-[#8b7c89]">Puedes crear uno desde «Crear publicaciones».</p><button type="button" onClick={() => setPestanaAdmin('lanzar')} className="mt-3 rounded-xl bg-[#df82aa] px-4 py-2 text-[11px] font-bold text-white">Crear artículo para GO</button></div>}
             </div>
           </div>
         )}

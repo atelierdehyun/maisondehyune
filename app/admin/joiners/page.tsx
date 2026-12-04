@@ -246,7 +246,7 @@ export default function AdminJoinersPage() {
             placeholder="🔍 Buscar joiner por nombre, @ig o correo…"
             value={busqueda}
             onChange={(e) => setBusqueda(e.target.value)}
-            className="w-full sm:w-72 rounded-2xl border border-[#F0DFE8] bg-white px-4 py-2.5 text-xs font-bold"
+            className="w-full sm:w-72 rounded-2xl border border-[#EEE6EB] bg-white px-4 py-2.5 text-xs font-bold"
           />
         </div>
 
@@ -259,7 +259,7 @@ export default function AdminJoinersPage() {
                 type="button"
                 onClick={() => setEmailActivo(p.email)}
                 className={`shrink-0 rounded-full px-3.5 py-2 text-xs font-extrabold transition ${
-                  sel ? 'bg-[#B85D8A] text-white shadow-sm' : 'bg-white border border-[#F0DFE8] text-[#6F5B68]'
+                  sel ? 'bg-[#B85D8A] text-white shadow-sm' : 'bg-white border border-[#EEE6EB] text-[#6F5B68]'
                 }`}
               >
                 {p.nombre} ({p.items.length})
@@ -271,15 +271,15 @@ export default function AdminJoinersPage() {
         {cargando ? (
           <p className="py-10 text-center text-xs font-bold text-[#9a8793]">Cargando perfiles de joiners…</p>
         ) : !activo ? (
-          <div className="rounded-3xl border border-[#F0DFE8] bg-white p-10 text-center text-xs text-[#9a8793]">
+          <div className="rounded-3xl border border-[#EEE6EB] bg-white p-10 text-center text-xs text-[#9a8793]">
             No se encontraron joiners con ese criterio.
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
             <aside className="space-y-4 lg:col-span-4">
-              <section className="rounded-[28px] border border-[#F0DFE8] bg-white p-5 shadow-sm space-y-4">
+              <section className="rounded-[28px] border border-[#EEE6EB] bg-white p-5 shadow-sm space-y-4">
                 <div className="flex items-center gap-3.5">
-                  <div className="grid h-14 w-14 shrink-0 place-items-center rounded-full bg-[#FCEAF2] text-base font-black text-[#B9688D]">
+                  <div className="grid h-14 w-14 shrink-0 place-items-center rounded-full bg-[#F9EDF2] text-base font-black text-[#B9688D]">
                     {activo.nombre.slice(0, 2).toUpperCase()}
                   </div>
                   <div className="min-w-0">
@@ -303,7 +303,7 @@ export default function AdminJoinersPage() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-4 gap-2 rounded-2xl border border-[#F4E6EE] bg-[#FFF9FC] p-3 text-center">
+                <div className="grid grid-cols-4 gap-2 rounded-2xl border border-[#EEE6EB] bg-[#FFFFFF] p-3 text-center">
                   <div>
                     <p className="text-sm font-black text-[#493744]">{activo.items.length}</p>
                     <p className="text-[10px] text-[#967E8D]">Items</p>
@@ -326,7 +326,7 @@ export default function AdminJoinersPage() {
                   <button
                     type="button"
                     onClick={() => setVistaSub('pedidos')}
-                    className={`w-full flex items-center justify-between rounded-2xl px-3.5 py-2.5 ${vistaSub === 'pedidos' ? 'bg-[#FCEAF2] text-[#A44E78]' : 'text-[#6F5B68]'}`}
+                    className={`w-full flex items-center justify-between rounded-2xl px-3.5 py-2.5 ${vistaSub === 'pedidos' ? 'bg-[#F9EDF2] text-[#A44E78]' : 'text-[#6F5B68]'}`}
                   >
                     <span>🧸 Pedidos y GOs ({activo.items.length})</span>
                     <span>›</span>
@@ -334,7 +334,7 @@ export default function AdminJoinersPage() {
                   <button
                     type="button"
                     onClick={() => setVistaSub('pagos')}
-                    className={`w-full flex items-center justify-between rounded-2xl px-3.5 py-2.5 ${vistaSub === 'pagos' ? 'bg-[#FCEAF2] text-[#A44E78]' : 'text-[#6F5B68]'}`}
+                    className={`w-full flex items-center justify-between rounded-2xl px-3.5 py-2.5 ${vistaSub === 'pagos' ? 'bg-[#F9EDF2] text-[#A44E78]' : 'text-[#6F5B68]'}`}
                   >
                     <span>🧾 Comprobantes ({activo.comprobantes.length})</span>
                     <span>›</span>
@@ -342,7 +342,7 @@ export default function AdminJoinersPage() {
                   <button
                     type="button"
                     onClick={() => setVistaSub('envios')}
-                    className={`w-full flex items-center justify-between rounded-2xl px-3.5 py-2.5 ${vistaSub === 'envios' ? 'bg-[#FCEAF2] text-[#A44E78]' : 'text-[#6F5B68]'}`}
+                    className={`w-full flex items-center justify-between rounded-2xl px-3.5 py-2.5 ${vistaSub === 'envios' ? 'bg-[#F9EDF2] text-[#A44E78]' : 'text-[#6F5B68]'}`}
                   >
                     <span>🚚 Envíos ({activo.envios.length})</span>
                     <span>›</span>
@@ -350,10 +350,10 @@ export default function AdminJoinersPage() {
                 </div>
 
                 <div className="space-y-2.5">
-                  <div className="rounded-2xl border border-[#F0DFE8] bg-[#FFF9FC] p-3.5 space-y-2 text-xs">
+                  <div className="rounded-2xl border border-[#EEE6EB] bg-[#FFFFFF] p-3.5 space-y-2 text-xs">
                     <div className="flex items-center justify-between">
                       <p className="font-black text-[#A44E78]">🧸 Group Orders</p>
-                      <span className="rounded-full bg-[#FCEAF2] px-2 py-0.5 text-[10px] font-extrabold text-[#A44E78]">GO</span>
+                      <span className="rounded-full bg-[#F9EDF2] px-2 py-0.5 text-[10px] font-extrabold text-[#A44E78]">GO</span>
                     </div>
                     <div className="grid grid-cols-3 gap-2 text-center">
                       <div><p className="text-[10px] text-[#967E8D]">Compras</p><p className="mt-0.5 font-black text-[#493744]">${resumenGO.total.toFixed(2)}</p></div>
@@ -374,11 +374,11 @@ export default function AdminJoinersPage() {
                     </div>
                   </div>
 
-                  <div className="rounded-2xl border border-[#F4E6EE] bg-white p-3.5 space-y-1.5 text-xs">
+                  <div className="rounded-2xl border border-[#EEE6EB] bg-white p-3.5 space-y-1.5 text-xs">
                     <p className="font-black text-[#493744]">Resumen general</p>
                     <div className="flex justify-between text-[#806B79]"><span>Total de compras</span><strong className="text-[#493744]">${totalCompras.toFixed(2)}</strong></div>
                     <div className="flex justify-between text-[#806B79]"><span>Total pagado</span><strong className="text-[#57927E]">${totalPagado.toFixed(2)}</strong></div>
-                    <div className="flex justify-between border-t border-[#F0DFE8] pt-1.5 font-black text-[#B9688D]"><span>Deuda total</span><span>${saldoPendiente.toFixed(2)}</span></div>
+                    <div className="flex justify-between border-t border-[#EEE6EB] pt-1.5 font-black text-[#B9688D]"><span>Deuda total</span><span>${saldoPendiente.toFixed(2)}</span></div>
                   </div>
                 </div>
               </section>
@@ -398,7 +398,7 @@ export default function AdminJoinersPage() {
                           type="button"
                           onClick={() => setTabCanal(t.id as any)}
                           className={`rounded-full px-4 py-2 text-xs font-extrabold transition ${
-                            tabCanal === t.id ? 'bg-[#B85D8A] text-white shadow-sm' : 'bg-white border border-[#F0DFE8] text-[#7B6673]'
+                            tabCanal === t.id ? 'bg-[#B85D8A] text-white shadow-sm' : 'bg-white border border-[#EEE6EB] text-[#7B6673]'
                           }`}
                         >
                           {t.label}
@@ -408,7 +408,7 @@ export default function AdminJoinersPage() {
                   </div>
 
                   {Object.keys(gruposMapa).length === 0 ? (
-                    <div className="rounded-3xl border border-[#F0DFE8] bg-white p-8 text-center text-xs text-[#9a8793]">
+                    <div className="rounded-3xl border border-[#EEE6EB] bg-white p-8 text-center text-xs text-[#9a8793]">
                       Sin artículos en esta categoría.
                     </div>
                   ) : (
@@ -416,8 +416,8 @@ export default function AdminJoinersPage() {
                       {Object.entries(gruposMapa).map(([tituloGrupo, lista]) => {
                         const todosPagados = lista.every((i) => i.estadoPago === 'Pagado');
                         return (
-                          <article key={tituloGrupo} className="rounded-[28px] border border-[#F0DFE8] bg-white p-4 sm:p-5 shadow-sm space-y-3">
-                            <div className="flex items-center justify-between border-b border-[#F4E6EE] pb-2.5">
+                          <article key={tituloGrupo} className="rounded-[28px] border border-[#EEE6EB] bg-white p-4 sm:p-5 shadow-sm space-y-3">
+                            <div className="flex items-center justify-between border-b border-[#EEE6EB] pb-2.5">
                               <h3 className="text-xs sm:text-sm font-black text-[#493744]">
                                 {tituloGrupo} <span className="font-bold text-[#967E8D]">({lista.length} items)</span>
                               </h3>
@@ -438,10 +438,10 @@ export default function AdminJoinersPage() {
                                       src={it.imagenUrl}
                                       alt=""
                                       onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }}
-                                      className="h-14 w-14 rounded-2xl object-contain border border-[#F0DFE8] bg-white shrink-0"
+                                      className="h-14 w-14 rounded-2xl object-contain border border-[#EEE6EB] bg-white shrink-0"
                                     />
                                   ) : (
-                                    <span className="grid h-14 w-14 place-items-center rounded-2xl bg-[#FCEAF2] text-xl shrink-0">
+                                    <span className="grid h-14 w-14 place-items-center rounded-2xl bg-[#F9EDF2] text-xl shrink-0">
                                       {it.origen === 'SHOP' ? '🛍️' : '🧸'}
                                     </span>
                                   )}
@@ -449,7 +449,7 @@ export default function AdminJoinersPage() {
                                   <div className="min-w-0 flex-1">
                                     <p className="text-xs sm:text-sm font-black text-[#493744] truncate">{it.productoNombre}</p>
                                     <div className="mt-1 flex flex-wrap gap-1.5">
-                                      <span className="rounded-full bg-[#FCEAF2] px-2.5 py-0.5 text-[10px] font-extrabold text-[#B9688D]">
+                                      <span className="rounded-full bg-[#F9EDF2] px-2.5 py-0.5 text-[10px] font-extrabold text-[#B9688D]">
                                         🎀 {it.integrante}
                                       </span>
                                       <span className="rounded-full bg-[#F2EEFC] px-2.5 py-0.5 text-[10px] font-extrabold text-[#6F58A8]">
@@ -482,7 +482,7 @@ export default function AdminJoinersPage() {
                     </div>
                   )}
 
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-[26px] border border-[#F0DFE8] bg-white px-5 py-3.5 text-xs shadow-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-[26px] border border-[#EEE6EB] bg-white px-5 py-3.5 text-xs shadow-sm">
                     <span>Total de items: <strong>{itemsFiltrados.length}</strong></span>
                     <span>Total: <strong>${totalCompras.toFixed(2)} USD</strong></span>
                     <span className="rounded-full bg-[#FFF6E0] px-3 py-1 font-black text-[#B4781E]">
@@ -496,15 +496,15 @@ export default function AdminJoinersPage() {
                 <div className="space-y-3">
                   <h3 className="text-sm font-black text-[#493744]">Comprobantes enviados ({activo.comprobantes.length})</h3>
                   {activo.comprobantes.length === 0 ? (
-                    <p className="rounded-3xl border border-[#F0DFE8] bg-white p-6 text-xs text-[#9a8793]">Sin comprobantes registrados.</p>
+                    <p className="rounded-3xl border border-[#EEE6EB] bg-white p-6 text-xs text-[#9a8793]">Sin comprobantes registrados.</p>
                   ) : (
                     activo.comprobantes.map((c: any) => (
-                      <div key={c.id} className="rounded-2xl border border-[#F0DFE8] bg-white p-4 text-xs flex flex-wrap justify-between gap-2">
+                      <div key={c.id} className="rounded-2xl border border-[#EEE6EB] bg-white p-4 text-xs flex flex-wrap justify-between gap-2">
                         <div>
                           <p className="font-black text-[#493744]">${Number(c.amount || 0).toFixed(2)} USD · {c.status || 'Pendiente'}</p>
                           <p className="text-[11px] text-[#806B79]">{c.go_title}</p>
                         </div>
-                        <Link href="/admin/centro" className="rounded-xl bg-[#FCEAF2] px-3 py-1.5 font-extrabold text-[#B9688D] self-center">
+                        <Link href="/admin/centro" className="rounded-xl bg-[#F9EDF2] px-3 py-1.5 font-extrabold text-[#B9688D] self-center">
                           Abrir en Pagos ›
                         </Link>
                       </div>

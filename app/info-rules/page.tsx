@@ -43,7 +43,7 @@ export default function Info() {
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <Link
           href="/"
-          className="inline-flex items-center gap-2 rounded-full border border-[#edcddd] bg-white/85 px-4 py-2 text-[10px] font-black uppercase tracking-[0.16em] text-[#bd6393] shadow-sm transition hover:-translate-y-0.5 hover:bg-white"
+          className="inline-flex items-center gap-2 rounded-full border border-[#EADDE5] bg-white/85 px-4 py-2 text-[10px] font-black uppercase tracking-[0.16em] text-[#bd6393] shadow-sm transition hover:-translate-y-0.5 hover:bg-white"
         >
           <span>🏠</span> Volver al escritorio
         </Link>
@@ -52,8 +52,8 @@ export default function Info() {
         </span>
       </div>
 
-      <section className="overflow-hidden rounded-[2rem] border border-[#edcddd] bg-[#fffafd] shadow-[0_22px_65px_-40px_rgba(174,91,135,.42)]">
-        <div className="flex items-center justify-between border-b border-[#f0dce6] bg-[#fff3f8] px-4 py-3 sm:px-6">
+      <section className="overflow-hidden rounded-[2rem] border border-[#EADDE5] bg-[#FFFFFF] shadow-[0_22px_65px_-40px_rgba(174,91,135,.42)]">
+        <div className="flex items-center justify-between border-b border-[#EEE6EB] bg-[#FFF9FB] px-4 py-3 sm:px-6">
           <div className="flex items-center gap-2">
             <div className="flex gap-1.5">
               <span className="h-2.5 w-2.5 rounded-full bg-[#ed9bb8]" />
@@ -71,8 +71,8 @@ export default function Info() {
           <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-[#f9dce9]/60 blur-3xl" />
           <div className="pointer-events-none absolute -bottom-20 -left-16 h-56 w-56 rounded-full bg-[#e4f4e9]/60 blur-3xl" />
 
-          <header className="relative border-b border-[#f0dce6] pb-6 text-center">
-            <span className="mb-2 inline-block rounded-full border border-[#edcddd] bg-white/80 px-3 py-1 text-[9px] font-black uppercase tracking-[0.2em] text-[#c76d9d]">
+          <header className="relative border-b border-[#EEE6EB] pb-6 text-center">
+            <span className="mb-2 inline-block rounded-full border border-[#EADDE5] bg-white/80 px-3 py-1 text-[9px] font-black uppercase tracking-[0.2em] text-[#c76d9d]">
               Antes de realizar tu pedido
             </span>
             <p className="font-serif text-2xl italic text-[#d18bb0]">
@@ -92,11 +92,11 @@ export default function Info() {
             {reglas.map((item) => (
               <article
                 key={item.id}
-                className="group relative overflow-hidden rounded-[1.4rem] border border-[#f0dce6] bg-white/90 p-4 shadow-[0_8px_24px_-20px_rgba(100,70,90,.4)] transition duration-200 hover:-translate-y-1 hover:border-[#e6b9d0] hover:shadow-md sm:p-5"
+                className="group relative overflow-hidden rounded-[1.4rem] border border-[#EEE6EB] bg-white/90 p-4 shadow-[0_8px_24px_-20px_rgba(100,70,90,.4)] transition duration-200 hover:-translate-y-1 hover:border-[#e6b9d0] hover:shadow-md sm:p-5"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3">
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-[#f1d8e5] bg-[#fff3f8] text-xl">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-[#f1d8e5] bg-[#FFF9FB] text-xl">
                       {item.icono}
                     </span>
                     <div>
@@ -127,7 +127,7 @@ export default function Info() {
             </p>
           </aside>
 
-          <footer className="relative mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-[#f0dce6] pt-4 text-[8px] font-bold uppercase tracking-[0.18em] text-[#b69aaa]">
+          <footer className="relative mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-[#EEE6EB] pt-4 text-[8px] font-bold uppercase tracking-[0.18em] text-[#b69aaa]">
             <span>Hyuneatelier · Información para clientes</span>
             <span>Hecho con cariño ♡</span>
           </footer>

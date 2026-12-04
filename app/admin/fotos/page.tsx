@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { firebaseAuth } from '@/lib/firebaseClient';
 type Row = Record<string, any>;
-const field = 'w-full rounded-2xl border border-[#ead9e3] bg-white px-3 py-3 text-sm outline-none focus:border-[#d779a5]';
+const field = 'w-full rounded-2xl border border-[#EEE6EB] bg-white px-3 py-3 text-sm outline-none focus:border-[#d779a5]';
 const btn = 'rounded-2xl px-4 py-3 text-sm font-bold disabled:opacity-50';
 export default function AdminFotos() {
   const [files, setFiles] = useState<File[]>([]);
@@ -94,20 +94,20 @@ export default function AdminFotos() {
     } catch (error: any) { setMessage(error.message || 'Error al subir las fotos.'); }
     finally { setBusy(false); }
   };
-  return <main className="min-h-screen bg-[#fff9fc] px-4 py-6 text-[#594653] sm:px-8"><div className="mx-auto max-w-5xl space-y-5">
-    <header className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-widest text-[#c17b9d]">Hyuneatelier · biblioteca multimedia</p><h1 className="text-3xl font-black">Tus fotografías ♡</h1><p className="mt-1 text-sm text-[#987f8e]">Selecciona varias fotos de tu teléfono y asígnalas a una publicación.</p></div><Link href="/admin" className={`${btn} border border-[#ead9e3] bg-white`}>← Panel</Link></header>
-    <section className="rounded-3xl bg-white p-5 shadow-sm space-y-4"><div className="flex flex-wrap gap-2"><button type="button" onClick={() => { setScope('SHOP'); setProductId(''); }} className={`${btn} ${scope === 'SHOP' ? 'bg-[#d779a5] text-white' : 'bg-[#fff2f7] text-[#a34f79]'}`}>Shop</button><button type="button" onClick={() => { setScope('GO'); setProductId(''); }} className={`${btn} ${scope === 'GO' ? 'bg-[#d779a5] text-white' : 'bg-[#fff2f7] text-[#a34f79]'}`}>Productos GO</button><button type="button" onClick={() => { setScope('GO_COVER'); setProductId(''); setMode('cover'); }} className={`${btn} ${scope === 'GO_COVER' ? 'bg-[#d779a5] text-white' : 'bg-[#fff2f7] text-[#a34f79]'}`}>Portadas GO</button></div>
+  return <main className="min-h-screen bg-[#FFFFFF] px-4 py-6 text-[#594653] sm:px-8"><div className="mx-auto max-w-5xl space-y-5">
+    <header className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-widest text-[#c17b9d]">Hyuneatelier · biblioteca multimedia</p><h1 className="text-3xl font-black">Tus fotografías ♡</h1><p className="mt-1 text-sm text-[#987f8e]">Selecciona varias fotos de tu teléfono y asígnalas a una publicación.</p></div><Link href="/admin" className={`${btn} border border-[#EEE6EB] bg-white`}>← Panel</Link></header>
+    <section className="rounded-3xl bg-white p-5 shadow-sm space-y-4"><div className="flex flex-wrap gap-2"><button type="button" onClick={() => { setScope('SHOP'); setProductId(''); }} className={`${btn} ${scope === 'SHOP' ? 'bg-[#d779a5] text-white' : 'bg-[#FFF9FB] text-[#a34f79]'}`}>Shop</button><button type="button" onClick={() => { setScope('GO'); setProductId(''); }} className={`${btn} ${scope === 'GO' ? 'bg-[#d779a5] text-white' : 'bg-[#FFF9FB] text-[#a34f79]'}`}>Productos GO</button><button type="button" onClick={() => { setScope('GO_COVER'); setProductId(''); setMode('cover'); }} className={`${btn} ${scope === 'GO_COVER' ? 'bg-[#d779a5] text-white' : 'bg-[#FFF9FB] text-[#a34f79]'}`}>Portadas GO</button></div>
       <div><label className="mb-1 block text-xs font-bold text-[#886b7c]">1. Producto al que quieres asignar las fotos</label><select className={field} value={productId} onChange={(e) => setProductId(e.target.value)}><option value="">Selecciona un producto…</option>{products.map((item) => <option key={item.id} value={item.id}>{item.nombre_producto || item.title || `Producto ${item.id}`}</option>)}</select></div>
       <div><label className="mb-1 block text-xs font-bold text-[#886b7c]">2. ¿Cómo quieres usarlas?</label><select className={field} value={mode} onChange={(e) => setMode(e.target.value as any)}><option value="cover">Primera foto como portada; las demás como galería</option><option value="gallery" disabled={scope === 'GO_COVER'}>Todas como fotos adicionales</option></select></div>
-      <div><label className="mb-1 block text-xs font-bold text-[#886b7c]">3. Selecciona hasta 20 fotos</label><input type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple onChange={(e) => setFiles(Array.from(e.target.files || []))} className="block w-full rounded-2xl border border-dashed border-[#e8cbd9] bg-[#fffafd] p-4 text-sm"/><p className="mt-1 text-xs text-[#987f8e]">No necesitas renombrarlas. Puedes elegirlas directamente de tu galería.</p></div>
-      {files.length > 0 && <div className="rounded-2xl bg-[#fff2f7] p-3 text-xs">{files.length} archivo(s) seleccionados · {files.map((file) => file.name).join(' · ')}</div>}
+      <div><label className="mb-1 block text-xs font-bold text-[#886b7c]">3. Selecciona hasta 20 fotos</label><input type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple onChange={(e) => setFiles(Array.from(e.target.files || []))} className="block w-full rounded-2xl border border-dashed border-[#e8cbd9] bg-[#FFFFFF] p-4 text-sm"/><p className="mt-1 text-xs text-[#987f8e]">No necesitas renombrarlas. Puedes elegirlas directamente de tu galería.</p></div>
+      {files.length > 0 && <div className="rounded-2xl bg-[#FFF9FB] p-3 text-xs">{files.length} archivo(s) seleccionados · {files.map((file) => file.name).join(' · ')}</div>}
       {(selected?.imagen_producto || selected?.imagen_general) && <div className="flex items-center gap-3 rounded-2xl border border-[#f3e5ec] p-3"><img src={selected.imagen_producto || selected.imagen_general} alt="Portada actual" className="h-16 w-16 rounded-xl object-cover"/><div><p className="text-xs font-bold">Portada actual</p><p className="text-xs text-[#987f8e]">{selected.nombre_producto}</p></div></div>}
       <button type="button" disabled={busy || !files.length || !productId} onClick={upload} className={`${btn} w-full bg-[#d779a5] text-white`}>{busy ? 'Subiendo y asignando…' : `Subir y asignar ${files.length || ''} foto(s)`}</button>
-      {message && <p role="status" className="rounded-2xl bg-[#fff2f7] p-3 text-sm">{message}</p>}
+      {message && <p role="status" className="rounded-2xl bg-[#FFF9FB] p-3 text-sm">{message}</p>}
     </section>
     <section className="rounded-3xl bg-white p-5 shadow-sm">
       <div className="mb-3 flex items-center justify-between"><h2 className="font-black">Biblioteca reciente</h2><span className="text-xs text-[#987f8e]">{library.length} fotos</span></div>
-      {scope === 'GO_COVER' && <div className="mb-4 rounded-2xl border border-[#e8c3d5] bg-[#fff2f7] p-3">
+      {scope === 'GO_COVER' && <div className="mb-4 rounded-2xl border border-[#e8c3d5] bg-[#FFF9FB] p-3">
         <p className="text-sm font-bold text-[#8e4568]">Selecciona una imagen de la biblioteca</p>
         <p className="mt-1 text-xs text-[#987f8e]">{selectedLibraryId ? `Foto seleccionada: ${library.find((item) => String(item.id) === String(selectedLibraryId))?.file_name || 'imagen de la biblioteca'}` : 'Todavía no has seleccionado ninguna foto.'}</p>
         <button type="button" disabled={busy || !productId || !selectedLibraryId} onClick={assignExistingPhoto} className={`${btn} mt-3 w-full bg-[#d779a5] text-white`}>
@@ -117,7 +117,7 @@ export default function AdminFotos() {
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {library.slice(0, 32).map((item) => {
           const isSelected = String(selectedLibraryId) === String(item.id);
-          return <button type="button" key={String(item.id)} aria-pressed={isSelected} onClick={() => setSelectedLibraryId(String(item.id))} className={`relative overflow-hidden rounded-2xl border-2 text-left transition ${isSelected ? 'border-[#d779a5] ring-2 ring-[#d779a5] bg-[#fff2f7]' : 'border-[#f3e5ec] hover:border-[#d9a0ba]'}`}>
+          return <button type="button" key={String(item.id)} aria-pressed={isSelected} onClick={() => setSelectedLibraryId(String(item.id))} className={`relative overflow-hidden rounded-2xl border-2 text-left transition ${isSelected ? 'border-[#d779a5] ring-2 ring-[#d779a5] bg-[#FFF9FB]' : 'border-[#f3e5ec] hover:border-[#d9a0ba]'}`}>
             <img src={item.url} alt={item.file_name || 'Foto de la biblioteca'} className="aspect-square w-full object-cover" />
             {isSelected && <span className="absolute right-2 top-2 rounded-full bg-[#d779a5] px-2 py-1 text-xs font-black text-white shadow">✓ Seleccionada</span>}
             <p className="truncate px-2 pt-2 text-[10px] text-[#987f8e]">{item.file_name || 'Imagen sin nombre'}</p>
@@ -125,7 +125,7 @@ export default function AdminFotos() {
           </button>;
         })}
       </div>
-      {library.length === 0 && <p className="rounded-xl bg-[#fff2f7] p-4 text-sm text-[#987f8e]">La biblioteca todavía no contiene fotografías.</p>}
+      {library.length === 0 && <p className="rounded-xl bg-[#FFF9FB] p-4 text-sm text-[#987f8e]">La biblioteca todavía no contiene fotografías.</p>}
     </section>
   </div></main>;
 }

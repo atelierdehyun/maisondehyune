@@ -4,7 +4,7 @@ import Link from 'next/link';
 
 export default function ProxyService() {
   return (
-    <div className="min-h-screen w-full bg-[#FFF0F4] bg-[linear-gradient(to_right,rgba(255,255,255,0.48)_1px,transparent_1px),linear-gradient(to_bottom,rgba(255,255,255,0.48)_1px,transparent_1px)] bg-[size:30px_30px] px-4 pb-28 pt-5 font-sans text-[#594653] antialiased sm:pt-8">
+    <div className="min-h-screen w-full bg-[#FFFFFF] bg-[linear-gradient(to_right,rgba(255,255,255,0.48)_1px,transparent_1px),linear-gradient(to_bottom,rgba(255,255,255,0.48)_1px,transparent_1px)] bg-[size:30px_30px] px-4 pb-28 pt-5 font-sans text-[#594653] antialiased sm:pt-8">
       <div className="mx-auto w-full max-w-5xl">
         <div className="mb-4 flex items-center justify-between">
           <Link href="/" className="inline-flex items-center gap-2 rounded-full border border-[#EBD3E0] bg-white/80 px-4 py-2 text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#A66B8B] transition hover:border-[#D99ABA] hover:text-[#B64F83]">
@@ -16,7 +16,7 @@ export default function ProxyService() {
         </div>
 
         <section className="overflow-hidden rounded-[2rem] border border-[#EBD5E1] bg-white/90 shadow-[0_18px_55px_-35px_rgba(157,91,125,.35)] backdrop-blur">
-          <header className="relative overflow-hidden border-b border-[#F0DFE8] bg-[linear-gradient(115deg,#FFF7FA_0%,#FFFDFB_54%,#F2F8F4_100%)] px-6 py-10 text-center sm:px-10 sm:py-14">
+          <header className="relative overflow-hidden border-b border-[#EEE6EB] bg-[linear-gradient(115deg,#FFF7FA_0%,#FFFDFB_54%,#F2F8F4_100%)] px-6 py-10 text-center sm:px-10 sm:py-14">
             <span className="absolute -left-8 top-4 h-28 w-28 rounded-full bg-[#F8DCE8]/70 blur-2xl" />
             <span className="absolute -right-5 bottom-0 h-32 w-32 rounded-full bg-[#DCE8FA]/70 blur-2xl" />
             <div className="relative">

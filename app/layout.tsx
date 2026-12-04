@@ -9,7 +9,7 @@ export const metadata: Metadata = {
   applicationName: "Hyuneatelier",
   description: "Tienda de photocards, merch oficial y compras grupales de K-pop",
   manifest: "/manifest.json",
-  themeColor: "#F8E5F0",
+  themeColor: "#FFFFFF",
 
   icons: {
     icon: [
@@ -47,7 +47,7 @@ export default function RootLayout({
 }) {
   return (
     <html lang="es">
-      <body className="antialiased min-h-screen bg-[#FFF0F4] bg-[linear-gradient(to_right,rgba(255,255,255,0.4)_1px,transparent_1px),linear-gradient(to_bottom,rgba(255,255,255,0.4)_1px,transparent_1px)] bg-[size:30px_30px] text-zinc-700">
+      <body className="antialiased min-h-screen bg-white text-zinc-700 selection:bg-[#F3DCE6] selection:text-[#493744]">
         <AdminAwareShell>{children}</AdminAwareShell>
 
         <VerificarPerfilModal />

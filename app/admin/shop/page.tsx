@@ -724,9 +724,9 @@ export default function ShopAdmin() {
   const pedidosPorEntregar = pedidosActivosShop.filter((ped) => !['Enviado', 'Entregado'].includes(String(ped.estado_envio || '').trim()));
 
   return (
-    <main className="min-h-screen bg-[#fff9fc] px-3 py-4 pb-24 text-[#594653] sm:px-6 sm:py-6 lg:px-9">
+    <main className="min-h-screen bg-[#FFFFFF] px-3 py-4 pb-24 text-[#594653] sm:px-6 sm:py-6 lg:px-9">
       <div className="mx-auto max-w-[1450px] space-y-4 sm:space-y-6">
-        <header className="flex flex-col items-stretch justify-between gap-4 rounded-[24px] border border-[#f0e3eb] bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:rounded-[28px] sm:p-7">
+        <header className="flex flex-col items-stretch justify-between gap-4 rounded-[24px] border border-[#EEE6EB] bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:rounded-[28px] sm:p-7">
           <div>
             <p className="text-[10px] font-black uppercase tracking-[.22em] text-[#bd83a0]">Hyuneatelier · administración</p>
             <h1 className="mt-1 text-2xl font-black sm:text-3xl">Hyuneatelier Shop 🛍️</h1>
@@ -736,7 +736,7 @@ export default function ShopAdmin() {
           <div className="grid grid-cols-3 gap-2 sm:flex sm:flex-wrap">
             <Link href="/admin" className="rounded-xl border border-[#efdfE8] px-2 py-3 text-center text-xs font-bold sm:px-4 sm:py-2.5 sm:text-sm">← Dashboard</Link>
             <Link href="/shop" target="_blank" className="rounded-xl border border-[#efdfE8] px-2 py-3 text-center text-xs font-bold text-[#a4567d] sm:px-4 sm:py-2.5 sm:text-sm">Ver tienda ↗</Link>
-            <button onClick={load} disabled={busy || saving} className="rounded-xl bg-[#f8e8f0] px-2 py-3 text-center text-xs font-bold text-[#a4567d] disabled:opacity-50 sm:px-4 sm:py-2.5 sm:text-sm">↻ Actualizar</button>
+            <button onClick={load} disabled={busy || saving} className="rounded-xl bg-[#F9EDF2] px-2 py-3 text-center text-xs font-bold text-[#a4567d] disabled:opacity-50 sm:px-4 sm:py-2.5 sm:text-sm">↻ Actualizar</button>
           </div>
         </header>
 
@@ -744,14 +744,14 @@ export default function ShopAdmin() {
           <button
             type="button"
             onClick={() => setVistaShop('catalogo')}
-            className={`min-h-12 rounded-2xl px-2 py-3 text-xs font-black transition sm:px-4 sm:text-sm ${vistaShop === 'catalogo' ? 'bg-[#b34c80] text-white shadow-sm' : 'bg-white border border-[#f0e3eb] text-[#8e4e70]'}`}
+            className={`min-h-12 rounded-2xl px-2 py-3 text-xs font-black transition sm:px-4 sm:text-sm ${vistaShop === 'catalogo' ? 'bg-[#b34c80] text-white shadow-sm' : 'bg-white border border-[#EEE6EB] text-[#8e4e70]'}`}
           >
             🛍️ Catálogo ({items.length})
           </button>
           <button
             type="button"
             onClick={() => setVistaShop('pedidos')}
-            className={`min-h-12 rounded-2xl px-2 py-3 text-xs font-black transition sm:px-4 sm:text-sm ${vistaShop === 'pedidos' ? 'bg-[#b34c80] text-white shadow-sm' : 'bg-white border border-[#f0e3eb] text-[#8e4e70]'}`}
+            className={`min-h-12 rounded-2xl px-2 py-3 text-xs font-black transition sm:px-4 sm:text-sm ${vistaShop === 'pedidos' ? 'bg-[#b34c80] text-white shadow-sm' : 'bg-white border border-[#EEE6EB] text-[#8e4e70]'}`}
           >
             📋 Pedidos Shop ({pedidosShop.length})
           </button>
@@ -765,7 +765,7 @@ export default function ShopAdmin() {
               { label: 'Pagados', value: pedidosPagadosShop, icon: '💳', tone: 'bg-[#f0faf4]' },
               { label: 'Por entregar', value: pedidosPorEntregar.length, icon: '🚚', tone: 'bg-[#f4f3ff]' },
             ].map((stat) => (
-              <article key={stat.label} className={`${stat.tone} rounded-2xl border border-[#f0e3eb] p-3 sm:rounded-3xl sm:p-4`}>
+              <article key={stat.label} className={`${stat.tone} rounded-2xl border border-[#EEE6EB] p-3 sm:rounded-3xl sm:p-4`}>
                 <p className="text-[11px] font-semibold text-[#987f8e]">{stat.icon} {stat.label}</p>
                 <p className="mt-1 text-2xl font-black tabular-nums sm:text-3xl">{stat.value}</p>
               </article>
@@ -777,7 +777,7 @@ export default function ShopAdmin() {
         {notice && <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">{notice}</div>}
 
         {vistaShop === 'catalogo' && (
-          <section className="rounded-[24px] border border-[#f0e3eb] bg-white p-3 sm:rounded-[28px] sm:p-7 space-y-4 sm:space-y-5">
+          <section className="rounded-[24px] border border-[#EEE6EB] bg-white p-3 sm:rounded-[28px] sm:p-7 space-y-4 sm:space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-xl font-black sm:text-2xl">Tu catálogo visual</h2>
@@ -789,12 +789,12 @@ export default function ShopAdmin() {
             </div>
 
             <div className="grid gap-3 md:grid-cols-[1fr_220px_190px]">
-              <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar producto, grupo, integrante o PC…" className="min-w-0 rounded-2xl border border-[#eee3eb] bg-[#fffafd] px-4 py-3 text-sm outline-none" />
-              <select value={groupFilter} onChange={(e) => setGroupFilter(e.target.value)} className="rounded-2xl border border-[#eee3eb] bg-white px-4 py-3 text-sm outline-none">
+              <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar producto, grupo, integrante o PC…" className="min-w-0 rounded-2xl border border-[#EEE6EB] bg-[#FFFFFF] px-4 py-3 text-sm outline-none" />
+              <select value={groupFilter} onChange={(e) => setGroupFilter(e.target.value)} className="rounded-2xl border border-[#EEE6EB] bg-white px-4 py-3 text-sm outline-none">
                 <option value="TODOS">Todos los grupos</option>
                 {groups.map((group) => <option key={group} value={group}>{group}</option>)}
               </select>
-              <select value={stockFilter} onChange={(e) => setStockFilter(e.target.value)} className="rounded-2xl border border-[#eee3eb] bg-white px-4 py-3 text-sm outline-none">
+              <select value={stockFilter} onChange={(e) => setStockFilter(e.target.value)} className="rounded-2xl border border-[#EEE6EB] bg-white px-4 py-3 text-sm outline-none">
                 <option value="TODOS">Todo el inventario</option>
                 <option value="DISPONIBLE">Con stock</option>
                 <option value="AGOTADO">Agotados</option>
@@ -806,7 +806,7 @@ export default function ShopAdmin() {
                 const stock = Number(item.cantidad_disponible || 0);
                 const vars = Array.isArray(item.variantes) ? item.variantes : [];
                 return (
-                  <article key={item.id || idx} className="rounded-3xl border border-[#f0e3eb] bg-[#fffcfd] overflow-hidden flex flex-col justify-between shadow-sm">
+                  <article key={item.id || idx} className="rounded-3xl border border-[#EEE6EB] bg-[#FFFFFF] overflow-hidden flex flex-col justify-between shadow-sm">
                     <div>
                       <div className="relative h-60 bg-white border-b border-[#f5eaf0] flex items-center justify-center p-3 sm:h-52">
                         {item.imagen_producto ? (
@@ -861,7 +861,7 @@ export default function ShopAdmin() {
 
                                       <div className="p-3 pt-0 space-y-2 sm:p-4 sm:pt-0">
                     <div className="flex gap-2">
-                      <button onClick={() => openEdit(item)} disabled={saving} className="min-h-11 flex-1 rounded-xl bg-[#f8e8f0] hover:bg-[#f0d5e3] py-2.5 text-xs font-black text-[#a4567d]">✏️ Editar</button>
+                      <button onClick={() => openEdit(item)} disabled={saving} className="min-h-11 flex-1 rounded-xl bg-[#F9EDF2] hover:bg-[#f0d5e3] py-2.5 text-xs font-black text-[#a4567d]">✏️ Editar</button>
                       <button onClick={() => deleteProduct(item)} disabled={saving} className="min-h-11 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-bold text-rose-600">🗑️</button>
                     </div>
                   </div>
@@ -872,7 +872,7 @@ export default function ShopAdmin() {
           </section>
         )}
         {vistaShop === 'pedidos' && (
-          <section className="rounded-[28px] border border-[#f0e3eb] bg-white p-5 sm:p-7 space-y-4">
+          <section className="rounded-[28px] border border-[#EEE6EB] bg-white p-5 sm:p-7 space-y-4">
             {(() => {
               const agrupados: Record<string, { correo: string; pedidos: any[]; total: number; pagado: boolean }> = {};
               pedidosShop.forEach((ped) => {
@@ -901,7 +901,7 @@ export default function ShopAdmin() {
                         const proofsCliente = comprobantesShop.filter((c) => String(c.owner_email || '').toLowerCase().trim() === correo);
 
                         return (
-                          <article key={correo} className="rounded-3xl border border-[#f0e3eb] bg-[#fffcfd] p-4 space-y-3">
+                          <article key={correo} className="rounded-3xl border border-[#EEE6EB] bg-[#FFFFFF] p-4 space-y-3">
                             <div className="flex justify-between items-start gap-2 border-b pb-2.5">
                               <div>
                                 <button
@@ -1048,7 +1048,7 @@ export default function ShopAdmin() {
                   return (
                     <div className="space-y-4">
                       <div className="grid grid-cols-3 gap-2">
-                        <div className="rounded-2xl bg-[#fff7fa] border border-pink-100 p-3 text-center">
+                        <div className="rounded-2xl bg-[#FFF9FB] border border-pink-100 p-3 text-center">
                           <p className="text-base font-black text-zinc-900">${totalGlobal.toFixed(2)}</p>
                           <p className="text-[10px] font-bold uppercase text-zinc-400">Total pedidos</p>
                         </div>
@@ -1065,7 +1065,7 @@ export default function ShopAdmin() {
                       <div className="space-y-2">
                         <p className="text-xs font-black text-zinc-800">📦 Todos sus GOs y compras en Shop ({perfilModalShop.items.length})</p>
                         {perfilModalShop.items.map((it, idx) => (
-                          <div key={idx} className="rounded-2xl border p-3 flex items-center justify-between gap-3 bg-[#fffcfd]">
+                          <div key={idx} className="rounded-2xl border p-3 flex items-center justify-between gap-3 bg-[#FFFFFF]">
                             <div className="flex items-center gap-3 min-w-0">
                                                             {it.imagenUrl ? (
                                 <img
@@ -1105,7 +1105,7 @@ export default function ShopAdmin() {
       </div>
       {showForm && (
         <div className="fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-[#352532]/40 p-0 backdrop-blur-sm sm:items-center sm:p-3">
-          <div className="my-auto w-full max-w-2xl rounded-t-[28px] border border-[#f0e3eb] bg-white p-4 pb-8 shadow-2xl sm:rounded-[28px] sm:p-7 max-h-[94vh] overflow-y-auto">
+          <div className="my-auto w-full max-w-2xl rounded-t-[28px] border border-[#EEE6EB] bg-white p-4 pb-8 shadow-2xl sm:rounded-[28px] sm:p-7 max-h-[94vh] overflow-y-auto">
                         <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="text-[10px] font-black uppercase tracking-[.2em] text-[#bd83a0]">Hyuneatelier Shop</p>
@@ -1121,34 +1121,34 @@ export default function ShopAdmin() {
             <div className="mt-5 grid gap-4 sm:grid-cols-2">
               <label className="sm:col-span-2">
                 <span className="mb-1.5 block text-xs font-bold">Nombre del producto o set *</span>
-                <input value={form.nombre_producto} onChange={(e) => setForm({ ...form, nombre_producto: e.target.value })} className="w-full rounded-xl border border-[#eee3eb] px-4 py-3 text-sm" />
+                <input value={form.nombre_producto} onChange={(e) => setForm({ ...form, nombre_producto: e.target.value })} className="w-full rounded-xl border border-[#EEE6EB] px-4 py-3 text-sm" />
               </label>
               <label>
                 <span className="mb-1.5 block text-xs font-bold">Grupo *</span>
-                <input value={form.grupo} onChange={(e) => setForm({ ...form, grupo: e.target.value })} className="w-full rounded-xl border border-[#eee3eb] px-4 py-3 text-sm" />
+                <input value={form.grupo} onChange={(e) => setForm({ ...form, grupo: e.target.value })} className="w-full rounded-xl border border-[#EEE6EB] px-4 py-3 text-sm" />
               </label>
               <label>
                 <span className="mb-1.5 block text-xs font-bold">Integrante (si es individual)</span>
-                <input value={form.integrante} onChange={(e) => setForm({ ...form, integrante: e.target.value })} className="w-full rounded-xl border border-[#eee3eb] px-4 py-3 text-sm" />
+                <input value={form.integrante} onChange={(e) => setForm({ ...form, integrante: e.target.value })} className="w-full rounded-xl border border-[#EEE6EB] px-4 py-3 text-sm" />
               </label>
               <label>
                 <span className="mb-1.5 block text-xs font-bold">Precio base (USD)</span>
-                <input type="number" min="0" step="0.01" value={form.precio} onChange={(e) => setForm({ ...form, precio: e.target.value })} className="w-full rounded-xl border border-[#eee3eb] px-4 py-3 text-sm" />
+                <input type="number" min="0" step="0.01" value={form.precio} onChange={(e) => setForm({ ...form, precio: e.target.value })} className="w-full rounded-xl border border-[#EEE6EB] px-4 py-3 text-sm" />
               </label>
               <label>
                 <span className="mb-1.5 block text-xs font-bold">Stock (si no tiene variantes)</span>
-                <input type="number" min="0" step="1" value={form.cantidad_disponible} onChange={(e) => setForm({ ...form, cantidad_disponible: e.target.value })} className="w-full rounded-xl border border-[#eee3eb] px-4 py-3 text-sm" />
+                <input type="number" min="0" step="1" value={form.cantidad_disponible} onChange={(e) => setForm({ ...form, cantidad_disponible: e.target.value })} className="w-full rounded-xl border border-[#EEE6EB] px-4 py-3 text-sm" />
               </label>
               <label className="sm:col-span-2">
                 <span className="mb-1.5 block text-xs font-bold">Era / serie</span>
-                <input value={form.era} onChange={(e) => setForm({ ...form, era: e.target.value })} className="w-full rounded-xl border border-[#eee3eb] px-4 py-3 text-sm" />
+                <input value={form.era} onChange={(e) => setForm({ ...form, era: e.target.value })} className="w-full rounded-xl border border-[#EEE6EB] px-4 py-3 text-sm" />
               </label>
               <label className="sm:col-span-2">
                 <span className="mb-1.5 block text-xs font-bold">Descripción</span>
-                <textarea value={form.descripcion} onChange={(e) => setForm({ ...form, descripcion: e.target.value })} rows={2} className="w-full rounded-xl border border-[#eee3eb] px-4 py-3 text-sm" />
+                <textarea value={form.descripcion} onChange={(e) => setForm({ ...form, descripcion: e.target.value })} rows={2} className="w-full rounded-xl border border-[#EEE6EB] px-4 py-3 text-sm" />
               </label>
 
-              <section className="sm:col-span-2 rounded-2xl border border-[#f0e3eb] bg-[#fffafd] p-4 space-y-3">
+              <section className="sm:col-span-2 rounded-2xl border border-[#EEE6EB] bg-[#FFFFFF] p-4 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <h3 className="font-black text-[#594653]">PCs del Set / Variantes individuales</h3>
@@ -1157,7 +1157,7 @@ export default function ShopAdmin() {
                   <button type="button" onClick={addVariant} className="rounded-xl bg-[#b34c80] px-4 py-2 text-xs font-bold text-white shrink-0">+ Añadir PC</button>
                 </div>
                 {variants.map((variant, index) => (
-                  <div key={index} className="rounded-xl border border-[#f0e3eb] bg-white p-3 space-y-2">
+                  <div key={index} className="rounded-xl border border-[#EEE6EB] bg-white p-3 space-y-2">
                     <div className="flex justify-between items-center">
                       <p className="text-xs font-black text-[#a4567d]">PC / Variante {index + 1}</p>
                       <button type="button" onClick={() => removeVariant(index)} className="text-xs font-bold text-rose-500">Eliminar</button>
@@ -1168,7 +1168,7 @@ export default function ShopAdmin() {
                       <input type="number" min="0" step="0.01" value={variant.precio} onChange={(e) => updateVariant(index, 'precio', e.target.value)} placeholder="Precio ($)" className="rounded-xl border px-3 py-2 text-xs font-bold" />
                       <input type="number" min="0" step="1" value={variant.stock} onChange={(e) => updateVariant(index, 'stock', e.target.value)} placeholder="Stock" className="rounded-xl border px-3 py-2 text-xs font-bold" />
                     </div>
-                    <label className="flex cursor-pointer items-center justify-center rounded-xl border border-dashed border-[#d9a6bf] bg-[#fff7fb] px-3 py-2 text-xs font-semibold text-[#a64d78]">
+                    <label className="flex cursor-pointer items-center justify-center rounded-xl border border-dashed border-[#d9a6bf] bg-[#FFF9FB] px-3 py-2 text-xs font-semibold text-[#a64d78]">
                       <input
                         type="file"
                         accept="image/*"
@@ -1189,7 +1189,7 @@ export default function ShopAdmin() {
 
               <div className="sm:col-span-2 space-y-2">
                 <span className="block text-xs font-bold">Imagen principal (foto general del set o producto)</span>
-                <label className="flex cursor-pointer items-center justify-center rounded-xl border border-dashed border-[#d9a6bf] bg-[#fff7fb] px-4 py-4 text-sm font-semibold text-[#a64d78]">
+                <label className="flex cursor-pointer items-center justify-center rounded-xl border border-dashed border-[#d9a6bf] bg-[#FFF9FB] px-4 py-4 text-sm font-semibold text-[#a64d78]">
                   <input
                     type="file"
                     accept="image/*"
@@ -1208,7 +1208,7 @@ export default function ShopAdmin() {
             </div>
 
             <div className="mt-6 flex justify-end gap-2">
-              <button onClick={() => setShowForm(false)} disabled={saving} className="rounded-xl border border-[#eee3eb] px-5 py-3 text-sm font-bold">Cancelar</button>
+              <button onClick={() => setShowForm(false)} disabled={saving} className="rounded-xl border border-[#EEE6EB] px-5 py-3 text-sm font-bold">Cancelar</button>
               <button onClick={saveProduct} disabled={saving} className="rounded-xl bg-[#b34c80] px-5 py-3 text-sm font-black text-white disabled:opacity-50">
                 {saving ? 'Guardando…' : editing ? 'Guardar cambios' : 'Agregar producto'}
               </button>

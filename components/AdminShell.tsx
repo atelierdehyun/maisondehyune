@@ -17,8 +17,8 @@ export default function AdminShell({ children, pagosPendientes = 0, enviosPendie
   const badge = (key?: 'pagos' | 'envios') => (key === 'pagos' ? pagosPendientes : key === 'envios' ? enviosPendientes : 0);
 
   return (
-    <div className="min-h-screen bg-[#fff9fc] pb-24 text-[#594653] lg:pb-10">
-      <header className="sticky top-0 z-30 border-b border-[#f2dce8] bg-[#fffcfe]/95 backdrop-blur-md lg:hidden">
+    <div className="min-h-screen bg-[#FFFFFF] pb-24 text-[#594653] lg:pb-10">
+      <header className="sticky top-0 z-30 border-b border-[#EEE6EB] bg-[#FFFFFF]/95 backdrop-blur-md lg:hidden">
         <div className="flex items-center justify-between px-4 py-3">
           <Link href="/admin" className="font-serif text-lg font-black text-[#493744]">
             maison de hyune <span className="text-[#d982a7]">✦</span>
@@ -28,14 +28,14 @@ export default function AdminShell({ children, pagosPendientes = 0, enviosPendie
             <Link href="/admin/shop" className="rounded-full border border-[#eadce5] bg-white px-2.5 py-1.5 text-[10px] font-extrabold text-[#705d69]">
               Shop
             </Link>
-            <Link href="/mi-escritorio?preview=1" className="rounded-full border border-[#ebc9d9] bg-[#fff5f8] px-3 py-1.5 text-[10px] font-extrabold text-[#a44e78]">
+            <Link href="/mi-escritorio?preview=1" className="rounded-full border border-[#EADDE5] bg-[#FFF9FB] px-3 py-1.5 text-[10px] font-extrabold text-[#a44e78]">
               Vista Joiner ↗
             </Link>
           </div>
         </div>
       </header>
       <div className="mx-auto flex max-w-[1440px]">
-        <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-[#f2dce8] bg-[#fffcfe] p-5 lg:flex">
+        <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-[#EEE6EB] bg-[#FFFFFF] p-5 lg:flex">
           <div className="mb-7">
             <p className="font-serif text-2xl font-black">maison de hyune ✦</p>
             <p className="text-[10px] font-black uppercase tracking-[.22em] text-[#b9688d]">admin workspace</p>
@@ -54,7 +54,7 @@ export default function AdminShell({ children, pagosPendientes = 0, enviosPendie
                   key={item.href}
                   href={item.href}
                   className={`flex items-center justify-between rounded-2xl px-3.5 py-3 text-sm font-bold ${
-                    active ? 'bg-[#fceaf2] text-[#a44e78]' : 'text-[#705d69] hover:bg-[#fff5fa]'
+                    active ? 'bg-[#F9EDF2] text-[#a44e78]' : 'text-[#705d69] hover:bg-[#FFF9FB]'
                   }`}
                 >
                   <span className="flex items-center gap-3">
@@ -66,7 +66,7 @@ export default function AdminShell({ children, pagosPendientes = 0, enviosPendie
               );
             })}
           </nav>
-          <Link href="/" className="border-t border-[#f2dce8] pt-4 text-xs font-bold text-[#967e8d]">
+          <Link href="/" className="border-t border-[#EEE6EB] pt-4 text-xs font-bold text-[#967e8d]">
             ← Ver tienda pública
           </Link>
         </aside>
@@ -81,7 +81,7 @@ export default function AdminShell({ children, pagosPendientes = 0, enviosPendie
               key={item.href}
               href={item.href}
               className={`relative flex min-h-[54px] flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-bold ${
-                active ? 'bg-[#fceaf2] text-[#a44e78]' : 'text-[#927f8b]'
+                active ? 'bg-[#F9EDF2] text-[#a44e78]' : 'text-[#927f8b]'
               }`}
             >
               <span className="text-xl leading-6">{item.icon}</span>

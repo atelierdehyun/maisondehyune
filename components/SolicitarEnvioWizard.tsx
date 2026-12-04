@@ -213,10 +213,10 @@ export default function SolicitarEnvioWizard({
             key={st.n}
             className={`flex flex-col items-center rounded-2xl py-2 text-center border ${
               paso === st.n
-                ? 'border-[#D982A7] bg-[#FCEAF2] text-[#B9688D]'
+                ? 'border-[#D982A7] bg-[#F9EDF2] text-[#B9688D]'
                 : paso > st.n
                 ? 'border-[#CFE6D9] bg-[#F0FAF4] text-[#57927E]'
-                : 'border-[#F0DFE8] bg-[#FFF9FC] text-[#967E8D]'
+                : 'border-[#EEE6EB] bg-[#FFFFFF] text-[#967E8D]'
             }`}
           >
             <span className="text-xs font-black">{paso > st.n ? '✓' : st.n}</span>
@@ -230,28 +230,28 @@ export default function SolicitarEnvioWizard({
             <button
               type="button"
               onClick={() => setEsCompartido(false)}
-              className={`rounded-2xl py-2.5 text-xs font-extrabold border ${!esCompartido ? 'bg-[#78A997] text-white border-[#78A997]' : 'bg-[#FFF9FC] text-[#5B7466] border-[#E4EDE7]'}`}
+              className={`rounded-2xl py-2.5 text-xs font-extrabold border ${!esCompartido ? 'bg-[#78A997] text-white border-[#78A997]' : 'bg-[#FFFFFF] text-[#5B7466] border-[#E4EDE7]'}`}
             >
               🚚 Envío individual
             </button>
             <button
               type="button"
               onClick={() => setEsCompartido(true)}
-              className={`rounded-2xl py-2.5 text-xs font-extrabold border ${esCompartido ? 'bg-[#D982A7] text-white border-[#D982A7]' : 'bg-[#FFF9FC] text-[#94798A] border-[#F0DFE8]'}`}
+              className={`rounded-2xl py-2.5 text-xs font-extrabold border ${esCompartido ? 'bg-[#D982A7] text-white border-[#D982A7]' : 'bg-[#FFFFFF] text-[#94798A] border-[#EEE6EB]'}`}
             >
               🤝 Envío compartido
             </button>
           </div>
 
           {esCompartido && (
-            <div className="rounded-2xl border border-[#F0D7E4] bg-[#FCEAF2]/60 p-3.5 space-y-1.5">
+            <div className="rounded-2xl border border-[#EEE6EB] bg-[#F9EDF2]/60 p-3.5 space-y-1.5">
               <label className="text-[11px] font-black text-[#B9688D]">Correo o @instagram de tu compañera *</label>
               <input
                 type="text"
                 placeholder="Ej. @amiga_skz o amiga@gmail.com"
                 value={companeraInput}
                 onChange={(e) => setCompaneraInput(e.target.value)}
-                className="w-full rounded-xl border border-[#EBC9D9] bg-white px-3 py-2.5 text-xs font-bold"
+                className="w-full rounded-xl border border-[#EADDE5] bg-white px-3 py-2.5 text-xs font-bold"
               />
               <p className="text-[10px] text-[#806B79]">Ella deberá aceptar la invitación desde su escritorio.</p>
             </div>
@@ -263,21 +263,21 @@ export default function SolicitarEnvioWizard({
               <button
                 type="button"
                 onClick={() => setFiltroItems('bodega')}
-                className={`rounded-full py-2 text-xs font-extrabold ${filtroItems === 'bodega' ? 'bg-[#D982A7] text-white' : 'bg-[#FFF5F8] text-[#94798A]'}`}
+                className={`rounded-full py-2 text-xs font-extrabold ${filtroItems === 'bodega' ? 'bg-[#D982A7] text-white' : 'bg-[#FFF9FB] text-[#94798A]'}`}
               >
                 En bodega ({itemsEnBodega.length})
               </button>
               <button
                 type="button"
                 onClick={() => setFiltroItems('todos')}
-                className={`rounded-full py-2 text-xs font-extrabold ${filtroItems === 'todos' ? 'bg-[#D982A7] text-white' : 'bg-[#FFF5F8] text-[#94798A]'}`}
+                className={`rounded-full py-2 text-xs font-extrabold ${filtroItems === 'todos' ? 'bg-[#D982A7] text-white' : 'bg-[#FFF9FB] text-[#94798A]'}`}
               >
                 Todos ({todosLosItems.length})
               </button>
             </div>
 
             {listaVisible.length === 0 ? (
-              <p className="rounded-2xl bg-[#FFF9FC] p-4 text-center text-xs text-[#967E8D]">No hay artículos disponibles aquí.</p>
+              <p className="rounded-2xl bg-[#FFFFFF] p-4 text-center text-xs text-[#967E8D]">No hay artículos disponibles aquí.</p>
             ) : (
               <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
                 {listaVisible.map((it) => {
@@ -288,10 +288,10 @@ export default function SolicitarEnvioWizard({
                       key={it.idUnico}
                       className={`flex items-center gap-3 rounded-2xl border p-3 text-xs ${
                         !enBodega
-                          ? 'border-[#F0DFE8] bg-zinc-50/70 opacity-60 cursor-not-allowed'
+                          ? 'border-[#EEE6EB] bg-zinc-50/70 opacity-60 cursor-not-allowed'
                           : marcado
-                          ? 'border-[#D982A7] bg-[#FCEAF2]/50 cursor-pointer'
-                          : 'border-[#F0DFE8] bg-white cursor-pointer'
+                          ? 'border-[#D982A7] bg-[#F9EDF2]/50 cursor-pointer'
+                          : 'border-[#EEE6EB] bg-white cursor-pointer'
                       }`}
                     >
                       <input
@@ -304,7 +304,7 @@ export default function SolicitarEnvioWizard({
                       {it.imagenUrl ? (
                         <img src={it.imagenUrl} alt="" className="h-11 w-11 rounded-xl object-contain border bg-white shrink-0" />
                       ) : (
-                        <span className="grid h-11 w-11 place-items-center rounded-xl bg-[#FCEAF2] text-base shrink-0">
+                        <span className="grid h-11 w-11 place-items-center rounded-xl bg-[#F9EDF2] text-base shrink-0">
                           {it.origen === 'SHOP' ? '🛍️' : '📦'}
                         </span>
                       )}
@@ -365,7 +365,7 @@ export default function SolicitarEnvioWizard({
             )}
           </div>
 
-          <div className="flex items-center justify-between rounded-2xl bg-[#FCEAF2] px-4 py-3 text-xs">
+          <div className="flex items-center justify-between rounded-2xl bg-[#F9EDF2] px-4 py-3 text-xs">
             <span className="font-bold text-[#493744]">Artículos seleccionados</span>
             <span className="font-black text-[#B9688D]">{itemsElegidos.length + externosLimpios.length} artículos</span>
           </div>
@@ -389,12 +389,12 @@ export default function SolicitarEnvioWizard({
       )}
       {paso === 2 && (
         <div className="space-y-4 text-xs">
-          <div className="rounded-2xl border border-[#F0DFE8] bg-[#FFF9FC] p-3.5 space-y-2.5">
+          <div className="rounded-2xl border border-[#EEE6EB] bg-[#FFFFFF] p-3.5 space-y-2.5">
             <p className="font-black text-[#493744]">2. Datos del joiner (quien solicita)</p>
-            <input type="text" placeholder="Nombre del joiner *" value={joinerNombre} onChange={(e) => setJoinerNombre(e.target.value)} className="w-full rounded-xl border border-[#EADDE5] bg-white px-3 py-2.5" />
+            <input type="text" placeholder="Nombre del joiner *" value={joinerNombre} onChange={(e) => setJoinerNombre(e.target.value)} className="w-full rounded-xl border border-[#EEE6EB] bg-white px-3 py-2.5" />
             <div className="grid grid-cols-2 gap-2">
-              <input type="tel" placeholder="Teléfono del joiner *" value={joinerTelefono} onChange={(e) => setJoinerTelefono(e.target.value)} className="rounded-xl border border-[#EADDE5] bg-white px-3 py-2.5" />
-              <input type="text" placeholder="@instagram *" value={joinerInstagram} onChange={(e) => setJoinerInstagram(e.target.value)} className="rounded-xl border border-[#EADDE5] bg-white px-3 py-2.5" />
+              <input type="tel" placeholder="Teléfono del joiner *" value={joinerTelefono} onChange={(e) => setJoinerTelefono(e.target.value)} className="rounded-xl border border-[#EEE6EB] bg-white px-3 py-2.5" />
+              <input type="text" placeholder="@instagram *" value={joinerInstagram} onChange={(e) => setJoinerInstagram(e.target.value)} className="rounded-xl border border-[#EEE6EB] bg-white px-3 py-2.5" />
             </div>
           </div>
 
@@ -423,7 +423,7 @@ export default function SolicitarEnvioWizard({
                     type="button"
                     onClick={() => setZonaSeleccionada(z)}
                     className={`rounded-2xl border p-3 text-center transition ${
-                      activo ? 'border-[#78A997] bg-[#F0FAF4] text-[#435B4E] shadow-sm' : 'border-[#F0DFE8] bg-white text-[#806B79]'
+                      activo ? 'border-[#78A997] bg-[#F0FAF4] text-[#435B4E] shadow-sm' : 'border-[#EEE6EB] bg-white text-[#806B79]'
                     }`}
                   >
                     <p className="font-extrabold">{z.label}</p>
@@ -435,7 +435,7 @@ export default function SolicitarEnvioWizard({
             <p className="text-[10px] text-[#806B79]">ℹ️ El costo del envío se paga por separado y debe adjuntarse su comprobante.</p>
           </div>
 
-          <div className="rounded-2xl border border-[#F0DFE8] bg-[#FFF9FC] p-3.5 space-y-1.5">
+          <div className="rounded-2xl border border-[#EEE6EB] bg-[#FFFFFF] p-3.5 space-y-1.5">
             <label className="font-black text-[#493744] block">Comprobante del envío *</label>
             <input
               type="file"
@@ -453,12 +453,12 @@ export default function SolicitarEnvioWizard({
               placeholder="Ej. Entregar después de las 17h, dejar en recepción, etc."
               value={notasEntrega}
               onChange={(e) => setNotasEntrega(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-[#EADDE5] px-3 py-2.5"
+              className="mt-1 w-full rounded-xl border border-[#EEE6EB] px-3 py-2.5"
             />
           </div>
 
           <div className="grid grid-cols-2 gap-2 pt-1">
-            <button type="button" onClick={() => setPaso(1)} className="rounded-full border border-[#EADDE5] py-3 font-extrabold text-[#806B79]">
+            <button type="button" onClick={() => setPaso(1)} className="rounded-full border border-[#EEE6EB] py-3 font-extrabold text-[#806B79]">
               ‹ Atrás
             </button>
             <button
@@ -482,7 +482,7 @@ export default function SolicitarEnvioWizard({
         <div className="space-y-4 text-xs">
           <h3 className="text-sm font-black text-[#493744]">3. Revisa y confirma tu solicitud</h3>
 
-          <div className="rounded-2xl border border-[#F0DFE8] bg-[#FFF9FC] p-3.5 space-y-1.5">
+          <div className="rounded-2xl border border-[#EEE6EB] bg-[#FFFFFF] p-3.5 space-y-1.5">
             <p className="font-black text-[#B9688D]">📦 Artículos a enviar ({itemsElegidos.length + externosLimpios.length})</p>
             {itemsElegidos.map((it) => (
               <p key={it.idUnico} className="text-[#493744]">• [{it.origen}] {it.productoNombre} ({it.detalleSlot})</p>
@@ -492,7 +492,7 @@ export default function SolicitarEnvioWizard({
             ))}
           </div>
 
-          <div className="rounded-2xl border border-[#F0DFE8] bg-white p-3.5 space-y-1">
+          <div className="rounded-2xl border border-[#EEE6EB] bg-white p-3.5 space-y-1">
             <p className="font-black text-[#493744]">👤 Datos del joiner (solicitante)</p>
             <p className="text-[#806B79]">{joinerNombre} · {joinerTelefono} · {joinerInstagram || usuarioEmail}</p>
           </div>
@@ -503,12 +503,12 @@ export default function SolicitarEnvioWizard({
             <p className="text-[#5B7466]">{destCiudad} — {destDireccion}</p>
           </div>
 
-          <div className="flex items-center justify-between rounded-2xl border border-[#F0DFE8] bg-white p-3.5">
+          <div className="flex items-center justify-between rounded-2xl border border-[#EEE6EB] bg-white p-3.5">
             <span className="font-black text-[#493744]">Zona y costo de envío ({zonaSeleccionada.label})</span>
             <span className="text-sm font-black text-[#B9688D]">${zonaSeleccionada.precio.toFixed(2)}</span>
           </div>
 
-          <div className="rounded-2xl border border-[#F0DFE8] bg-white p-3.5 space-y-1">
+          <div className="rounded-2xl border border-[#EEE6EB] bg-white p-3.5 space-y-1">
             <p className="font-black text-[#493744]">🧾 Comprobante adjunto</p>
             <p className="text-[#57927E] font-bold">✓ {comprobanteEnvioFile?.name}</p>
             {notasEntrega.trim() && <p className="text-[#806B79] pt-1">Nota: {notasEntrega.trim()}</p>}
@@ -519,7 +519,7 @@ export default function SolicitarEnvioWizard({
           </p>
 
           <div className="grid grid-cols-2 gap-2 pt-1">
-            <button type="button" onClick={() => setPaso(2)} className="rounded-full border border-[#EADDE5] py-3 font-extrabold text-[#806B79]">
+            <button type="button" onClick={() => setPaso(2)} className="rounded-full border border-[#EEE6EB] py-3 font-extrabold text-[#806B79]">
               ‹ Atrás
             </button>
             <button

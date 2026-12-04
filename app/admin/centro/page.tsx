@@ -499,20 +499,20 @@ export default function PagosAdminPage() {
 
   return (
     <div className="min-h-screen bg-[#fdf7fa] text-[#4f3d49] flex flex-col lg:flex-row">
-      <aside className="w-full lg:w-60 shrink-0 border-b lg:border-b-0 lg:border-r border-[#f0e3eb] bg-white px-5 py-5 flex flex-col justify-between">
+      <aside className="w-full lg:w-60 shrink-0 border-b lg:border-b-0 lg:border-r border-[#EEE6EB] bg-white px-5 py-5 flex flex-col justify-between">
         <div>
           <div className="mb-6">
             <p className="font-serif text-xl font-black tracking-tight text-[#493843]">maison de hyune <span className="text-[#d685ad]">✦</span></p>
             <p className="text-[10px] font-black uppercase tracking-[.22em] text-[#b16d90]">admin</p>
           </div>
           <nav className="flex lg:flex-col gap-1.5 overflow-x-auto pb-1 lg:pb-0 text-xs font-extrabold">
-            <Link href="/admin" className="flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-[#7a6773] hover:bg-[#faf0f5] shrink-0">
+            <Link href="/admin" className="flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-[#7a6773] hover:bg-[#F8F6F7] shrink-0">
               <span>🏠</span> Inicio
             </Link>
-            <Link href="/admin/shop" className="flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-[#7a6773] hover:bg-[#faf0f5] shrink-0">
+            <Link href="/admin/shop" className="flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-[#7a6773] hover:bg-[#F8F6F7] shrink-0">
               <span>🛍️</span> Tienda
             </Link>
-            <Link href="/admin/gos" className="flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-[#7a6773] hover:bg-[#faf0f5] shrink-0">
+            <Link href="/admin/gos" className="flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-[#7a6773] hover:bg-[#F8F6F7] shrink-0">
               <span>📦</span> GOs
             </Link>
             <div className="flex items-center gap-2.5 rounded-xl bg-[#faeaf2] px-3.5 py-2.5 text-[#a4567d] shrink-0">
@@ -521,7 +521,7 @@ export default function PagosAdminPage() {
           </nav>
         </div>
         <div className="hidden lg:flex items-center gap-2.5 border-t border-[#f4e8ef] pt-4 text-xs">
-          <span className="grid h-9 w-9 place-items-center rounded-full bg-[#f8e6f0] font-black text-[#a4567d]">MH</span>
+          <span className="grid h-9 w-9 place-items-center rounded-full bg-[#F9EDF2] font-black text-[#a4567d]">MH</span>
           <div>
             <p className="font-black text-[#493843]">Admin</p>
             <p className="text-[10px] text-[#9a8793]">maison de hyune</p>
@@ -537,7 +537,7 @@ export default function PagosAdminPage() {
               <p className="text-xs text-[#8f7b87]">Verifica y gestiona los comprobantes de Tienda y GOs</p>
             </div>
             <div className="flex gap-2">
-              <button type="button" onClick={cargarTodo} disabled={cargando} className="rounded-xl border border-[#ebd8e3] bg-white px-3.5 py-2 text-xs font-extrabold text-[#8f7b87] hover:bg-[#faf0f5]">
+              <button type="button" onClick={cargarTodo} disabled={cargando} className="rounded-xl border border-[#ebd8e3] bg-white px-3.5 py-2 text-xs font-extrabold text-[#8f7b87] hover:bg-[#F8F6F7]">
                 {cargando ? 'Cargando…' : '↻ Actualizar'}
               </button>
               <button type="button" onClick={() => setModalManual(true)} className="rounded-xl bg-[#b85d8a] px-4 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-[#a34d78]">
@@ -547,16 +547,16 @@ export default function PagosAdminPage() {
           </header>
 
           <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => setTabEstado('pendientes')} className={`rounded-full px-4 py-2 text-xs font-extrabold transition ${tabEstado === 'pendientes' ? 'bg-[#b85d8a] text-white shadow-sm' : 'bg-white border border-[#eedce6] text-[#7a6773]'}`}>
+            <button type="button" onClick={() => setTabEstado('pendientes')} className={`rounded-full px-4 py-2 text-xs font-extrabold transition ${tabEstado === 'pendientes' ? 'bg-[#b85d8a] text-white shadow-sm' : 'bg-white border border-[#EEE6EB] text-[#7a6773]'}`}>
               Por verificar ({conteos.pendientes})
             </button>
-            <button type="button" onClick={() => setTabEstado('verificados')} className={`rounded-full px-4 py-2 text-xs font-extrabold transition ${tabEstado === 'verificados' ? 'bg-[#b85d8a] text-white shadow-sm' : 'bg-white border border-[#eedce6] text-[#7a6773]'}`}>
+            <button type="button" onClick={() => setTabEstado('verificados')} className={`rounded-full px-4 py-2 text-xs font-extrabold transition ${tabEstado === 'verificados' ? 'bg-[#b85d8a] text-white shadow-sm' : 'bg-white border border-[#EEE6EB] text-[#7a6773]'}`}>
               Verificados ({conteos.verificados})
             </button>
-            <button type="button" onClick={() => setTabEstado('rechazados')} className={`rounded-full px-4 py-2 text-xs font-extrabold transition ${tabEstado === 'rechazados' ? 'bg-[#b85d8a] text-white shadow-sm' : 'bg-white border border-[#eedce6] text-[#7a6773]'}`}>
+            <button type="button" onClick={() => setTabEstado('rechazados')} className={`rounded-full px-4 py-2 text-xs font-extrabold transition ${tabEstado === 'rechazados' ? 'bg-[#b85d8a] text-white shadow-sm' : 'bg-white border border-[#EEE6EB] text-[#7a6773]'}`}>
               Rechazados ({conteos.rechazados})
             </button>
-            <button type="button" onClick={() => setTabEstado('todos')} className={`rounded-full px-4 py-2 text-xs font-extrabold transition ${tabEstado === 'todos' ? 'bg-[#b85d8a] text-white shadow-sm' : 'bg-white border border-[#eedce6] text-[#7a6773]'}`}>
+            <button type="button" onClick={() => setTabEstado('todos')} className={`rounded-full px-4 py-2 text-xs font-extrabold transition ${tabEstado === 'todos' ? 'bg-[#b85d8a] text-white shadow-sm' : 'bg-white border border-[#EEE6EB] text-[#7a6773]'}`}>
               Todos ({conteos.todos})
             </button>
           </div>
@@ -567,14 +567,14 @@ export default function PagosAdminPage() {
               value={busqueda}
               onChange={(e) => setBusqueda(e.target.value)}
               placeholder="🔍 Buscar por cliente, GO o pedido..."
-              className="flex-1 min-w-[220px] rounded-2xl border border-[#eedce6] bg-white px-4 py-2.5 text-xs outline-none focus:border-[#b85d8a]"
+              className="flex-1 min-w-[220px] rounded-2xl border border-[#EEE6EB] bg-white px-4 py-2.5 text-xs outline-none focus:border-[#b85d8a]"
             />
-            <select value={filtroTipo} onChange={(e) => setFiltroTipo(e.target.value as any)} className="rounded-2xl border border-[#eedce6] bg-white px-3.5 py-2.5 text-xs font-bold text-[#6e5b67]">
+            <select value={filtroTipo} onChange={(e) => setFiltroTipo(e.target.value as any)} className="rounded-2xl border border-[#EEE6EB] bg-white px-3.5 py-2.5 text-xs font-bold text-[#6e5b67]">
               <option value="TODOS">Todos los tipos</option>
               <option value="SHOP">Solo Tienda / Shop</option>
               <option value="GO">Solo Group Orders</option>
             </select>
-            <select value={orden} onChange={(e) => setOrden(e.target.value as any)} className="rounded-2xl border border-[#eedce6] bg-white px-3.5 py-2.5 text-xs font-bold text-[#6e5b67]">
+            <select value={orden} onChange={(e) => setOrden(e.target.value as any)} className="rounded-2xl border border-[#EEE6EB] bg-white px-3.5 py-2.5 text-xs font-bold text-[#6e5b67]">
               <option value="recientes">Más recientes</option>
               <option value="antiguos">Más antiguos</option>
             </select>
@@ -586,7 +586,7 @@ export default function PagosAdminPage() {
           <div className="grid gap-5 lg:grid-cols-12 items-start">
             <div className="lg:col-span-5 space-y-2.5 max-h-[75vh] overflow-y-auto pr-1">
               {proofsFiltrados.length === 0 ? (
-                <div className="rounded-3xl border border-[#eedce6] bg-white p-8 text-center text-xs text-[#9a8793]">
+                <div className="rounded-3xl border border-[#EEE6EB] bg-white p-8 text-center text-xs text-[#9a8793]">
                   No hay comprobantes en esta vista.
                 </div>
               ) : (
@@ -600,11 +600,11 @@ export default function PagosAdminPage() {
                       key={p.id}
                       type="button"
                       onClick={() => setSelectedId(p.id)}
-                      className={`w-full text-left rounded-2xl border p-3.5 transition ${activo ? 'border-[#b85d8a] bg-[#fff5fa] shadow-sm' : 'border-[#eedce6] bg-white hover:bg-[#fffafd]'}`}
+                      className={`w-full text-left rounded-2xl border p-3.5 transition ${activo ? 'border-[#b85d8a] bg-[#FFF9FB] shadow-sm' : 'border-[#EEE6EB] bg-white hover:bg-[#FFFFFF]'}`}
                     >
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#f8e6f0] text-xs font-black text-[#a4567d]">{pf.iniciales}</span>
+                          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#F9EDF2] text-xs font-black text-[#a4567d]">{pf.iniciales}</span>
                           <div className="min-w-0">
                             <p className="text-xs font-black text-[#493843] truncate">{pf.nombre}</p>
                             <div className="mt-1 flex flex-wrap gap-1">
@@ -632,14 +632,14 @@ export default function PagosAdminPage() {
 
             <div className="lg:col-span-7">
               {!proofActivo || !perfilActivo ? (
-                <div className="rounded-3xl border border-[#eedce6] bg-white p-10 text-center text-xs text-[#9a8793]">
+                <div className="rounded-3xl border border-[#EEE6EB] bg-white p-10 text-center text-xs text-[#9a8793]">
                   Selecciona un comprobante de la izquierda para revisarlo.
                 </div>
               ) : (
-                <div className="rounded-3xl border border-[#eedce6] bg-white p-5 sm:p-6 shadow-sm space-y-5">
+                <div className="rounded-3xl border border-[#EEE6EB] bg-white p-5 sm:p-6 shadow-sm space-y-5">
                   <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#f4e8ef] pb-4">
                     <div className="flex items-center gap-3">
-                      <span className="grid h-11 w-11 place-items-center rounded-full bg-[#f8e6f0] text-sm font-black text-[#a4567d]">{perfilActivo.iniciales}</span>
+                      <span className="grid h-11 w-11 place-items-center rounded-full bg-[#F9EDF2] text-sm font-black text-[#a4567d]">{perfilActivo.iniciales}</span>
                       <div>
                         <h2 className="text-base font-black text-[#493843]">{perfilActivo.nombre}</h2>
                         <p className="text-xs font-bold text-[#b16d90]">
@@ -651,7 +651,7 @@ export default function PagosAdminPage() {
                       type="button"
                       disabled={cargandoFoto}
                       onClick={() => abrirFotoComprobante(proofActivo.id)}
-                      className="rounded-xl border border-[#e7cddb] bg-[#fff5fa] px-3.5 py-2 text-xs font-extrabold text-[#a4567d] hover:bg-[#fae8f1]"
+                      className="rounded-xl border border-[#e7cddb] bg-[#FFF9FB] px-3.5 py-2 text-xs font-extrabold text-[#a4567d] hover:bg-[#fae8f1]"
                     >
                       {cargandoFoto ? 'Abriendo…' : '🖼️ Ver comprobante'}
                     </button>
@@ -670,7 +670,7 @@ export default function PagosAdminPage() {
                   </div>
 
                                    <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                    <span className="rounded-full bg-[#f8e8f0] px-3 py-1 font-extrabold text-[#a4567d]">
+                    <span className="rounded-full bg-[#F9EDF2] px-3 py-1 font-extrabold text-[#a4567d]">
                       📅 Subido: {proofActivo.created_at ? new Date(proofActivo.created_at).toLocaleString('es-EC', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'Sin fecha'}
                     </span>
                     {(proofActivo as any).reviewed_at && (
@@ -684,7 +684,7 @@ export default function PagosAdminPage() {
                   </div>
 
                   {(proofActivo.go_title || (Array.isArray(proofActivo.items_detalle) && proofActivo.items_detalle.length > 0)) && (
-                    <div className="rounded-2xl border border-[#f2e4ec] bg-[#fffafd] p-3.5 space-y-1.5">
+                    <div className="rounded-2xl border border-[#f2e4ec] bg-[#FFFFFF] p-3.5 space-y-1.5">
                       <p className="text-[10px] font-black uppercase text-[#b16d90]">💬 Qué eligió la clienta al pagar</p>
                       {proofActivo.go_title && (
                         <p className="text-xs font-bold text-[#594653] whitespace-pre-line">{proofActivo.go_title}</p>
@@ -714,7 +714,7 @@ export default function PagosAdminPage() {
                     <div className="md:col-span-7 space-y-2">
                       <p className="text-xs font-black text-[#493843]">🛍️ Items pendientes / pagando ({itemsDelProofActivo.length})</p>
                       {itemsDelProofActivo.length === 0 ? (
-                        <p className="rounded-2xl border border-dashed border-[#eedce6] p-4 text-xs text-[#9a8793]">
+                        <p className="rounded-2xl border border-dashed border-[#EEE6EB] p-4 text-xs text-[#9a8793]">
                           No hay ítems pendientes abiertos para esta clienta.
                         </p>
                       ) : (
@@ -726,7 +726,7 @@ export default function PagosAdminPage() {
                             const marcado = Boolean(itemsSeleccionados[it.key]);
                             const falta = Math.max(0, it.total - it.abonadoPrevio);
                             return (
-                              <label key={it.key} className={`flex items-center gap-2.5 rounded-2xl border p-2.5 cursor-pointer transition ${marcado ? 'border-[#b85d8a] bg-[#fff7fb]' : 'border-[#f0e3eb] bg-white opacity-70'}`}>
+                              <label key={it.key} className={`flex items-center gap-2.5 rounded-2xl border p-2.5 cursor-pointer transition ${marcado ? 'border-[#b85d8a] bg-[#FFF9FB]' : 'border-[#EEE6EB] bg-white opacity-70'}`}>
                                 <input
                                   type="checkbox"
                                   checked={marcado}
@@ -750,7 +750,7 @@ export default function PagosAdminPage() {
                         </div>
                       )}
                     </div>
-                    <div className="md:col-span-5 rounded-2xl border border-[#f0e3eb] bg-[#fff9fc] p-4 space-y-3">
+                    <div className="md:col-span-5 rounded-2xl border border-[#EEE6EB] bg-[#FFFFFF] p-4 space-y-3">
                       <p className="text-xs font-black text-[#493843]">🧾 Resumen de pago</p>
                       <div className="space-y-1.5 text-xs">
                         <div className="flex justify-between text-[#8f7b87]">
@@ -819,7 +819,7 @@ export default function PagosAdminPage() {
                 <div className="space-y-3 text-xs">
                   <div>
                     <label className="font-bold text-[#7a6773]">Clienta / Joiner</label>
-                    <select value={manualEmail} onChange={(e) => setManualEmail(e.target.value)} className="mt-1 w-full rounded-xl border border-[#eedce6] px-3 py-2.5 font-bold">
+                    <select value={manualEmail} onChange={(e) => setManualEmail(e.target.value)} className="mt-1 w-full rounded-xl border border-[#EEE6EB] px-3 py-2.5 font-bold">
                       <option value="">Selecciona una clienta…</option>
                       {perfiles.map((pf, idx) => (
                         <option key={idx} value={pf.user_email}>{pf.nombre_completo || pf.user_email} ({pf.user_email})</option>
@@ -828,11 +828,11 @@ export default function PagosAdminPage() {
                   </div>
                   <div>
                     <label className="font-bold text-[#7a6773]">Monto recibido ($ USD)</label>
-                    <input type="number" step="0.01" value={manualMonto} onChange={(e) => setManualMonto(e.target.value)} placeholder="Ej. 15.00" className="mt-1 w-full rounded-xl border border-[#eedce6] px-3 py-2.5 font-bold" />
+                    <input type="number" step="0.01" value={manualMonto} onChange={(e) => setManualMonto(e.target.value)} placeholder="Ej. 15.00" className="mt-1 w-full rounded-xl border border-[#EEE6EB] px-3 py-2.5 font-bold" />
                   </div>
                   <div>
                     <label className="font-bold text-[#7a6773]">Nota opcional</label>
-                    <input type="text" value={manualNota} onChange={(e) => setManualNota(e.target.value)} placeholder="Ej. Transferencia enviada por Instagram" className="mt-1 w-full rounded-xl border border-[#eedce6] px-3 py-2.5" />
+                    <input type="text" value={manualNota} onChange={(e) => setManualNota(e.target.value)} placeholder="Ej. Transferencia enviada por Instagram" className="mt-1 w-full rounded-xl border border-[#EEE6EB] px-3 py-2.5" />
                   </div>
                 </div>
                 <button type="button" disabled={procesando} onClick={registrarPagoManual} className="w-full rounded-xl bg-[#b85d8a] py-2.5 text-xs font-black text-white hover:bg-[#a34d78] disabled:opacity-50">

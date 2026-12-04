@@ -10,7 +10,7 @@ export default function AtelierWelcome() {
   return (
     <div className="relative w-full space-y-7 overflow-hidden pb-10 text-[#514653]">
       {/* Brand ticker */}
-      <div className="relative overflow-hidden border-y border-[#edcddd] bg-[#fff8fb] py-2.5">
+      <div className="relative overflow-hidden border-y border-[#EADDE5] bg-[#FFF9FB] py-2.5">
         <div className="whitespace-nowrap text-[9px] font-black uppercase tracking-[0.28em] text-[#c9689b] sm:text-[10px]">
           <span className="inline-block min-w-full animate-[marquee_28s_linear_infinite]">
             ✳ bienvenidx a mi página ✳ únete a gos, compra cosas que tenga conmigo ✳ arma tu wishlist ✳ compras en Corea ✳ completa tu colección ✳ descuentos sorpresa ✳
@@ -24,7 +24,7 @@ export default function AtelierWelcome() {
         <div className="pointer-events-none absolute -left-20 top-24 -z-10 h-64 w-64 rounded-full bg-[#f9dce9]/70 blur-3xl" />
         <div className="pointer-events-none absolute -right-20 bottom-0 -z-10 h-72 w-72 rounded-full bg-[#e4f4e9]/75 blur-3xl" />
 
-        <header className="relative flex flex-col gap-5 border-b border-[#f0dce6] pb-5 sm:flex-row sm:items-start sm:justify-between sm:gap-8 sm:pb-7">
+        <header className="relative flex flex-col gap-5 border-b border-[#EEE6EB] pb-5 sm:flex-row sm:items-start sm:justify-between sm:gap-8 sm:pb-7">
           <div className="min-w-0">
             <div className="mb-2 flex items-center gap-2 text-[9px] font-black uppercase tracking-[0.3em] text-[#c76d9d] sm:text-[10px]">
               <span className="h-px w-7 bg-[#e5a9c8]" />
@@ -101,7 +101,7 @@ export default function AtelierWelcome() {
           </figure>
         </div>
 
-        <div className="mt-6 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 border-t border-[#f0dce6] pt-4 text-[8px] font-black uppercase tracking-[0.22em] text-[#b59aaa] sm:justify-between sm:text-[9px]">
+        <div className="mt-6 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 border-t border-[#EEE6EB] pt-4 text-[8px] font-black uppercase tracking-[0.22em] text-[#b59aaa] sm:justify-between sm:text-[9px]">
           <span>encuentra cosas para tu bolsillo</span><span className="text-[#e0b65a]">✳ ✧ ✳</span><span>o paga en partes</span>
         </div>
       </section>
@@ -109,7 +109,7 @@ export default function AtelierWelcome() {
       {/* Acceso visible a la guía para nuevos joiners */}
       <Link
         href="/guia"
-        className="group flex flex-col gap-3 rounded-[1.6rem] border border-[#dcecdf] bg-gradient-to-r from-[#f0faf3] via-[#fffafd] to-[#f7f1fc] p-4 shadow-[0_12px_30px_-24px_rgba(100,130,110,.45)] transition hover:-translate-y-0.5 hover:shadow-md sm:flex-row sm:items-center sm:justify-between sm:px-6"
+        className="group flex flex-col gap-3 rounded-[1.6rem] border border-[#dcecdf] bg-gradient-to-r from-[#f0faf3] via-[#FFFFFF] to-[#f7f1fc] p-4 shadow-[0_12px_30px_-24px_rgba(100,130,110,.45)] transition hover:-translate-y-0.5 hover:shadow-md sm:flex-row sm:items-center sm:justify-between sm:px-6"
       >
         <span className="flex items-center gap-3">
           <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-[#d8eadc] bg-white text-2xl">📖</span>
@@ -128,7 +128,7 @@ export default function AtelierWelcome() {
 
 
       {/* Spotify */}
-      <section className="relative overflow-hidden rounded-[2rem] border border-[#efcddd] bg-gradient-to-br from-[#fff0f6] via-[#fffafd] to-[#eff9f2] p-4 shadow-[0_16px_45px_-34px_rgba(174,91,135,.3)] sm:p-6">
+      <section className="relative overflow-hidden rounded-[2rem] border border-[#efcddd] bg-gradient-to-br from-[#FFF9FB] via-[#FFFFFF] to-[#eff9f2] p-4 shadow-[0_16px_45px_-34px_rgba(174,91,135,.3)] sm:p-6">
         <div className="pointer-events-none absolute -right-10 -top-16 h-48 w-48 rounded-full bg-[#f7d9e8]/70 blur-3xl" />
         <div className="relative mb-4 flex flex-wrap items-end justify-between gap-3">
           <div>
@@ -177,7 +177,7 @@ function DesktopDirectory() {
   const [infoOpen, setInfoOpen] = useState(false);
 
   return (
-    <section className="relative overflow-hidden rounded-[2rem] border border-[#efdae5] bg-[#fffafd] p-4 shadow-[0_18px_50px_-36px_rgba(174,91,135,.38)] sm:p-6">
+    <section className="relative overflow-hidden rounded-[2rem] border border-[#efdae5] bg-[#FFFFFF] p-4 shadow-[0_18px_50px_-36px_rgba(174,91,135,.38)] sm:p-6">
       <div className="pointer-events-none absolute inset-0 opacity-50 [background-image:radial-gradient(#e8bfd2_0.7px,transparent_0.7px)] [background-size:14px_14px]" />
       <div className="relative mb-5 flex flex-wrap items-end justify-between gap-3">
         <div>
@@ -231,9 +231,9 @@ function DesktopDirectory() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="info-folder-title"
-            className="w-full max-w-md overflow-hidden rounded-[1.7rem] border border-white bg-[#fffafd] shadow-[0_25px_80px_-25px_rgba(70,40,60,.45)]"
+            className="w-full max-w-md overflow-hidden rounded-[1.7rem] border border-white bg-[#FFFFFF] shadow-[0_25px_80px_-25px_rgba(70,40,60,.45)]"
           >
-            <div className="flex items-center justify-between border-b border-[#f0dce6] bg-[#fff4f8] px-4 py-3">
+            <div className="flex items-center justify-between border-b border-[#EEE6EB] bg-[#fff4f8] px-4 py-3">
               <div className="flex items-center gap-2">
                 <span className="text-xl">📁</span>
                 <div>
@@ -241,7 +241,7 @@ function DesktopDirectory() {
                   <p className="text-[9px] text-[#a58e9d]">Carpeta de Hyuneatelier</p>
                 </div>
               </div>
-              <button type="button" onClick={() => setInfoOpen(false)} aria-label="Cerrar carpeta" className="flex h-8 w-8 items-center justify-center rounded-full border border-[#edcddd] bg-white text-[#bd6393] transition hover:bg-[#fbe8f0]">✕</button>
+              <button type="button" onClick={() => setInfoOpen(false)} aria-label="Cerrar carpeta" className="flex h-8 w-8 items-center justify-center rounded-full border border-[#EADDE5] bg-white text-[#bd6393] transition hover:bg-[#fbe8f0]">✕</button>
             </div>
             <div className="space-y-3 p-4">
               <p className="text-[11px] leading-5 text-[#827783]">

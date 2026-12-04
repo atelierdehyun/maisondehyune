@@ -937,12 +937,12 @@ export default function AdminGosWorkspace() {
   const slotsManuales = (prodManualObj?.lista_slots || '').split(',').map((s) => s.trim()).filter(Boolean);
 
   if (loading) {
-    return <div className="min-h-screen bg-[#fff8fb] flex items-center justify-center text-sm font-bold text-pink-700">🎀 Cargando tus Group Orders...</div>;
+    return <div className="min-h-screen bg-[#FFF9FB] flex items-center justify-center text-sm font-bold text-pink-700">🎀 Cargando tus Group Orders...</div>;
   }
 
   if (usuarioEmail.toLowerCase() !== correoAdmin.toLowerCase()) {
     return (
-      <div className="min-h-screen bg-[#fff8fb] flex items-center justify-center p-6">
+      <div className="min-h-screen bg-[#FFF9FB] flex items-center justify-center p-6">
         <div className="w-full max-w-md rounded-3xl border border-pink-100 bg-white p-8 text-center shadow-sm">
           <div className="text-4xl mb-3">🔒</div>
           <h1 className="text-xl font-black text-zinc-900">Área privada</h1>
@@ -976,7 +976,7 @@ export default function AdminGosWorkspace() {
         {vistaPrincipal === 'go' && (
           <>
             {!goActivoObj ? (
-              <section className="rounded-3xl border border-[#f1dce8] bg-white p-4 sm:p-6 shadow-xs space-y-4">
+              <section className="rounded-3xl border border-[#EEE6EB] bg-white p-4 sm:p-6 shadow-xs space-y-4">
                 <h1 className="text-lg font-black text-zinc-900">1. Elige un Group Order</h1>
                 <div className="flex flex-wrap gap-1.5">
                   <button type="button" onClick={() => { setFiltroGrupo('TODOS'); setFiltroEra('TODAS'); }} className={`px-3 py-1.5 rounded-full text-xs font-extrabold ${filtroGrupo === 'TODOS' ? 'bg-zinc-800 text-white' : 'bg-zinc-100 text-zinc-600'}`}>Todos ({gosAdmin.length})</button>
@@ -985,7 +985,7 @@ export default function AdminGosWorkspace() {
                   ))}
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <select value={filtroEra} onChange={(e) => setFiltroEra(e.target.value)} className="border border-pink-200 rounded-xl px-3 py-2.5 text-xs font-bold bg-[#fff9fc]">
+                  <select value={filtroEra} onChange={(e) => setFiltroEra(e.target.value)} className="border border-pink-200 rounded-xl px-3 py-2.5 text-xs font-bold bg-[#FFFFFF]">
                     <option value="TODAS">✨ Todas las Eras ({gosPorGrupo.length})</option>
                     {erasDisponibles.map((era) => <option key={era} value={era}>💿 {era}</option>)}
                   </select>
@@ -993,7 +993,7 @@ export default function AdminGosWorkspace() {
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-1">
                   {gosFiltradosFinal.map((g) => (
-                    <button key={g.id} type="button" onClick={() => abrirGoEnWorkspace(g.id)} className="flex items-center gap-3 rounded-2xl border border-[#f2dce8] bg-[#fffafd] hover:border-pink-400 p-3 text-left transition">
+                    <button key={g.id} type="button" onClick={() => abrirGoEnWorkspace(g.id)} className="flex items-center gap-3 rounded-2xl border border-[#EEE6EB] bg-[#FFFFFF] hover:border-pink-400 p-3 text-left transition">
                       {g.imagen_general ? <img src={g.imagen_general} alt="" className="w-12 h-12 rounded-xl object-cover border bg-white shrink-0" /> : <div className="w-12 h-12 rounded-xl bg-pink-50 border flex items-center justify-center text-lg shrink-0">🧸</div>}
                       <div className="min-w-0 flex-1">
                         <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full bg-pink-100 text-pink-700">{g.group_name}</span>
@@ -1006,7 +1006,7 @@ export default function AdminGosWorkspace() {
             ) : (
               <div className="space-y-5">
                 <button type="button" onClick={() => { setGoActivoId(null); setProductosGoActivo([]); setTarjetasGoActivo([]); }} className="rounded-xl border border-pink-200 bg-white px-4 py-2.5 text-xs font-extrabold text-pink-700">⬅️ Cambiar de GO</button>
-                <section className="rounded-3xl border border-[#f1dce8] bg-white p-4 sm:p-5 space-y-4">
+                <section className="rounded-3xl border border-[#EEE6EB] bg-white p-4 sm:p-5 space-y-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="flex items-center gap-3">
                       {goActivoObj.imagen_general ? <img src={goActivoObj.imagen_general} alt="" className="w-16 h-16 rounded-2xl object-cover border" /> : <div className="w-16 h-16 rounded-2xl bg-pink-50 border flex items-center justify-center text-2xl">🧸</div>}
@@ -1045,14 +1045,14 @@ export default function AdminGosWorkspace() {
                     <option value="Cancelado">❌ Cancelado</option>
                   </select>
                 </section>
-                <section className="rounded-3xl border border-[#f1dce8] bg-white p-4 sm:p-5 space-y-4">
+                <section className="rounded-3xl border border-[#EEE6EB] bg-white p-4 sm:p-5 space-y-4">
                   <div className="flex justify-between items-center">
                     <h2 className="text-base font-black text-zinc-900">📦 Artículos del GO ({productosGoActivo.length})</h2>
                     <button type="button" onClick={() => { setSelectedGoParaNuevoProd(String(goActivoObj.id)); setVistaPrincipal('crear'); }} className="rounded-xl bg-pink-100 px-3 py-2 text-xs font-extrabold text-pink-800">+ Añadir artículo</button>
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     {productosGoActivo.map((prod) => (
-                      <div key={prod.id} className="rounded-2xl border border-zinc-200 bg-[#fffcfd] p-4 space-y-3">
+                      <div key={prod.id} className="rounded-2xl border border-zinc-200 bg-[#FFFFFF] p-4 space-y-3">
                         <div className="flex items-start justify-between gap-3">
                           <div className="flex items-center gap-3 min-w-0">
                             {prod.imagen_producto ? <img src={prod.imagen_producto} alt="" className="w-14 h-14 rounded-xl object-contain bg-white border p-1 shrink-0" /> : <div className="w-14 h-14 rounded-xl bg-pink-50 border flex items-center justify-center text-xl shrink-0">🖼️</div>}
@@ -1100,7 +1100,7 @@ export default function AdminGosWorkspace() {
                     ))}
                   </div>
                 </section>
-                <section className="rounded-3xl border border-[#f1dce8] bg-white p-4 sm:p-5 space-y-4">
+                <section className="rounded-3xl border border-[#EEE6EB] bg-white p-4 sm:p-5 space-y-4">
                   <div className="flex justify-between items-center">
                     <h2 className="text-base font-black text-zinc-900">📋 Pedidos de Joiners ({tarjetasGoActivo.length})</h2>
                     <button type="button" onClick={() => setMostrarFormManual(!mostrarFormManual)} className="rounded-xl bg-emerald-600 text-white px-3 py-2 text-xs font-bold">+ Claim WhatsApp</button>
@@ -1124,7 +1124,7 @@ export default function AdminGosWorkspace() {
                           placeholder="🔍 Buscar nombre o teléfono (ej: Ariana o 099...)"
                           value={busquedaJoinerManual}
                           onChange={(e) => setBusquedaJoinerManual(e.target.value)}
-                          className="w-full border rounded-xl px-3 py-2 text-xs bg-[#fffcfd]"
+                          className="w-full border rounded-xl px-3 py-2 text-xs bg-[#FFFFFF]"
                         />
                         <select
                           value={manualEmail}
@@ -1207,7 +1207,7 @@ export default function AdminGosWorkspace() {
                       const saldoRestante = Math.max(0, tarjeta.totalTarjeta - tarjeta.abonadoTarjeta);
 
                       return (
-                        <div key={tarjeta.tarjetaId} className="rounded-2xl border p-4 space-y-2.5 bg-[#fffcfd]">
+                        <div key={tarjeta.tarjetaId} className="rounded-2xl border p-4 space-y-2.5 bg-[#FFFFFF]">
                           <div className="flex justify-between items-start gap-2 border-b pb-2">
                             <div className="space-y-1">
                               <button
@@ -1265,7 +1265,7 @@ export default function AdminGosWorkspace() {
                               <div key={item.idUnico} className="flex items-center justify-between gap-2 text-xs bg-white border rounded-xl p-1.5">
                                 <div className="flex items-center gap-2 min-w-0">
                                   {item.imagenUrl ? (
-                                    <img src={item.imagenUrl} alt="" className="w-8 h-8 rounded-lg object-contain border shrink-0 bg-[#fff9fc]" />
+                                    <img src={item.imagenUrl} alt="" className="w-8 h-8 rounded-lg object-contain border shrink-0 bg-[#FFFFFF]" />
                                   ) : (
                                     <span className="w-8 h-8 rounded-lg bg-pink-50 flex items-center justify-center text-xs shrink-0">🧸</span>
                                   )}
@@ -1314,7 +1314,7 @@ export default function AdminGosWorkspace() {
         )}
         {vistaPrincipal === 'crear' && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            <form onSubmit={handleCreateGO} className="rounded-3xl border border-[#f1dce8] bg-white p-5 space-y-3">
+            <form onSubmit={handleCreateGO} className="rounded-3xl border border-[#EEE6EB] bg-white p-5 space-y-3">
               <h2 className="text-base font-black text-zinc-900">1. Crear nuevo Group Order</h2>
               <input type="text" placeholder="Título del GO *" value={newGoTitle} onChange={(e) => setNewGoTitle(e.target.value)} className="border rounded-xl px-3.5 py-2.5 text-xs w-full font-bold" required />
               <select value={newGoGroup} onChange={(e) => setNewGoGroup(e.target.value)} className="border rounded-xl px-3.5 py-2.5 text-xs w-full font-bold">
@@ -1328,7 +1328,7 @@ export default function AdminGosWorkspace() {
               <button type="submit" disabled={loadingForm || subiendoImagen} className="w-full rounded-xl bg-zinc-900 text-white text-xs font-extrabold py-3">{subiendoImagen ? 'Subiendo foto...' : '✨ Crear Group Order'}</button>
             </form>
 
-            <form onSubmit={handleCrearProducto} className="rounded-3xl border border-[#f1dce8] bg-white p-5 space-y-3">
+            <form onSubmit={handleCrearProducto} className="rounded-3xl border border-[#EEE6EB] bg-white p-5 space-y-3">
               <h2 className="text-base font-black text-pink-600">2. Añadir artículo a un GO</h2>
               <select value={selectedGoParaNuevoProd} onChange={(e) => setSelectedGoParaNuevoProd(e.target.value)} className="border rounded-xl px-3.5 py-2.5 text-xs w-full font-bold" required>
                 <option value="">Seleccionar GO...</option>
@@ -1370,7 +1370,7 @@ export default function AdminGosWorkspace() {
                   : '';
 
                 return (
-                  <div key={sol.id} className="bg-white border border-[#f1dce8] rounded-3xl p-5 space-y-3 shadow-xs">
+                  <div key={sol.id} className="bg-white border border-[#EEE6EB] rounded-3xl p-5 space-y-3 shadow-xs">
                     <div className="flex justify-between items-start gap-2 border-b pb-2.5">
                       <div className="space-y-1">
                         <h3 className="text-sm font-black text-zinc-900">
@@ -1395,7 +1395,7 @@ export default function AdminGosWorkspace() {
                       </span>
                     </div>
 
-                    <p className="text-xs bg-[#fff9fc] border border-pink-100 rounded-xl p-2.5">
+                    <p className="text-xs bg-[#FFFFFF] border border-pink-100 rounded-xl p-2.5">
                       <strong>📍 Destino:</strong> {sol.ciudad} — {sol.direccion} <span className="text-pink-700 font-bold">({sol.metodo_envio})</span>
                     </p>
 
@@ -1412,7 +1412,7 @@ export default function AdminGosWorkspace() {
                     const foto = urlFotoWsp || (varKey && mapaFotosEnvio[varKey]) || mapaFotosEnvio[baseNombre] || null;
 
                         return (
-                          <div key={i} className="flex items-center gap-2.5 rounded-xl border border-zinc-100 bg-[#fffcfd] p-2 text-xs">
+                          <div key={i} className="flex items-center gap-2.5 rounded-xl border border-zinc-100 bg-[#FFFFFF] p-2 text-xs">
                             {foto ? (
                               <img src={foto} alt="" className="w-10 h-10 rounded-lg object-contain border bg-white shrink-0" />
                             ) : (
@@ -1470,7 +1470,7 @@ export default function AdminGosWorkspace() {
                   return (
                     <div className="space-y-4">
                       <div className="grid grid-cols-3 gap-2">
-                        <div className="rounded-2xl bg-[#fff7fa] border border-pink-100 p-3 text-center">
+                        <div className="rounded-2xl bg-[#FFF9FB] border border-pink-100 p-3 text-center">
                           <p className="text-base font-black text-zinc-900">${totalGlobal.toFixed(2)}</p>
                           <p className="text-[10px] font-bold uppercase text-zinc-400">Total pedidos</p>
                         </div>
@@ -1507,7 +1507,7 @@ export default function AdminGosWorkspace() {
                       <div className="space-y-2">
                         <p className="text-xs font-black text-zinc-800">📦 Todos sus GOs y compras en Shop ({perfilModalJoiner.items.length})</p>
                         {perfilModalJoiner.items.map((it, idx) => (
-                          <div key={idx} className="rounded-2xl border p-3 flex items-center justify-between gap-3 bg-[#fffcfd]">
+                          <div key={idx} className="rounded-2xl border p-3 flex items-center justify-between gap-3 bg-[#FFFFFF]">
                             <div className="flex items-center gap-3 min-w-0">
                               {it.imagenUrl ? (
                                 <img src={it.imagenUrl} alt="" className="w-12 h-12 rounded-xl object-contain border bg-white shrink-0" />

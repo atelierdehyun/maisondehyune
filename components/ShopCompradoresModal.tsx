@@ -120,7 +120,7 @@ export default function ShopCompradoresModal({ producto, onClose, onUpdated }: P
       <div onClick={(e) => e.stopPropagation()} className="w-full max-w-md rounded-[30px] bg-white p-5 shadow-2xl space-y-4 my-6 text-[#493744]">
         <div className="flex items-center justify-between">
           <button type="button" onClick={onClose} className="flex items-center gap-1.5 text-xs font-black text-[#806B79]">
-            <span className="grid h-7 w-7 place-items-center rounded-full bg-[#FCEAF2] text-[#B9688D]">‹</span>
+            <span className="grid h-7 w-7 place-items-center rounded-full bg-[#F9EDF2] text-[#B9688D]">‹</span>
             Volver
           </button>
           <span className={`rounded-full px-3 py-1 text-[10px] font-black ${Number(producto.stock || 0) > 0 ? 'bg-[#E8F6EF] text-[#468A6E]' : 'bg-[#FFF1F5] text-[#C45882]'}`}>
@@ -130,11 +130,11 @@ export default function ShopCompradoresModal({ producto, onClose, onUpdated }: P
 
         <div className="flex items-center gap-3.5">
           {producto.imagen_producto && (
-            <img src={producto.imagen_producto} alt="" className="h-20 w-20 rounded-2xl object-contain border border-[#F0DFE8] bg-white shrink-0" />
+            <img src={producto.imagen_producto} alt="" className="h-20 w-20 rounded-2xl object-contain border border-[#EEE6EB] bg-white shrink-0" />
           )}
           <div className="min-w-0">
             <div className="flex flex-wrap gap-1.5">
-              {producto.grupo && <span className="rounded-full bg-[#FCEAF2] px-2.5 py-0.5 text-[10px] font-black text-[#B9688D]">{producto.grupo}</span>}
+              {producto.grupo && <span className="rounded-full bg-[#F9EDF2] px-2.5 py-0.5 text-[10px] font-black text-[#B9688D]">{producto.grupo}</span>}
               {producto.integrante && <span className="rounded-full bg-[#F2EEFC] px-2.5 py-0.5 text-[10px] font-black text-[#6F58A8]">{producto.integrante}</span>}
             </div>
             <h3 className="mt-1 text-base font-black truncate">{producto.nombre_producto}</h3>
@@ -142,7 +142,7 @@ export default function ShopCompradoresModal({ producto, onClose, onUpdated }: P
           </div>
         </div>
 
-        <div className="grid grid-cols-3 gap-2 rounded-2xl border border-[#F4E6EE] bg-[#FFF9FC] p-3 text-center">
+        <div className="grid grid-cols-3 gap-2 rounded-2xl border border-[#EEE6EB] bg-[#FFFFFF] p-3 text-center">
           <div>
             <p className="text-[10px] text-[#967E8D]">Stock</p>
             <p className="text-base font-black">{Number(producto.stock || 0)}</p>
@@ -162,7 +162,7 @@ export default function ShopCompradoresModal({ producto, onClose, onUpdated }: P
           {cargando ? (
             <p className="py-4 text-center text-xs text-[#967E8D]">Cargando compradores…</p>
           ) : pedidosProd.length === 0 ? (
-            <p className="rounded-2xl bg-[#FFF9FC] p-4 text-center text-xs text-[#967E8D]">Nadie ha comprado este artículo aún.</p>
+            <p className="rounded-2xl bg-[#FFFFFF] p-4 text-center text-xs text-[#967E8D]">Nadie ha comprado este artículo aún.</p>
           ) : (
             <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
               {pedidosProd.map((ped) => {
@@ -171,14 +171,14 @@ export default function ShopCompradoresModal({ producto, onClose, onUpdated }: P
                 const nombre = perf?.nombre_completo || mail.split('@').at(0) || 'Joiner';
                 const esDuplicado = (conteoPorEmail[mail] || 0) > 1;
                 return (
-                  <div key={ped.id} className={`rounded-2xl border p-3 text-xs space-y-1.5 ${esDuplicado ? 'border-amber-300 bg-amber-50/70' : 'border-[#F0DFE8] bg-white'}`}>
+                  <div key={ped.id} className={`rounded-2xl border p-3 text-xs space-y-1.5 ${esDuplicado ? 'border-amber-300 bg-amber-50/70' : 'border-[#EEE6EB] bg-white'}`}>
                     <div className="flex items-center justify-between gap-2">
                                           <Link
                       href={`/admin/joiners?email=${encodeURIComponent(mail)}`}
                       onClick={onClose}
                       className="flex items-center gap-2 min-w-0 flex-1 hover:opacity-80"
                     >
-                      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#FCEAF2] text-[11px] font-black text-[#B9688D]">
+                      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#F9EDF2] text-[11px] font-black text-[#B9688D]">
                         {nombre.slice(0, 2).toUpperCase()}
                       </span>
                       <div className="min-w-0">

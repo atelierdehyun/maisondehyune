@@ -554,7 +554,7 @@ const costoEnvioElegido = PRECIOS_ENVIO[envioMetodo] ?? 0;
 
 
   return (
-    <div className="min-h-screen bg-[#FFF9FC] font-sans text-[#4F3D49] pb-32">
+    <div className="min-h-screen bg-[#FFFFFF] font-sans text-[#4F3D49] pb-32">
       {esAdminPreview && (
         <div className="bg-[#D982A7] px-4 py-2 text-white">
           <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 text-xs">
@@ -585,7 +585,7 @@ const costoEnvioElegido = PRECIOS_ENVIO[envioMetodo] ?? 0;
         </div>
       )}
 
-      <header className="sticky top-0 z-30 border-b border-[#F2DCE8] bg-[#FFFCFE]/95 backdrop-blur-md">
+      <header className="sticky top-0 z-30 border-b border-[#EEE6EB] bg-[#FFFFFF]/95 backdrop-blur-md">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3.5 sm:px-6">
           {seccionActiva !== 'inicio' ? (
             <button
@@ -593,7 +593,7 @@ const costoEnvioElegido = PRECIOS_ENVIO[envioMetodo] ?? 0;
               onClick={() => setSeccionActiva('inicio')}
               className="flex items-center gap-2 text-sm font-black text-[#493744]"
             >
-              <span className="grid h-8 w-8 place-items-center rounded-full bg-[#FCEAF2] text-[#B9688D]">‹</span>
+              <span className="grid h-8 w-8 place-items-center rounded-full bg-[#F9EDF2] text-[#B9688D]">‹</span>
               <span>
                 {seccionActiva === 'compras' ? 'Mis compras' : seccionActiva === 'pagar' ? 'Registrar un pago' : 'Mi bodega y envíos'}
               </span>
@@ -640,7 +640,7 @@ const costoEnvioElegido = PRECIOS_ENVIO[envioMetodo] ?? 0;
               Hola, {nombreJoiner.trim().split(' ').at(0) || usuarioEmail.split('@').at(0)}
             </p>
           </div>
-          <span className="rounded-full border border-[#F0D7E4] bg-[#FCEAF2]/70 px-3.5 py-1 text-xs font-extrabold text-[#B9688D]">
+          <span className="rounded-full border border-[#EEE6EB] bg-[#F9EDF2]/70 px-3.5 py-1 text-xs font-extrabold text-[#B9688D]">
             {instagramJoiner ? `@${instagramJoiner.replace(/^@/, '')}` : usuarioEmail}
           </span>
         </div>
@@ -658,8 +658,8 @@ const costoEnvioElegido = PRECIOS_ENVIO[envioMetodo] ?? 0;
               onClick={() => setSeccionActiva(nav.id as any)}
               className={`flex flex-col items-center gap-1 rounded-2xl border p-2.5 text-center transition ${
                 seccionActiva === nav.id
-                  ? 'border-[#D982A7] bg-[#FCEAF2] text-[#B9688D] shadow-sm'
-                  : 'border-[#F0DFE8] bg-white text-[#806B79]'
+                  ? 'border-[#D982A7] bg-[#F9EDF2] text-[#B9688D] shadow-sm'
+                  : 'border-[#EEE6EB] bg-white text-[#806B79]'
               }`}
             >
               <span className="text-base">{nav.icon}</span>
@@ -670,20 +670,20 @@ const costoEnvioElegido = PRECIOS_ENVIO[envioMetodo] ?? 0;
 
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
           <aside className="space-y-4 lg:col-span-4">
-            <section className="rounded-[26px] border border-[#F0DFE8] bg-white p-4 shadow-sm space-y-3">
+            <section className="rounded-[26px] border border-[#EEE6EB] bg-white p-4 shadow-sm space-y-3">
               <h2 className="text-sm font-black text-[#493744]">Resumen de mi cuenta</h2>
               <div className="grid grid-cols-2 gap-2.5">
-                <div className="rounded-2xl border border-[#F4E6EE] bg-[#FFF9FC] p-3">
+                <div className="rounded-2xl border border-[#EEE6EB] bg-[#FFFFFF] p-3">
                   <p className="text-[11px] font-bold text-[#967E8D]">Saldo pendiente</p>
                   <p className="mt-1 text-xl font-black text-[#B9688D]">${saldoPendienteCuenta.toFixed(2)}</p>
                 </div>
-                <div className="rounded-2xl border border-[#F4E6EE] bg-[#FFF9FC] p-3">
+                <div className="rounded-2xl border border-[#EEE6EB] bg-[#FFFFFF] p-3">
                   <p className="text-[11px] font-bold text-[#967E8D]">Próximo vencimiento</p>
                   <p className="mt-1 text-xl font-black text-[#B18C45]">
                     {diasProximoVenc === null ? 'Sin fecha' : diasProximoVenc < 0 ? 'Vencido' : `${diasProximoVenc} días`}
                   </p>
                 </div>
-                <div className="rounded-2xl border border-[#F4E6EE] bg-[#FFF9FC] p-3">
+                <div className="rounded-2xl border border-[#EEE6EB] bg-[#FFFFFF] p-3">
                   <p className="text-[11px] font-bold text-[#967E8D]">Artículos activos</p>
                   <p className="mt-1 text-xl font-black text-[#493744]">{todosLosItems.length}</p>
                 </div>
@@ -736,7 +736,7 @@ const costoEnvioElegido = PRECIOS_ENVIO[envioMetodo] ?? 0;
               </button>
             </section>
 
-            <section className="rounded-[26px] border border-[#F0DFE8] bg-white p-4 shadow-sm space-y-2.5">
+            <section className="rounded-[26px] border border-[#EEE6EB] bg-white p-4 shadow-sm space-y-2.5">
               <div className="flex items-center gap-3">
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#D982A7] text-xs font-black text-white">{inicialAvatar}</div>
                 <div className="min-w-0">
@@ -745,12 +745,12 @@ const costoEnvioElegido = PRECIOS_ENVIO[envioMetodo] ?? 0;
                 </div>
               </div>
               <form onSubmit={handleGuardarMiPerfil} className="space-y-2">
-                <input type="text" placeholder="Nombre y apellido" value={nombreJoiner} onChange={(e) => setNombreJoiner(e.target.value)} className="w-full rounded-xl border border-[#EADDE5] px-3 py-2 text-xs" />
+                <input type="text" placeholder="Nombre y apellido" value={nombreJoiner} onChange={(e) => setNombreJoiner(e.target.value)} className="w-full rounded-xl border border-[#EEE6EB] px-3 py-2 text-xs" />
                 <div className="grid grid-cols-2 gap-2">
-                  <input type="text" placeholder="@instagram" value={instagramJoiner} onChange={(e) => setInstagramJoiner(e.target.value)} className="rounded-xl border border-[#EADDE5] px-3 py-2 text-xs" />
-                  <input type="tel" placeholder="Teléfono" value={envioTelefono} onChange={(e) => setEnvioTelefono(e.target.value)} className="rounded-xl border border-[#EADDE5] px-3 py-2 text-xs" />
+                  <input type="text" placeholder="@instagram" value={instagramJoiner} onChange={(e) => setInstagramJoiner(e.target.value)} className="rounded-xl border border-[#EEE6EB] px-3 py-2 text-xs" />
+                  <input type="tel" placeholder="Teléfono" value={envioTelefono} onChange={(e) => setEnvioTelefono(e.target.value)} className="rounded-xl border border-[#EEE6EB] px-3 py-2 text-xs" />
                 </div>
-                <button type="submit" disabled={guardandoNombre} className="w-full rounded-full bg-[#FCEAF2] py-2 text-xs font-black text-[#B9688D]">
+                <button type="submit" disabled={guardandoNombre} className="w-full rounded-full bg-[#F9EDF2] py-2 text-xs font-black text-[#B9688D]">
                   {guardandoNombre ? 'Guardando…' : 'Guardar datos'}
                 </button>
               </form>
@@ -773,7 +773,7 @@ const costoEnvioElegido = PRECIOS_ENVIO[envioMetodo] ?? 0;
                         className={`rounded-full px-3.5 py-1.5 text-xs font-extrabold transition ${
                           tabCompras === tab
                             ? 'bg-[#D982A7] text-white shadow-sm'
-                            : 'bg-white border border-[#F0DFE8] text-[#806B79]'
+                            : 'bg-white border border-[#EEE6EB] text-[#806B79]'
                         }`}
                       >
                         {tab === 'TODOS'
@@ -787,7 +787,7 @@ const costoEnvioElegido = PRECIOS_ENVIO[envioMetodo] ?? 0;
                 </div>
 
                 {itemsCompraVisibles.length === 0 ? (
-                  <div className="rounded-[26px] border border-[#F0DFE8] bg-white p-8 text-center text-xs text-[#967E8D]">
+                  <div className="rounded-[26px] border border-[#EEE6EB] bg-white p-8 text-center text-xs text-[#967E8D]">
                     No tienes artículos registrados en esta sección.
                   </div>
                 ) : (
@@ -798,24 +798,24 @@ const costoEnvioElegido = PRECIOS_ENVIO[envioMetodo] ?? 0;
                       const pct = it.precioTotal > 0 ? Math.min(100, Math.round((abon / it.precioTotal) * 100)) : 100;
                       const dias = diasParaVencer(it.dueDate);
                       return (
-                        <article key={it.idUnico} className="rounded-[26px] border border-[#F0DFE8] bg-white p-4 shadow-sm space-y-2.5">
+                        <article key={it.idUnico} className="rounded-[26px] border border-[#EEE6EB] bg-white p-4 shadow-sm space-y-2.5">
                           <div className="flex items-start gap-3">
                             {it.imagenUrl ? (
                               <img
                                 src={it.imagenUrl}
                                 alt=""
                                 onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }}
-                                className="h-14 w-14 rounded-2xl object-contain border border-[#F0DFE8] bg-white shrink-0"
+                                className="h-14 w-14 rounded-2xl object-contain border border-[#EEE6EB] bg-white shrink-0"
                               />
                             ) : (
-                              <span className="grid h-14 w-14 place-items-center rounded-2xl bg-[#FCEAF2] text-xl shrink-0">
+                              <span className="grid h-14 w-14 place-items-center rounded-2xl bg-[#F9EDF2] text-xl shrink-0">
                                 {it.origen === 'SHOP' ? '🛍️' : '📦'}
                               </span>
                             )}
 
                             <div className="min-w-0 flex-1">
                               <div className="flex items-start justify-between gap-2">
-                                <span className="rounded-full bg-[#FCEAF2] px-2.5 py-0.5 text-[10px] font-black text-[#B9688D] truncate">
+                                <span className="rounded-full bg-[#F9EDF2] px-2.5 py-0.5 text-[10px] font-black text-[#B9688D] truncate">
                                   {it.origen} · {it.goTitulo}
                                 </span>
                                 <span className="text-sm font-black text-[#493744] shrink-0">
@@ -852,7 +852,7 @@ const costoEnvioElegido = PRECIOS_ENVIO[envioMetodo] ?? 0;
                                 📅 {it.origen === 'GO' && it.dueDate ? `FECHA LÍMITE ${formatearFechaLimite(it.dueDate)} · ` : ''}{dias < 0 ? 'Vencido (aplica fee por atraso)' : `Vence en ${dias} días`}
                               </span>
                             ) : (
-                              <span className="rounded-full bg-[#FCEAF2] px-3 py-1 font-extrabold text-[#B9688D]">
+                              <span className="rounded-full bg-[#F9EDF2] px-3 py-1 font-extrabold text-[#B9688D]">
                                 Pendiente de pago
                               </span>
                             )}
@@ -861,7 +861,7 @@ const costoEnvioElegido = PRECIOS_ENVIO[envioMetodo] ?? 0;
                               <button
                                 type="button"
                                 onClick={() => { setItemCeder(it); setDestinoCeder(''); }}
-                                className="rounded-xl border border-[#EBC9D9] bg-[#FFF5F8] px-3 py-1 text-[11px] font-extrabold text-[#B9688D]"
+                                className="rounded-xl border border-[#EADDE5] bg-[#FFF9FB] px-3 py-1 text-[11px] font-extrabold text-[#B9688D]"
                               >
                                 🔄 Ceder artículo
                               </button>
@@ -946,7 +946,7 @@ const costoEnvioElegido = PRECIOS_ENVIO[envioMetodo] ?? 0;
                               />
                               <div className="min-w-0 flex-1">
                                 <div className="flex flex-wrap gap-1.5">
-                                  <span className={`rounded-full px-2 py-0.5 text-[9px] font-black ${esShop ? 'bg-[#F2EEFC] text-[#6F58A8]' : 'bg-[#FCEAF2] text-[#C4658E]'}`}>
+                                  <span className={`rounded-full px-2 py-0.5 text-[9px] font-black ${esShop ? 'bg-[#F2EEFC] text-[#6F58A8]' : 'bg-[#F9EDF2] text-[#C4658E]'}`}>
                                     {esShop ? '🛍️ SHOP' : '🧸 GO'} · {it.goTitulo}
                                   </span>
                                   <span className="rounded-full bg-[#FFF6E0] px-2 py-0.5 text-[9px] font-extrabold text-[#B4781E]">
@@ -955,7 +955,7 @@ const costoEnvioElegido = PRECIOS_ENVIO[envioMetodo] ?? 0;
                                 </div>
                                 <p className="mt-1 font-black text-[#493744] truncate">{it.productoNombre}</p>
                                 {it.origen === 'GO' && it.dueDate && (
-                                  <p className={`mt-1 inline-flex rounded-lg border px-2 py-1 text-[10px] font-black ${diasParaVencer(it.dueDate)! <= 3 ? 'border-red-300 bg-red-50 text-red-700' : 'border-[#F1D5DF] bg-[#FFF5F8] text-[#B9688D]'}`}>
+                                  <p className={`mt-1 inline-flex rounded-lg border px-2 py-1 text-[10px] font-black ${diasParaVencer(it.dueDate)! <= 3 ? 'border-red-300 bg-red-50 text-red-700' : 'border-[#F1D5DF] bg-[#FFF9FB] text-[#B9688D]'}`}>
                                     📅 FECHA LÍMITE: {formatearFechaLimite(it.dueDate)}{diasParaVencer(it.dueDate)! < 0 ? ' · VENCIDO' : diasParaVencer(it.dueDate)! <= 3 ? ' · POR VENCER' : ''}
                                   </p>
                                 )}
@@ -1086,7 +1086,7 @@ const costoEnvioElegido = PRECIOS_ENVIO[envioMetodo] ?? 0;
                       <p className="font-black text-[#57927E]">🧸 GOs en bodega ({bodegaGo.length})</p>
                       <p className="mt-1 text-[11px] text-[#6B8276]">{bodegaGo.map((i) => i.productoNombre).join(', ') || 'Sin ítems aún'}</p>
                     </div>
-                    <div className="rounded-2xl border border-[#F0DFE8] bg-[#FFF9FC] p-3">
+                    <div className="rounded-2xl border border-[#EEE6EB] bg-[#FFFFFF] p-3">
                       <p className="font-black text-[#B9688D]">🛍️ Shop en bodega ({bodegaShop.length})</p>
                       <p className="mt-1 text-[11px] text-[#806B79]">{bodegaShop.map((i) => i.productoNombre).join(', ') || 'Sin ítems aún'}</p>
                     </div>
@@ -1133,7 +1133,7 @@ const costoEnvioElegido = PRECIOS_ENVIO[envioMetodo] ?? 0;
             </p>
             <div>
               <label className="text-xs font-bold text-[#806B79]">Correo electrónico o @instagram de quien recibe *</label>
-              <input type="text" required placeholder="Ej. amiga@gmail.com o @cami_skz" value={destinoCeder} onChange={(e) => setDestinoCeder(e.target.value)} className="mt-1 w-full rounded-xl border border-[#EADDE5] px-3 py-2.5 text-xs font-bold" />
+              <input type="text" required placeholder="Ej. amiga@gmail.com o @cami_skz" value={destinoCeder} onChange={(e) => setDestinoCeder(e.target.value)} className="mt-1 w-full rounded-xl border border-[#EEE6EB] px-3 py-2.5 text-xs font-bold" />
             </div>
             <div className="flex gap-2">
               <button type="button" onClick={() => setItemCeder(null)} className="flex-1 rounded-full border py-2.5 text-xs font-bold">Cancelar</button>

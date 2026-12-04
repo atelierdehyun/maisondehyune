@@ -83,11 +83,11 @@ export default function GuiaPage() {
         ← volver al inicio
       </Link>
 
-      <header className="relative overflow-hidden rounded-[2rem] border border-white bg-[#fffafd] p-5 shadow-[0_20px_55px_-38px_rgba(174,91,135,.4)] sm:p-8">
+      <header className="relative overflow-hidden rounded-[2rem] border border-white bg-[#FFFFFF] p-5 shadow-[0_20px_55px_-38px_rgba(174,91,135,.4)] sm:p-8">
         <div className="pointer-events-none absolute -right-12 -top-16 h-56 w-56 rounded-full bg-[#e9ddf7]/65 blur-3xl" />
         <div className="pointer-events-none absolute -bottom-20 -left-12 h-56 w-56 rounded-full bg-[#dff1e4]/70 blur-3xl" />
         <div className="relative">
-          <span className="inline-flex items-center gap-2 rounded-full border border-[#edcddd] bg-white/85 px-3 py-1.5 text-[9px] font-black uppercase tracking-[0.2em] text-[#c76d9d]">
+          <span className="inline-flex items-center gap-2 rounded-full border border-[#EADDE5] bg-white/85 px-3 py-1.5 text-[9px] font-black uppercase tracking-[0.2em] text-[#c76d9d]">
             📖 guía para nuevos joiners
           </span>
           <h1 className="mt-4 font-serif text-4xl italic leading-tight text-[#655765] sm:text-5xl">
@@ -107,7 +107,7 @@ export default function GuiaPage() {
             </Link>
             <Link
               href="/info-rules"
-              className="rounded-full border border-[#e8d6e1] bg-white px-5 py-3 text-[9px] font-black uppercase tracking-[0.15em] text-[#a66c8d] transition hover:bg-[#fff3f8]"
+              className="rounded-full border border-[#e8d6e1] bg-white px-5 py-3 text-[9px] font-black uppercase tracking-[0.15em] text-[#a66c8d] transition hover:bg-[#FFF9FB]"
             >
               leer reglas e información
             </Link>
@@ -157,7 +157,7 @@ export default function GuiaPage() {
         </div>
       </section>
 
-      <section className="rounded-[1.8rem] border border-[#dcecdf] bg-gradient-to-br from-[#f1faf4] via-[#fffafd] to-[#f8f3fc] p-5 shadow-[0_14px_35px_-28px_rgba(100,130,110,.4)] sm:p-7">
+      <section className="rounded-[1.8rem] border border-[#dcecdf] bg-gradient-to-br from-[#f1faf4] via-[#FFFFFF] to-[#f8f3fc] p-5 shadow-[0_14px_35px_-28px_rgba(100,130,110,.4)] sm:p-7">
         <p className="text-[9px] font-black uppercase tracking-[0.23em] text-[#71967c]">
           cuando tu paquete esté listo
         </p>
@@ -210,7 +210,7 @@ export default function GuiaPage() {
             leer información ↗
           </Link>
         </div>
-        <div className="rounded-[1.5rem] border border-[#f0dce6] bg-[#fff7fa] p-5">
+        <div className="rounded-[1.5rem] border border-[#EEE6EB] bg-[#FFF9FB] p-5">
           <span className="text-2xl">💌</span>
           <h2 className="mt-2 text-[11px] font-black uppercase tracking-[0.13em] text-[#bd6393]">
             ¿Tienes dudas?
@@ -233,7 +233,7 @@ export default function GuiaPage() {
       <div className="pb-2 text-center">
         <Link
           href="/"
-          className="inline-flex rounded-full border border-[#edcddd] bg-white px-6 py-3 text-[9px] font-black uppercase tracking-[0.17em] text-[#bd6393] shadow-sm transition hover:-translate-y-0.5 hover:bg-[#fff5f9]"
+          className="inline-flex rounded-full border border-[#EADDE5] bg-white px-6 py-3 text-[9px] font-black uppercase tracking-[0.17em] text-[#bd6393] shadow-sm transition hover:-translate-y-0.5 hover:bg-[#fff5f9]"
         >
           volver a Hyuneatelier ♡
         </Link>

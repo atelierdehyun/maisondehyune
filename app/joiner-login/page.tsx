@@ -112,7 +112,7 @@ export default function JoinerLogin() {
     mensaje.includes('Error') || mensaje.includes('Por favor');
 
   return (
-    <main className="relative flex min-h-[calc(100vh-7rem)] w-full items-center justify-center overflow-hidden bg-[#FFF0F4] bg-[linear-gradient(to_right,rgba(255,255,255,0.48)_1px,transparent_1px),linear-gradient(to_bottom,rgba(255,255,255,0.48)_1px,transparent_1px)] bg-[size:30px_30px] px-4 py-8 pb-28 font-sans text-[#594653] antialiased">
+    <main className="relative flex min-h-[calc(100vh-7rem)] w-full items-center justify-center overflow-hidden bg-[#FFFFFF] bg-[linear-gradient(to_right,rgba(255,255,255,0.48)_1px,transparent_1px),linear-gradient(to_bottom,rgba(255,255,255,0.48)_1px,transparent_1px)] bg-[size:30px_30px] px-4 py-8 pb-28 font-sans text-[#594653] antialiased">
 
       <div className="pointer-events-none absolute left-[8%] top-[12%] h-40 w-40 rounded-full bg-[#F8DCE8]/70 blur-3xl" />
 
@@ -120,7 +120,7 @@ export default function JoinerLogin() {
 
       <section className="relative w-full max-w-md overflow-hidden rounded-[2rem] border border-[#EBD5E1] bg-white/90 shadow-[0_22px_65px_-35px_rgba(157,91,125,.45)] backdrop-blur-xl">
 
-        <div className="flex items-center justify-between border-b border-[#F0E1E9] bg-[#FFF8FB] px-5 py-3">
+        <div className="flex items-center justify-between border-b border-[#F0E1E9] bg-[#FFF9FB] px-5 py-3">
 
           <span className="flex items-center gap-2 text-[9px] font-extrabold uppercase tracking-[0.17em] text-[#B77B9C]">
             <span className="h-2 w-2 rounded-full bg-[#CDE8D8]" />
@@ -179,7 +179,7 @@ export default function JoinerLogin() {
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="tu_correo@ejemplo.com"
                 disabled={cargando}
-                className="w-full rounded-2xl border border-[#EAD9E3] bg-[#FFFCFE] px-4 py-3.5 text-sm text-[#594653] outline-none transition placeholder:text-[#C6B8C1] focus:border-[#D58FB2] focus:ring-4 focus:ring-[#F8DCE8]/70 disabled:opacity-50"
+                className="w-full rounded-2xl border border-[#EEE6EB] bg-[#FFFFFF] px-4 py-3.5 text-sm text-[#594653] outline-none transition placeholder:text-[#C6B8C1] focus:border-[#D58FB2] focus:ring-4 focus:ring-[#F8DCE8]/70 disabled:opacity-50"
               />
 
             </div>
@@ -201,7 +201,7 @@ export default function JoinerLogin() {
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
                 disabled={cargando}
-                className="w-full rounded-2xl border border-[#EAD9E3] bg-[#FFFCFE] px-4 py-3.5 text-sm text-[#594653] outline-none transition placeholder:text-[#C6B8C1] focus:border-[#D58FB2] focus:ring-4 focus:ring-[#F8DCE8]/70 disabled:opacity-50"
+                className="w-full rounded-2xl border border-[#EEE6EB] bg-[#FFFFFF] px-4 py-3.5 text-sm text-[#594653] outline-none transition placeholder:text-[#C6B8C1] focus:border-[#D58FB2] focus:ring-4 focus:ring-[#F8DCE8]/70 disabled:opacity-50"
               />
 
             </div>
