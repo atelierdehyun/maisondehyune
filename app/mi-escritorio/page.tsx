@@ -620,31 +620,16 @@ const costoEnvioElegido = PRECIOS_ENVIO[envioMetodo] ?? 0;
           </span>
         </div>
 
-        <div className="grid grid-cols-4 gap-2 sm:max-w-lg">
-          {[
-            { id: 'inicio', icon: '🏠', label: 'Resumen' },
-            { id: 'compras', icon: '🛍️', label: 'Mis compras' },
-            { id: 'pagar', icon: '💳', label: 'Registrar pago' },
-            { id: 'bodega', icon: '📦', label: 'Bodega / Envío' },
-          ].map((nav) => (
-            <button
-              key={nav.id}
-              type="button"
-              onClick={() => setSeccionActiva(nav.id as any)}
-              className={`flex flex-col items-center gap-1 rounded-2xl border p-2.5 text-center transition ${
-                seccionActiva === nav.id
-                  ? 'border-[#D982A7] bg-[#FCEAF2] text-[#B9688D] shadow-sm'
-                  : 'border-[#F0DFE8] bg-white text-[#806B79]'
-              }`}
-            >
-              <span className="text-base">{nav.icon}</span>
-              <span className="text-[11px] font-extrabold leading-tight">{nav.label}</span>
+        <div className="hidden sm:grid sm:max-w-lg sm:grid-cols-4 sm:gap-2">
+          {[{ id: 'inicio', icon: '⌂', label: 'Resumen' }, { id: 'compras', icon: '▱', label: 'Mis compras' }, { id: 'pagar', icon: '▣', label: 'Mis pagos' }, { id: 'bodega', icon: '♧', label: 'Envíos' }].map((nav) => (
+            <button key={nav.id} type="button" onClick={() => setSeccionActiva(nav.id as any)} className={`flex flex-col items-center gap-1 rounded-2xl border p-2.5 text-center transition ${seccionActiva === nav.id ? 'border-[#D982A7] bg-[#FCEAF2] text-[#B9688D] shadow-sm' : 'border-[#F0DFE8] bg-white text-[#806B79]'}`}>
+              <span className="text-base">{nav.icon}</span><span className="text-[11px] font-extrabold leading-tight">{nav.label}</span>
             </button>
           ))}
         </div>
 
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
-          <aside className="space-y-4 lg:col-span-4">
+          <aside className={`${seccionActiva === 'inicio' ? 'space-y-4' : 'hidden lg:block space-y-4'} lg:col-span-4`}>
             <section className="rounded-[26px] border border-[#F0DFE8] bg-white p-4 shadow-sm space-y-3">
               <h2 className="text-sm font-black text-[#493744]">Resumen de mi cuenta</h2>
               <div className="grid grid-cols-2 gap-2.5">
@@ -1086,6 +1071,10 @@ const costoEnvioElegido = PRECIOS_ENVIO[envioMetodo] ?? 0;
           </section>
         </div>
       </main>
+
+      <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 border-t border-[#efdce6] bg-white/95 px-2 pb-[max(env(safe-area-inset-bottom),8px)] pt-2 shadow-[0_-5px_22px_rgba(126,77,103,.08)] backdrop-blur sm:hidden">
+        {[{id:'inicio',icon:'⌂',label:'Inicio'},{id:'compras',icon:'▱',label:'Compras'},{id:'pagar',icon:'▣',label:'Pagos'},{id:'bodega',icon:'♧',label:'Envíos'}].map(nav => <button key={nav.id} type="button" onClick={() => setSeccionActiva(nav.id as any)} className={`flex min-h-[52px] flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-bold ${seccionActiva === nav.id ? 'bg-[#FCEAF2] text-[#A44E78]' : 'text-[#927F8B]'}`}><span className="text-xl leading-6">{nav.icon}</span>{nav.label}</button>)}
+      </nav>
 
       {itemCeder && (
         <div onClick={() => setItemCeder(null)} className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
