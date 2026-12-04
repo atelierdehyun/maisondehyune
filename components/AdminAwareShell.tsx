@@ -14,7 +14,7 @@ const bottomLinks = [
 ];
 
 export default function AdminAwareShell({ children }: { children: ReactNode }) {
-  const pathname = usePathname();
+  const pathname = (usePathname() || '/').split('?')[0].replace(/\/$/, '').toLowerCase() || '/';
   const isAdmin = pathname === '/admin' || pathname.startsWith('/admin/');
 
   return (
