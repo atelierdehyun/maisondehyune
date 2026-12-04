@@ -108,6 +108,11 @@ const [tabPagos, setTabPagos] = useState<'TODOS' | 'GO' | 'SHOP'>('TODOS');
       }
 
       if (rawEmail === 'liahwang1852@gmail.com') {
+        const quierePreview = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('preview') === '1';
+        if (!quierePreview) {
+          window.location.replace('/admin');
+          return;
+        }
         setEsAdminPreview(true);
         const soloJoiners = allPerfs.filter((p) => p.user_email !== 'liahwang1852@gmail.com');
         const elegido = (overrideEmail || joinerSimulado || soloJoiners.at(0)?.user_email || '').toLowerCase().trim();
