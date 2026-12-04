@@ -108,11 +108,6 @@ const [tabPagos, setTabPagos] = useState<'TODOS' | 'GO' | 'SHOP'>('TODOS');
       }
 
       if (rawEmail === 'liahwang1852@gmail.com') {
-        const quierePreview = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('preview') === '1';
-        if (!quierePreview) {
-          window.location.replace('/admin');
-          return;
-        }
         setEsAdminPreview(true);
         const soloJoiners = allPerfs.filter((p) => p.user_email !== 'liahwang1852@gmail.com');
         const elegido = (overrideEmail || joinerSimulado || soloJoiners.at(0)?.user_email || '').toLowerCase().trim();
@@ -502,10 +497,21 @@ const costoEnvioElegido = PRECIOS_ENVIO[envioMetodo] ?? 0;
   };
 
 
-  const itemsUrgentes = itemsSinPagar.filter((i) => {
+  const itemsVencidos = itemsSinPagar.filter((i) => {
     const d = diasParaVencer(i.dueDate);
-    return d !== null && d <= 3;
+    return d !== null && d < 0;
   });
+  const itemsPorVencer = itemsSinPagar.filter((i) => {
+    const d = diasParaVencer(i.dueDate);
+    return d !== null && d >= 0 && d <= 3;
+  });
+  const itemsUrgentes = [...itemsVencidos, ...itemsPorVencer];
+  const formatearFechaLimite = (fecha?: string | null) => {
+    if (!fecha) return '';
+    const partes = String(fecha).slice(0, 10).split('-');
+    if (partes.length !== 3) return String(fecha);
+    return `${partes[2]}/${partes[1]}/${partes[0]}`;
+  };
 
   const diasProximoVenc = itemsSinPagar
     .map((i) => diasParaVencer(i.dueDate))
@@ -524,6 +530,13 @@ const costoEnvioElegido = PRECIOS_ENVIO[envioMetodo] ?? 0;
     return Math.max(0, Math.floor((paid.getTime() - due.getTime()) / 86400000));
   };
   const moraPorItem = (it: ItemEscritorio) => Math.round(diasMoraPorItem(it.dueDate) * 0.5 * 100) / 100;
+  // Saldo general de la cuenta: incluye TODOS los artículos pendientes,
+  // no solo los que la joiner seleccionó para el comprobante actual.
+  const saldoPendienteCuenta = itemsSinPagar.reduce(
+    (sum, it) => sum + Math.max(0, Number(it.precioTotal || 0) - Number(it.montoAbonado || 0)),
+    0
+  );
+  // Total del comprobante actual: solo artículos seleccionados.
   const totalPendientePagar = itemsAPagarHoy.reduce((sum, it) => sum + Math.max(0, it.precioTotal - Number(it.montoAbonado || 0)), 0);
   const totalPrincipalMarcado = itemsAPagarHoy.reduce((sum, it) => {
     const saldo = Math.max(0, it.precioTotal - Number(it.montoAbonado || 0));
@@ -662,7 +675,7 @@ const costoEnvioElegido = PRECIOS_ENVIO[envioMetodo] ?? 0;
               <div className="grid grid-cols-2 gap-2.5">
                 <div className="rounded-2xl border border-[#F4E6EE] bg-[#FFF9FC] p-3">
                   <p className="text-[11px] font-bold text-[#967E8D]">Saldo pendiente</p>
-                  <p className="mt-1 text-xl font-black text-[#B9688D]">${totalPendientePagar.toFixed(2)}</p>
+                  <p className="mt-1 text-xl font-black text-[#B9688D]">${saldoPendienteCuenta.toFixed(2)}</p>
                 </div>
                 <div className="rounded-2xl border border-[#F4E6EE] bg-[#FFF9FC] p-3">
                   <p className="text-[11px] font-bold text-[#967E8D]">Próximo vencimiento</p>
@@ -684,13 +697,14 @@ const costoEnvioElegido = PRECIOS_ENVIO[envioMetodo] ?? 0;
                 <button
                   type="button"
                   onClick={() => setSeccionActiva('pagar')}
-                  className="w-full text-left flex items-center justify-between gap-2 rounded-2xl border border-amber-200 bg-amber-50 p-3 text-xs"
+                  className={`w-full text-left flex items-center justify-between gap-2 rounded-2xl border p-3 text-xs ${itemsVencidos.length ? 'border-red-300 bg-red-50' : 'border-amber-200 bg-amber-50'}`}
                 >
                   <div>
-                    <p className="font-black text-amber-950">🔔 {itemsUrgentes.length} artículo(s) por vencer</p>
-                    <p className="text-[10px] text-amber-800">Evita el fee por atraso y paga a tiempo.</p>
+                    {itemsVencidos.length > 0 && <p className="font-black text-red-800">⚠️ {itemsVencidos.length} artículo(s) vencido(s)</p>}
+                    {itemsPorVencer.length > 0 && <p className="font-black text-amber-950">🔔 {itemsPorVencer.length} artículo(s) por vencer en los próximos 3 días</p>}
+                    <p className={`text-[10px] ${itemsVencidos.length ? 'text-red-700' : 'text-amber-800'}`}>Revisa las fechas límite en tus artículos GO.</p>
                   </div>
-                  <span className="font-black text-amber-900">›</span>
+                  <span className={`font-black ${itemsVencidos.length ? 'text-red-800' : 'text-amber-900'}`}>›</span>
                 </button>
               )}
 
@@ -835,7 +849,7 @@ const costoEnvioElegido = PRECIOS_ENVIO[envioMetodo] ?? 0;
                               </span>
                             ) : dias !== null ? (
                               <span className={`rounded-full px-3 py-1 font-extrabold ${dias < 0 ? 'bg-rose-100 text-rose-700' : 'bg-amber-50 text-amber-800'}`}>
-                                📅 {dias < 0 ? 'Vencido (aplica fee por atraso)' : `Vence en ${dias} días`}
+                                📅 {it.origen === 'GO' && it.dueDate ? `FECHA LÍMITE ${formatearFechaLimite(it.dueDate)} · ` : ''}{dias < 0 ? 'Vencido (aplica fee por atraso)' : `Vence en ${dias} días`}
                               </span>
                             ) : (
                               <span className="rounded-full bg-[#FCEAF2] px-3 py-1 font-extrabold text-[#B9688D]">
@@ -940,6 +954,11 @@ const costoEnvioElegido = PRECIOS_ENVIO[envioMetodo] ?? 0;
                                   </span>
                                 </div>
                                 <p className="mt-1 font-black text-[#493744] truncate">{it.productoNombre}</p>
+                                {it.origen === 'GO' && it.dueDate && (
+                                  <p className={`mt-1 inline-flex rounded-lg border px-2 py-1 text-[10px] font-black ${diasParaVencer(it.dueDate)! <= 3 ? 'border-red-300 bg-red-50 text-red-700' : 'border-[#F1D5DF] bg-[#FFF5F8] text-[#B9688D]'}`}>
+                                    📅 FECHA LÍMITE: {formatearFechaLimite(it.dueDate)}{diasParaVencer(it.dueDate)! < 0 ? ' · VENCIDO' : diasParaVencer(it.dueDate)! <= 3 ? ' · POR VENCER' : ''}
+                                  </p>
+                                )}
                                 {it.dueDate && <p className="text-[10px] text-[#9A6A82]">Mora según fecha elegida: ${moraPorItem(it).toFixed(2)}</p>}
                                 <p className="text-[11px] text-[#6B8276]">
                                   Abonado: ${abonPrev.toFixed(2)} / ${it.precioTotal.toFixed(2)} ·{' '}
