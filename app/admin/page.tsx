@@ -89,7 +89,7 @@ export default function AdminDashboard() {
     <div className="mx-auto max-w-5xl space-y-4 sm:space-y-6">
       <header className="rounded-[28px] border border-[#f1e1e9] bg-gradient-to-br from-[#fff0f6] via-white to-[#f0f8f3] p-5 sm:p-7">
         <div className="flex items-start justify-between gap-3">
-          <div><p className="text-[10px] font-black uppercase tracking-[.22em] text-[#bd7899]">HYUNEATELIER · ADMIN</p><h1 className="mt-1 text-2xl font-black tracking-tight text-[#594653] sm:text-3xl">{greeting}, Isa ♡</h1><p className="mt-1 text-sm text-[#987f8e]">Tu centro de trabajo, organizado en un solo lugar.</p></div>
+          <div><p className="text-[10px] font-black uppercase tracking-[.22em] text-[#bd7899]">HYUNEATELIER · ADMIN</p><h1 className="mt-1 text-2xl font-black tracking-tight text-[#594653] sm:text-3xl">{greeting}, Lia ♡</h1><p className="mt-1 text-sm text-[#987f8e]">Tu centro de trabajo, organizado en un solo lugar.</p></div>
           <button onClick={load} disabled={loading} className="shrink-0 rounded-full border border-[#ead9e3] bg-white/90 px-3 py-2 text-xs font-bold text-[#916b80]">{loading ? '…' : '↻ Actualizar'}</button>
         </div>
         <div className="mt-4 rounded-2xl border border-white/80 bg-white/85 p-4 shadow-sm">
