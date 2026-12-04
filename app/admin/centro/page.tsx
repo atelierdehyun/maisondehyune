@@ -328,7 +328,7 @@ export default function PagosAdminPage() {
 
 
   const eliminarComprobanteDuplicado = async (proofId: string) => {
-    if (!window.confirm('¿Eliminar este comprobante duplicado definitivamente?')) return;
+    if (!window.confirm('¿Eliminar este comprobante definitivamente? Esta acción no se puede deshacer.')) return;
     setProcesando(true);
     try {
       const token = await getToken();
@@ -338,10 +338,10 @@ export default function PagosAdminPage() {
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.error || `HTTP ${response.status}`);
-      setAviso('🗑️ Comprobante duplicado eliminado.');
+      setAviso('🗑️ Comprobante eliminado.');
       await cargarTodo();
     } catch {
-      setError('No se pudo eliminar el duplicado.');
+      setError('No se pudo eliminar el comprobante.');
     } finally {
       setProcesando(false);
     }
@@ -657,19 +657,17 @@ export default function PagosAdminPage() {
                     </button>
                   </div>
 
-                                    {posiblesDuplicados.has(proofActivo.id) && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-200 bg-amber-50 p-3 text-xs font-bold text-amber-900">
-                      <span>⚠️ Posible duplicado por ${Number(proofActivo.amount || 0).toFixed(2)} el mismo día.</span>
-                      <button
-                        type="button"
-                        disabled={procesando}
-                        onClick={() => eliminarComprobanteDuplicado(proofActivo.id)}
-                        className="rounded-xl bg-rose-600 px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-rose-700"
-                      >
-                        🗑️ Borrar duplicado
-                      </button>
-                    </div>
-                  )}
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-rose-200 bg-rose-50 p-3 text-xs font-bold text-rose-900">
+                    <span>{posiblesDuplicados.has(proofActivo.id) ? `⚠️ Posible duplicado por $${Number(proofActivo.amount || 0).toFixed(2)} el mismo día.` : '¿Necesitas retirar este comprobante?'}</span>
+                    <button
+                      type="button"
+                      disabled={procesando}
+                      onClick={() => eliminarComprobanteDuplicado(proofActivo.id)}
+                      className="rounded-xl bg-rose-600 px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-rose-700 disabled:opacity-50"
+                    >
+                      🗑️ Eliminar comprobante
+                    </button>
+                  </div>
 
                                    <div className="flex flex-wrap items-center gap-2 text-[11px]">
                     <span className="rounded-full bg-[#f8e8f0] px-3 py-1 font-extrabold text-[#a4567d]">
