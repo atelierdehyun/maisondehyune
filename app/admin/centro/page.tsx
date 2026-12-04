@@ -328,6 +328,34 @@ export default function PagosAdminPage() {
 
 
 
+   const [seleccionadosBorrar, setSeleccionadosBorrar] = useState<Record<string, boolean>>({});
+  const idsMarcadosBorrar = Object.keys(seleccionadosBorrar).filter((k) => seleccionadosBorrar[k]);
+
+  const borrarComprobantesMarcados = async () => {
+    if (idsMarcadosBorrar.length === 0) return;
+    if (!window.confirm(`¿Eliminar definitivamente ${idsMarcadosBorrar.length} comprobante(s) seleccionado(s)?`)) return;
+    setProcesando(true);
+    setError('');
+    try {
+      const token = await getToken();
+      for (const pid of idsMarcadosBorrar) {
+        await fetch('/api/proofs?id=' + encodeURIComponent(pid), {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${token}` },
+        });
+      }
+      setSeleccionadosBorrar({});
+      setSelectedId(null);
+      setVistaMovilDetalle(false);
+      setAviso(`🗑️ ${idsMarcadosBorrar.length} comprobante(s) eliminado(s).`);
+      await cargarTodo();
+    } catch {
+      setError('No se pudieron eliminar algunos comprobantes.');
+    } finally {
+      setProcesando(false);
+    }
+  };
+
   const eliminarComprobanteDuplicado = async (proofId: string) => {
     if (!window.confirm('¿Eliminar este comprobante duplicado definitivamente?')) return;
     setProcesando(true);
@@ -345,6 +373,7 @@ export default function PagosAdminPage() {
       setProcesando(false);
     }
   };
+
 
 
   const abrirFotoComprobante = async (proofId: string) => {
@@ -599,13 +628,45 @@ useEffect(() => {
               ))}
             </div>
 
-            <input
-              type="text"
-              placeholder="🔍 Buscar joiner, @ig o ref…"
-              value={busqueda}
-              onChange={(e) => setBusqueda(e.target.value)}
-              className="w-full rounded-2xl border border-[#F0DFE8] bg-white px-3.5 py-2.5 text-xs font-bold"
-            />
+                   <input
+         type="text"
+         placeholder="🔍 Buscar joiner, @ig o ref…"
+         value={busqueda}
+         onChange={(e) => setBusqueda(e.target.value)}
+         className="w-full rounded-2xl border border-[#F0DFE8] bg-white px-3.5 py-2.5 text-xs font-bold"
+       />
+
+       {proofsFiltrados.length > 0 && (
+         <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#F0DFE8] bg-[#FFF9FC] px-3 py-2 text-[11px]">
+           <button
+             type="button"
+             onClick={() => {
+               const todosMarcados = proofsFiltrados.every((x) => seleccionadosBorrar[x.id]);
+               if (todosMarcados) {
+                 setSeleccionadosBorrar({});
+               } else {
+                 const next: Record<string, boolean> = {};
+                 proofsFiltrados.forEach((x) => { next[x.id] = true; });
+                 setSeleccionadosBorrar(next);
+               }
+             }}
+             className="font-extrabold text-[#8B647A] underline"
+           >
+             {proofsFiltrados.every((x) => seleccionadosBorrar[x.id]) ? 'Desmarcar todos' : `☑️ Seleccionar todos (${proofsFiltrados.length})`}
+           </button>
+           {idsMarcadosBorrar.length > 0 && (
+             <button
+               type="button"
+               disabled={procesando}
+               onClick={borrarComprobantesMarcados}
+               className="rounded-xl bg-rose-600 px-3 py-1 font-black text-white shadow-sm"
+             >
+               🗑️ Borrar ({idsMarcadosBorrar.length})
+             </button>
+           )}
+         </div>
+       )}
+
 
             {cargando ? (
               <p className="py-8 text-center text-xs text-[#9a8793]">Cargando comprobantes…</p>
@@ -630,11 +691,19 @@ useEffect(() => {
                         activo ? 'border-[#B85D8A] bg-[#FCEAF2]/55 shadow-sm' : 'border-[#F0DFE8] bg-white hover:border-[#D982A7]'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-[#FCEAF2] text-xs font-black text-[#B9688D]">
-                            {pf.iniciales}
-                          </span>
+                                       <div className="flex items-center justify-between gap-2">
+                   <div className="flex items-center gap-2.5 min-w-0">
+                     <input
+                       type="checkbox"
+                       checked={Boolean(seleccionadosBorrar[p.id])}
+                       onClick={(e) => e.stopPropagation()}
+                       onChange={(e) => setSeleccionadosBorrar((prev) => ({ ...prev, [p.id]: e.target.checked }))}
+                       className="h-4 w-4 shrink-0 accent-[#B85D8A]"
+                     />
+                     <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-[#FCEAF2] text-xs font-black text-[#B9688D]">
+                       {pf.iniciales}
+                     </span>
+
                           <div className="min-w-0">
                             <p className="truncate text-xs font-black text-[#493744]">{pf.nombre}</p>
                             <p className="truncate text-[10px] text-[#806B79]">#PAY-{String(p.id).slice(-4)} · {String(p.created_at || '').slice(0, 10)}</p>
@@ -683,17 +752,25 @@ useEffect(() => {
                       <p className="text-[11px] text-[#806B79]">Solicitado: {String(proofActivo.created_at || '').replace('T', ' ').slice(0, 16)}</p>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    {wspActivo && (
-                      <a href={`https://wa.me{wspActivo}`} target="_blank" rel="noreferrer" className="rounded-full bg-[#E8F6EF] px-3 py-1.5 text-[11px] font-extrabold text-[#468A6E]">
-                        💬 WhatsApp
-                      </a>
-                    )}
-                    <Link href="/admin/joiners" className="rounded-full border border-[#F0DFE8] bg-[#FFF9FC] px-3 py-1.5 text-[11px] font-extrabold text-[#493744]">
-                      👤 Historial del joiner
-                    </Link>
-                  </div>
-                </div>
+                               <div className="flex items-center gap-2">
+               {(() => {
+                 const pedTel = pedidosShop.find((x) => String(x.user_email || '').toLowerCase().trim() === perfilActivo.mail && x.telefono)?.telefono;
+                 const telFinal = normalizarTelefonoEc(perfilActivo.telefono || pedTel);
+                 const msgWsp = encodeURIComponent(`¡Holis, ${perfilActivo.nombre}! 🎀 Te escribo de Hyuneatelier sobre tu comprobante por $${Number(proofActivo.amount || 0).toFixed(2)} USD ✨`);
+                 const hrefWsp = telFinal
+                   ? `https://whatsapp.com{telFinal}&text=${msgWsp}`
+                   : `https://whatsapp.com{msgWsp}`;
+                 return (
+                   <a href={hrefWsp} target="_blank" rel="noreferrer" className="rounded-full bg-[#E8F6EF] px-3 py-1.5 text-[11px] font-extrabold text-[#468A6E]">
+                     💬 WhatsApp
+                   </a>
+                 );
+               })()}
+               <Link href={`/admin/joiners?email=${encodeURIComponent(perfilActivo.mail)}`} className="rounded-full border border-[#F0DFE8] bg-[#FFF9FC] px-3 py-1.5 text-[11px] font-extrabold text-[#493744]">
+                 👤 Historial del joiner
+               </Link>
+             </div>
+
 
                 <div className="grid grid-cols-2 gap-2 lg:hidden">
                   <button type="button" onClick={() => setTabMovilModal('detalle')} className={`rounded-full py-2 text-xs font-black ${tabMovilModal === 'detalle' ? 'bg-[#B85D8A] text-white' : 'bg-[#FFF5F8] text-[#806B79]'}`}>
