@@ -758,8 +758,8 @@ useEffect(() => {
                  const telFinal = normalizarTelefonoEc(perfilActivo.telefono || pedTel);
                  const msgWsp = encodeURIComponent(`¡Holis, ${perfilActivo.nombre}! 🎀 Te escribo de Hyuneatelier sobre tu comprobante por $${Number(proofActivo.amount || 0).toFixed(2)} USD ✨`);
                  const hrefWsp = telFinal
-                   ? `https://whatsapp.com{telFinal}&text=${msgWsp}`
-                   : `https://whatsapp.com{msgWsp}`;
+                   ? `https://wa.me/${telFinal}?text=${msgWsp}`
+                   : `https://wa.me/?text=${msgWsp}`;
                  return (
                    <a href={hrefWsp} target="_blank" rel="noreferrer" className="rounded-full bg-[#E8F6EF] px-3 py-1.5 text-[11px] font-extrabold text-[#468A6E]">
                      💬 WhatsApp
@@ -770,7 +770,7 @@ useEffect(() => {
                  👤 Historial del joiner
                </Link>
              </div>
-
+                  </div>
 
                 <div className="grid grid-cols-2 gap-2 lg:hidden">
                   <button type="button" onClick={() => setTabMovilModal('detalle')} className={`rounded-full py-2 text-xs font-black ${tabMovilModal === 'detalle' ? 'bg-[#B85D8A] text-white' : 'bg-[#FFF5F8] text-[#806B79]'}`}>
