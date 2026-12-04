@@ -45,7 +45,8 @@ type GrupoGoEscritorio = {
 
 export default function MiEscritorioJoiner() {
   const [vista, setVista] = useState<'pedidos' | 'bodega'>('pedidos');
-const [seccionActiva, setSeccionActiva] = useState<'inicio' | 'compras' | 'pagar' | 'bodega'>('inicio');
+const [seccionActiva, setSeccionActiva] = useState<'inicio' | 'compras' | 'pagar' | 'bodega' | 'perfil'>('inicio');
+const [gruposAbiertos, setGruposAbiertos] = useState<Record<string, boolean>>({});
 const [tabCompras, setTabCompras] = useState<'TODOS' | 'GO' | 'SHOP'>('TODOS');
 const [tabPagos, setTabPagos] = useState<'TODOS' | 'GO' | 'SHOP'>('TODOS');
   const [usuarioEmail, setUsuarioEmail] = useState('');
@@ -293,18 +294,20 @@ const [tabPagos, setTabPagos] = useState<'TODOS' | 'GO' | 'SHOP'>('TODOS');
       if (!token) throw new Error('Inicia sesión nuevamente.');
       const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
 
-      if (itemCeder.origen === 'SHOP' && itemCeder.idUnico.startsWith('shop-')) {
-        const idPed = Number(itemCeder.idUnico.replace('shop-', ''));
-        await fetch('/api/data/pedidos', {
+            if (itemCeder.origen === 'SHOP' && itemCeder.idUnico.startsWith('shop-')) {
+        const rawId = itemCeder.idUnico.replace('shop-', '');
+        const idPed = /^\d+$/.test(rawId) ? Number(rawId) : rawId;
+        const rShop = await fetch('/api/data/pedidos', {
           method: 'PATCH',
           headers,
           body: JSON.stringify({ filters: [['id', idPed]], values: { user_email: emailNuevo } }),
         });
+        if (!rShop.ok) throw new Error('No se pudo transferir el pedido de Shop.');
       } else if (itemCeder.origen === 'GO') {
         const sinMail = itemCeder.idUnico.replace(`-${usuarioEmail}`, '');
         const guionIdx = sinMail.indexOf('-');
         const prodIdRaw = sinMail.slice(0, guionIdx);
-        const prodId = Number.isNaN(Number(prodIdRaw)) ? prodIdRaw : Number(prodIdRaw);
+        const prodId = /^\d+$/.test(prodIdRaw) ? Number(prodIdRaw) : prodIdRaw;
         const { data: prodActual } = await supabase.from('productos').select('claims_integrantes').eq('id', prodId).maybeSingle();
         const claims = { ...(prodActual?.claims_integrantes || {}) };
         const slotVal = claims[itemCeder.detalleSlot];
@@ -313,24 +316,35 @@ const [tabPagos, setTabPagos] = useState<'TODOS' | 'GO' | 'SHOP'>('TODOS');
           claims[itemCeder.detalleSlot] = emailNuevo;
         } else if (slotVal && typeof slotVal === 'object') {
           const objSlot = { ...slotVal };
-          const cantMover = Number(objSlot[usuarioEmail] || itemCeder.cantidad || 1);
-          delete objSlot[usuarioEmail];
+          const claveReal = Object.keys(objSlot).find((k) => k.toLowerCase().trim() === usuarioEmail) || usuarioEmail;
+          const cantMover = Number(objSlot[claveReal] || itemCeder.cantidad || 1);
+          delete objSlot[claveReal];
           objSlot[emailNuevo] = Number(objSlot[emailNuevo] || 0) + cantMover;
           claims[itemCeder.detalleSlot] = objSlot;
         }
 
-        await fetch('/api/data/productos', {
+        const rProd = await fetch('/api/data/productos', {
           method: 'PATCH',
           headers,
           body: JSON.stringify({ filters: [['id', prodId]], values: { claims_integrantes: claims } }),
         });
+        if (!rProd.ok) throw new Error('No se pudo actualizar el claim en el GO.');
 
         await fetch('/api/data/seguimiento_claims', {
           method: 'POST',
           headers,
           body: JSON.stringify({
             action: 'upsert',
-            records: [{ claim_key: sinMail, user_email: usuarioEmail, estado_confirmacion: 'Cancelado' }],
+            records: [
+              { claim_key: sinMail, user_email: usuarioEmail, estado_confirmacion: 'Cancelado' },
+              {
+                claim_key: sinMail,
+                user_email: emailNuevo,
+                monto_abonado: Number(itemCeder.montoAbonado || 0),
+                estado_pago: itemCeder.estadoPago || 'Sin pagar',
+                estado_confirmacion: 'Confirmado',
+              },
+            ],
           }),
         });
       }
@@ -342,7 +356,7 @@ const [tabPagos, setTabPagos] = useState<'TODOS' | 'GO' | 'SHOP'>('TODOS');
     } catch (err: any) {
       alert(err?.message || 'Error al ceder el artículo.');
     } finally {
-      setCediento(false);
+      setCediendo(false);
     }
   }
 
@@ -723,123 +737,207 @@ const costoEnvioElegido = PRECIOS_ENVIO[envioMetodo] ?? 0;
             </section>
           </aside>
 
-          <section className="space-y-4 lg:col-span-8">
-            {(seccionActiva === 'inicio' || seccionActiva === 'compras') && (
+                      {seccionActiva === 'inicio' && (
+              <div className="space-y-4">
+                <div className="rounded-[26px] border border-[#F0DFE8] bg-white p-5 shadow-sm space-y-3">
+                  <h2 className="text-base font-black text-[#493744]">¿Qué deseas hacer hoy?</h2>
+                  <p className="text-xs text-[#806B79]">Toca una opción para abrirla:</p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setSeccionActiva('compras')}
+                      className="flex items-center justify-between rounded-2xl border border-[#F0DFE8] bg-[#FFF9FC] p-4 text-left hover:border-[#D982A7] transition"
+                    >
+                      <div className="flex items-center gap-3">
+                        <span className="grid h-11 w-11 place-items-center rounded-2xl bg-[#FCEAF2] text-xl">🛍️</span>
+                        <div>
+                          <p className="text-sm font-black text-[#493744]">Mis compras ({todosLosItems.length})</p>
+                          <p className="text-[11px] text-[#806B79]">Ver tus GOs y pedidos de Shop</p>
+                        </div>
+                      </div>
+                      <span className="text-lg font-black text-[#B9688D]">›</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setSeccionActiva('pagar')}
+                      className="flex items-center justify-between rounded-2xl border border-[#DCEBE3] bg-[#F5FBF8] p-4 text-left hover:border-[#78A997] transition"
+                    >
+                      <div className="flex items-center gap-3">
+                        <span className="grid h-11 w-11 place-items-center rounded-2xl bg-[#E8F6EF] text-xl">💳</span>
+                        <div>
+                          <p className="text-sm font-black text-[#3B5E4E]">Registrar un pago ({itemsSinPagar.length})</p>
+                          <p className="text-[11px] text-[#5B7466]">Subir comprobante o abonar</p>
+                        </div>
+                      </div>
+                      <span className="text-lg font-black text-[#468A6E]">›</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setSeccionActiva('bodega')}
+                      className="flex items-center justify-between rounded-2xl border border-[#E7DDF0] bg-[#F8F5FC] p-4 text-left hover:border-[#7B64B4] transition"
+                    >
+                      <div className="flex items-center gap-3">
+                        <span className="grid h-11 w-11 place-items-center rounded-2xl bg-[#F2EEFC] text-xl">📦</span>
+                        <div>
+                          <p className="text-sm font-black text-[#4B3B73]">Mi bodega y envíos ({itemsPagadosEnBodega.length})</p>
+                          <p className="text-[11px] text-[#6F58A8]">Solicitar envío nacional</p>
+                        </div>
+                      </div>
+                      <span className="text-lg font-black text-[#6F58A8]">›</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setSeccionActiva('perfil')}
+                      className="flex items-center justify-between rounded-2xl border border-[#F5E6C8] bg-[#FFFDF7] p-4 text-left hover:border-[#D4A44C] transition"
+                    >
+                      <div className="flex items-center gap-3">
+                        <span className="grid h-11 w-11 place-items-center rounded-2xl bg-[#FFF6E0] text-xl">👤</span>
+                        <div>
+                          <p className="text-sm font-black text-[#6E4D14]">Mis datos y perfil</p>
+                          <p className="text-[11px] text-[#9A7432]">Nombre, @instagram y teléfono</p>
+                        </div>
+                      </div>
+                      <span className="text-lg font-black text-[#B4781E]">›</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+            {seccionActiva === 'compras' && (
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="text-base font-black text-[#493744]">
-                    Mis compras ({itemsCompraVisibles.length})
-                  </h2>
                   <div className="flex gap-1.5">
-                    {(['TODOS', 'GO', 'SHOP'] as const).map((tab) => (
+                    {(['GO', 'SHOP', 'TODOS'] as const).map((tab) => (
                       <button
                         key={tab}
                         type="button"
                         onClick={() => setTabCompras(tab)}
                         className={`rounded-full px-3.5 py-1.5 text-xs font-extrabold transition ${
-                          tabCompras === tab
-                            ? 'bg-[#D982A7] text-white shadow-sm'
-                            : 'bg-white border border-[#F0DFE8] text-[#806B79]'
+                          tabCompras === tab ? 'bg-[#D982A7] text-white shadow-sm' : 'bg-white border border-[#F0DFE8] text-[#806B79]'
                         }`}
                       >
-                        {tab === 'TODOS'
-                          ? `Todas (${todosLosItems.length})`
-                          : tab === 'GO'
-                          ? `GOs (${todosLosItems.filter((i) => i.origen === 'GO').length})`
-                          : `Shop (${todosLosItems.filter((i) => i.origen === 'SHOP').length})`}
+                        {tab === 'GO'
+                          ? `🧸 GOs (${todosLosItems.filter((i) => i.origen === 'GO').length})`
+                          : tab === 'SHOP'
+                          ? `🛍️ Shop (${todosLosItems.filter((i) => i.origen === 'SHOP').length})`
+                          : `Todas (${todosLosItems.length})`}
                       </button>
                     ))}
                   </div>
                 </div>
 
-                {itemsCompraVisibles.length === 0 ? (
-                  <div className="rounded-[26px] border border-[#F0DFE8] bg-white p-8 text-center text-xs text-[#967E8D]">
-                    No tienes artículos registrados en esta sección.
-                  </div>
-                ) : (
-                  <div className="space-y-3">
-                    {itemsCompraVisibles.map((it) => {
-                      const abon = it.estadoPago === 'Pagado' ? it.precioTotal : Number(it.montoAbonado || 0);
-                      const saldo = Math.max(0, it.precioTotal - abon);
-                      const pct = it.precioTotal > 0 ? Math.min(100, Math.round((abon / it.precioTotal) * 100)) : 100;
-                      const dias = diasParaVencer(it.dueDate);
-                      return (
-                        <article key={it.idUnico} className="rounded-[26px] border border-[#F0DFE8] bg-white p-4 shadow-sm space-y-2.5">
-                          <div className="flex items-start gap-3">
-                            {it.imagenUrl ? (
-                              <img
-                                src={it.imagenUrl}
-                                alt=""
-                                onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }}
-                                className="h-14 w-14 rounded-2xl object-contain border border-[#F0DFE8] bg-white shrink-0"
-                              />
-                            ) : (
-                              <span className="grid h-14 w-14 place-items-center rounded-2xl bg-[#FCEAF2] text-xl shrink-0">
-                                {it.origen === 'SHOP' ? '🛍️' : '📦'}
-                              </span>
-                            )}
-
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-start justify-between gap-2">
-                                <span className="rounded-full bg-[#FCEAF2] px-2.5 py-0.5 text-[10px] font-black text-[#B9688D] truncate">
-                                  {it.origen} · {it.goTitulo}
-                                </span>
-                                <span className="text-sm font-black text-[#493744] shrink-0">
-                                  ${it.precioTotal.toFixed(2)}
-                                </span>
+                {(() => {
+                  const mapaAgrupado: Record<string, typeof itemsCompraVisibles> = {};
+                  itemsCompraVisibles.forEach((it) => {
+                    const keyG = `${it.origen === 'SHOP' ? '🛍️' : '🧸'} ${it.goTitulo}`;
+                    if (!mapaAgrupado[keyG]) mapaAgrupado[keyG] = [];
+                    mapaAgrupado[keyG].push(it);
+                  });
+                  const entradasG = Object.entries(mapaAgrupado);
+                  if (entradasG.length === 0) {
+                    return (
+                      <div className="rounded-[26px] border border-[#F0DFE8] bg-white p-8 text-center text-xs text-[#967E8D]">
+                        No tienes artículos registrados en esta pestaña.
+                      </div>
+                    );
+                  }
+                  return (
+                    <div className="space-y-3">
+                      {entradasG.map(([tituloG, listaG]) => {
+                        const abierto = Boolean(gruposAbiertos[tituloG]);
+                        const totalG = listaG.reduce((s, x) => s + x.precioTotal, 0);
+                        return (
+                          <div key={tituloG} className="rounded-[26px] border border-[#F0DFE8] bg-white shadow-sm overflow-hidden">
+                            <button
+                              type="button"
+                              onClick={() => setGruposAbiertos((prev) => ({ ...prev, [tituloG]: !prev[tituloG] }))}
+                              className="w-full flex items-center justify-between gap-3 p-4 text-left hover:bg-[#FFF9FC]"
+                            >
+                              <div className="min-w-0">
+                                <p className="text-xs sm:text-sm font-black text-[#493744] truncate">{tituloG}</p>
+                                <p className="text-[11px] text-[#806B79]">{listaG.length} artículo(s) · Total ${totalG.toFixed(2)}</p>
                               </div>
-                              <p className="mt-1 text-xs font-black text-[#493744]">
-                                {it.productoNombre} {it.cantidad > 1 ? `(x${it.cantidad})` : ''}
-                              </p>
-                              <p className="text-[11px] text-[#806B79]">{it.detalleSlot}</p>
-                            </div>
-                          </div>
-
-                          <div className="space-y-1">
-                            <div className="flex justify-between text-[11px] text-[#806B79]">
-                              <span>Abonado: <strong>${abon.toFixed(2)}</strong></span>
-                              <span>Falta: <strong className="text-[#B9688D]">${saldo.toFixed(2)}</strong> · {pct}%</span>
-                            </div>
-                            <div className="h-2 w-full rounded-full bg-[#F5E7EF] overflow-hidden">
-                              <div
-                                className={`h-full transition-all ${it.estadoPago === 'Pagado' ? 'bg-[#78A997]' : 'bg-[#D982A7]'}`}
-                                style={{ width: `${pct}%` }}
-                              />
-                            </div>
-                          </div>
-
-                          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#FAF0F5] pt-2 text-[11px]">
-                            {it.estadoPago === 'Pagado' ? (
-                              <span className="rounded-full bg-[#F0FAF4] px-3 py-1 font-extrabold text-[#57927E]">
-                                ✓ Pagado completo
+                              <span className="rounded-full bg-[#FCEAF2] px-3 py-1 text-xs font-black text-[#B9688D] shrink-0">
+                                {abierto ? 'Ocultar ▲' : 'Ver ítems ▼'}
                               </span>
-                            ) : dias !== null ? (
-                              <span className={`rounded-full px-3 py-1 font-extrabold ${dias < 0 ? 'bg-rose-100 text-rose-700' : 'bg-amber-50 text-amber-800'}`}>
-                                📅 {dias < 0 ? 'Vencido (aplica fee por atraso)' : `Vence en ${dias} días`}
-                              </span>
-                            ) : (
-                              <span className="rounded-full bg-[#FCEAF2] px-3 py-1 font-extrabold text-[#B9688D]">
-                                Pendiente de pago
-                              </span>
+                            </button>
+                            {abierto && (
+                              <div className="divide-y divide-[#FAF0F5] border-t border-[#F4E6EE] px-4 pb-3">
+                                {listaG.map((it) => {
+                                  const abon = it.estadoPago === 'Pagado' ? it.precioTotal : Number(it.montoAbonado || 0);
+                                  const saldo = Math.max(0, it.precioTotal - abon);
+                                  const pct = it.precioTotal > 0 ? Math.min(100, Math.round((abon / it.precioTotal) * 100)) : 100;
+                                  const dias = diasParaVencer(it.dueDate);
+                                  return (
+                                    <div key={it.idUnico} className="py-3 space-y-2">
+                                      <div className="flex items-center gap-3">
+                                        {it.imagenUrl ? (
+                                          <img src={it.imagenUrl} alt="" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }} className="h-14 w-14 rounded-2xl object-contain border border-[#F0DFE8] bg-white shrink-0" />
+                                        ) : (
+                                          <span className="grid h-14 w-14 place-items-center rounded-2xl bg-[#FCEAF2] text-xl shrink-0">{it.origen === 'SHOP' ? '🛍️' : '📦'}</span>
+                                        )}
+                                        <div className="min-w-0 flex-1">
+                                          <p className="text-xs font-black text-[#493744] truncate">{it.productoNombre}</p>
+                                          <p className="text-[11px] text-[#806B79]">{it.detalleSlot} · ${it.precioTotal.toFixed(2)}</p>
+                                          <p className="text-[10px] text-[#967E8D]">Abonado: ${abon.toFixed(2)} · Falta: <strong className="text-[#B9688D]">${saldo.toFixed(2)}</strong> ({pct}%)</p>
+                                        </div>
+                                        {it.estadoConfirmacion !== 'Cancelado' && it.estadoEnvio !== 'Enviado' && (
+                                          <button
+                                            type="button"
+                                            onClick={() => { setItemCeder(it); setDestinoCeder(''); }}
+                                            className="rounded-xl border border-[#EBC9D9] bg-[#FFF5F8] px-2.5 py-1.5 text-[11px] font-extrabold text-[#B9688D] shrink-0"
+                                          >
+                                            🔄 Ceder
+                                          </button>
+                                        )}
+                                      </div>
+                                      <div className="h-1.5 w-full rounded-full bg-[#F5E7EF] overflow-hidden">
+                                        <div className={`h-full ${it.estadoPago === 'Pagado' ? 'bg-[#78A997]' : 'bg-[#D982A7]'}`} style={{ width: `${pct}%` }} />
+                                      </div>
+                                      {it.estadoPago !== 'Pagado' && dias !== null && (
+                                        <p className="text-[10px] font-bold text-amber-800">
+                                          📅 {dias < 0 ? 'Vencido (aplica fee por atraso)' : `Vence en ${dias} días`}
+                                        </p>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
                             )}
-
-                            {it.estadoConfirmacion !== 'Cancelado' && it.estadoEnvio !== 'Enviado' && (
-                              <button
-                                type="button"
-                                onClick={() => { setItemCeder(it); setDestinoCeder(''); }}
-                                className="rounded-xl border border-[#EBC9D9] bg-[#FFF5F8] px-3 py-1 text-[11px] font-extrabold text-[#B9688D]"
-                              >
-                                🔄 Ceder artículo
-                              </button>
-                            )}
                           </div>
-                        </article>
-                      );
-                    })}
-                  </div>
-                )}
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
               </div>
             )}
+
+            {seccionActiva === 'perfil' && (
+              <div className="rounded-[26px] border border-[#F0DFE8] bg-white p-5 shadow-sm space-y-3">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#D982A7] text-sm font-black text-white">{inicialAvatar}</div>
+                  <div className="min-w-0">
+                    <h2 className="truncate text-base font-black text-[#493744]">{nombreJoiner || 'Mis datos y perfil'}</h2>
+                    <p className="truncate text-xs text-[#9B8492]">{usuarioEmail}</p>
+                  </div>
+                </div>
+                <form onSubmit={handleGuardarMiPerfil} className="space-y-2.5">
+                  <input type="text" placeholder="Nombre y apellido" value={nombreJoiner} onChange={(e) => setNombreJoiner(e.target.value)} className="w-full rounded-xl border border-[#EADDE5] px-3.5 py-2.5 text-xs" />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input type="text" placeholder="@instagram" value={instagramJoiner} onChange={(e) => setInstagramJoiner(e.target.value)} className="rounded-xl border border-[#EADDE5] px-3.5 py-2.5 text-xs" />
+                    <input type="tel" placeholder="Teléfono / WhatsApp" value={envioTelefono} onChange={(e) => setEnvioTelefono(e.target.value)} className="rounded-xl border border-[#EADDE5] px-3.5 py-2.5 text-xs" />
+                  </div>
+                  <button type="submit" disabled={guardandoNombre} className="w-full rounded-full bg-[#D982A7] py-3 text-xs font-black text-white">
+                    {guardandoNombre ? 'Guardando…' : 'Guardar mis datos'}
+                  </button>
+                </form>
+              </div>
+            )}
+
                         {seccionActiva === 'pagar' && (
               <div className="space-y-4">
                 <div className="rounded-[26px] border border-[#CDE6D9] bg-[#E8F6EF]/70 p-4 text-xs text-[#3D6B56]">
