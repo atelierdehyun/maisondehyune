@@ -207,9 +207,20 @@ export default function AdminJoinersPage() {
   });
 
   const activo = perfiles.find((p) => p.email === emailActivo) || perfilesFiltrados.at(0) || null;
-  const totalCompras = activo ? activo.items.reduce((s, i) => s + i.precioTotal, 0) : 0;
-  const totalPagado = activo ? activo.items.reduce((s, i) => s + i.abonado, 0) : 0;
-  const saldoPendiente = Math.max(0, totalCompras - totalPagado);
+  const resumirItems = (items: ItemJoiner[]) => {
+    const total = items.reduce((s, i) => s + Math.max(0, Number(i.precioTotal) || 0), 0);
+    const pagado = items.reduce((s, i) => s + Math.min(
+      Math.max(0, Number(i.precioTotal) || 0),
+      Math.max(0, Number(i.abonado) || 0),
+    ), 0);
+    return { total, pagado, pendiente: Math.max(0, total - pagado) };
+  };
+  const resumenGO = resumirItems((activo?.items || []).filter((i) => i.origen === 'GO'));
+  const resumenShop = resumirItems((activo?.items || []).filter((i) => i.origen === 'SHOP'));
+  const resumenGeneral = resumirItems(activo?.items || []);
+  const totalCompras = resumenGeneral.total;
+  const totalPagado = resumenGeneral.pagado;
+  const saldoPendiente = resumenGeneral.pendiente;
   const telLimpio = activo ? String(activo.telefono || '').replace(/\D/g, '') : '';
 
   const itemsFiltrados = (activo?.items || []).filter((i) =>
@@ -338,11 +349,37 @@ export default function AdminJoinersPage() {
                   </button>
                 </div>
 
-                <div className="rounded-2xl border border-[#F4E6EE] bg-[#FFF9FC] p-3.5 space-y-1.5 text-xs">
-                  <p className="font-black text-[#493744]">Resumen de cuenta</p>
-                  <div className="flex justify-between text-[#806B79]"><span>Total de compras</span><strong className="text-[#493744]">${totalCompras.toFixed(2)}</strong></div>
-                  <div className="flex justify-between text-[#806B79]"><span>Total pagado</span><strong className="text-[#57927E]">${totalPagado.toFixed(2)}</strong></div>
-                  <div className="flex justify-between border-t border-[#F0DFE8] pt-1.5 font-black text-[#B9688D]"><span>Saldo pendiente</span><span>${saldoPendiente.toFixed(2)}</span></div>
+                <div className="space-y-2.5">
+                  <div className="rounded-2xl border border-[#F0DFE8] bg-[#FFF9FC] p-3.5 space-y-2 text-xs">
+                    <div className="flex items-center justify-between">
+                      <p className="font-black text-[#A44E78]">🧸 Group Orders</p>
+                      <span className="rounded-full bg-[#FCEAF2] px-2 py-0.5 text-[10px] font-extrabold text-[#A44E78]">GO</span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 text-center">
+                      <div><p className="text-[10px] text-[#967E8D]">Compras</p><p className="mt-0.5 font-black text-[#493744]">${resumenGO.total.toFixed(2)}</p></div>
+                      <div><p className="text-[10px] text-[#967E8D]">Pagado</p><p className="mt-0.5 font-black text-[#57927E]">${resumenGO.pagado.toFixed(2)}</p></div>
+                      <div><p className="text-[10px] text-[#967E8D]">Debe</p><p className="mt-0.5 font-black text-[#B4781E]">${resumenGO.pendiente.toFixed(2)}</p></div>
+                    </div>
+                  </div>
+
+                  <div className="rounded-2xl border border-[#E4EDE7] bg-[#F7FCF9] p-3.5 space-y-2 text-xs">
+                    <div className="flex items-center justify-between">
+                      <p className="font-black text-[#468A6E]">🛍️ Shop</p>
+                      <span className="rounded-full bg-[#E8F6EF] px-2 py-0.5 text-[10px] font-extrabold text-[#468A6E]">SHOP</span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 text-center">
+                      <div><p className="text-[10px] text-[#7A9587]">Compras</p><p className="mt-0.5 font-black text-[#493744]">${resumenShop.total.toFixed(2)}</p></div>
+                      <div><p className="text-[10px] text-[#7A9587]">Pagado</p><p className="mt-0.5 font-black text-[#57927E]">${resumenShop.pagado.toFixed(2)}</p></div>
+                      <div><p className="text-[10px] text-[#7A9587]">Debe</p><p className="mt-0.5 font-black text-[#B4781E]">${resumenShop.pendiente.toFixed(2)}</p></div>
+                    </div>
+                  </div>
+
+                  <div className="rounded-2xl border border-[#F4E6EE] bg-white p-3.5 space-y-1.5 text-xs">
+                    <p className="font-black text-[#493744]">Resumen general</p>
+                    <div className="flex justify-between text-[#806B79]"><span>Total de compras</span><strong className="text-[#493744]">${totalCompras.toFixed(2)}</strong></div>
+                    <div className="flex justify-between text-[#806B79]"><span>Total pagado</span><strong className="text-[#57927E]">${totalPagado.toFixed(2)}</strong></div>
+                    <div className="flex justify-between border-t border-[#F0DFE8] pt-1.5 font-black text-[#B9688D]"><span>Deuda total</span><span>${saldoPendiente.toFixed(2)}</span></div>
+                  </div>
                 </div>
               </section>
             </aside>
