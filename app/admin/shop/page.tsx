@@ -713,51 +713,77 @@ export default function ShopAdmin() {
       setRevisandoProofId(null);
     }
   };
+  const pedidosActivosShop = pedidosShop.filter((ped) => ped.estado_confirmacion !== 'Cancelado');
+  const productosConPedidos = new Set(
+    pedidosActivosShop.map((ped) => {
+      const raw = String(ped.producto_nombre || '').replace(/^\d+x\s*/i, '');
+      return raw.split('[')[0]?.split('(')[0]?.trim().toLowerCase() || '';
+    }).filter(Boolean)
+  ).size;
+  const pedidosPagadosShop = pedidosActivosShop.filter((ped) => ped.estado_pago === 'Pagado').length;
+  const pedidosPorEntregar = pedidosActivosShop.filter((ped) => !['Enviado', 'Entregado'].includes(String(ped.estado_envio || '').trim()));
+
   return (
-    <main className="min-h-screen bg-[#fff9fc] px-4 py-6 text-[#594653] sm:px-7 lg:px-9">
-      <div className="mx-auto max-w-[1450px] space-y-6">
-        <header className="flex flex-wrap items-center justify-between gap-4 rounded-[28px] border border-[#f0e3eb] bg-white p-5 shadow-sm sm:p-7">
+    <main className="min-h-screen bg-[#fff9fc] px-3 py-4 pb-24 text-[#594653] sm:px-6 sm:py-6 lg:px-9">
+      <div className="mx-auto max-w-[1450px] space-y-4 sm:space-y-6">
+        <header className="flex flex-col items-stretch justify-between gap-4 rounded-[24px] border border-[#f0e3eb] bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:rounded-[28px] sm:p-7">
           <div>
             <p className="text-[10px] font-black uppercase tracking-[.22em] text-[#bd83a0]">Hyuneatelier · administración</p>
-            <h1 className="mt-1 text-3xl font-black">Hyuneatelier Shop 🛍️</h1>
+            <h1 className="mt-1 text-2xl font-black sm:text-3xl">Hyuneatelier Shop 🛍️</h1>
             <p className="mt-1 text-sm text-[#93818d]">Catálogo visual, sets de photocards por PC individual y pedidos de tienda.</p>
           </div>
 
-          <div className="flex flex-wrap gap-2">
-            <Link href="/admin" className="rounded-xl border border-[#efdfE8] px-4 py-2.5 text-sm font-bold">← Dashboard</Link>
-            <Link href="/shop" target="_blank" className="rounded-xl border border-[#efdfE8] px-4 py-2.5 text-sm font-bold text-[#a4567d]">Ver tienda ↗</Link>
-            <button onClick={load} disabled={busy || saving} className="rounded-xl bg-[#f8e8f0] px-4 py-2.5 text-sm font-bold text-[#a4567d] disabled:opacity-50">↻ Actualizar</button>
+          <div className="grid grid-cols-3 gap-2 sm:flex sm:flex-wrap">
+            <Link href="/admin" className="rounded-xl border border-[#efdfE8] px-2 py-3 text-center text-xs font-bold sm:px-4 sm:py-2.5 sm:text-sm">← Dashboard</Link>
+            <Link href="/shop" target="_blank" className="rounded-xl border border-[#efdfE8] px-2 py-3 text-center text-xs font-bold text-[#a4567d] sm:px-4 sm:py-2.5 sm:text-sm">Ver tienda ↗</Link>
+            <button onClick={load} disabled={busy || saving} className="rounded-xl bg-[#f8e8f0] px-2 py-3 text-center text-xs font-bold text-[#a4567d] disabled:opacity-50 sm:px-4 sm:py-2.5 sm:text-sm">↻ Actualizar</button>
           </div>
         </header>
 
-        <div className="grid grid-cols-2 gap-2 max-w-md">
+        <div className="grid grid-cols-2 gap-2 sm:max-w-md">
           <button
             type="button"
             onClick={() => setVistaShop('catalogo')}
-            className={`rounded-2xl py-3 px-4 text-sm font-black transition ${vistaShop === 'catalogo' ? 'bg-[#b34c80] text-white shadow-sm' : 'bg-white border border-[#f0e3eb] text-[#8e4e70]'}`}
+            className={`min-h-12 rounded-2xl px-2 py-3 text-xs font-black transition sm:px-4 sm:text-sm ${vistaShop === 'catalogo' ? 'bg-[#b34c80] text-white shadow-sm' : 'bg-white border border-[#f0e3eb] text-[#8e4e70]'}`}
           >
             🛍️ Catálogo ({items.length})
           </button>
           <button
             type="button"
             onClick={() => setVistaShop('pedidos')}
-            className={`rounded-2xl py-3 px-4 text-sm font-black transition ${vistaShop === 'pedidos' ? 'bg-[#b34c80] text-white shadow-sm' : 'bg-white border border-[#f0e3eb] text-[#8e4e70]'}`}
+            className={`min-h-12 rounded-2xl px-2 py-3 text-xs font-black transition sm:px-4 sm:text-sm ${vistaShop === 'pedidos' ? 'bg-[#b34c80] text-white shadow-sm' : 'bg-white border border-[#f0e3eb] text-[#8e4e70]'}`}
           >
             📋 Pedidos Shop ({pedidosShop.length})
           </button>
         </div>
 
+        {vistaShop === 'catalogo' && (
+          <section className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
+            {[
+              { label: 'Productos', value: items.length, icon: '📦', tone: 'bg-white' },
+              { label: 'Con compradores', value: productosConPedidos, icon: '👥', tone: 'bg-[#fff2f8]' },
+              { label: 'Pagados', value: pedidosPagadosShop, icon: '💳', tone: 'bg-[#f0faf4]' },
+              { label: 'Por entregar', value: pedidosPorEntregar.length, icon: '🚚', tone: 'bg-[#f4f3ff]' },
+            ].map((stat) => (
+              <article key={stat.label} className={`${stat.tone} rounded-2xl border border-[#f0e3eb] p-3 sm:rounded-3xl sm:p-4`}>
+                <p className="text-[11px] font-semibold text-[#987f8e]">{stat.icon} {stat.label}</p>
+                <p className="mt-1 text-2xl font-black tabular-nums sm:text-3xl">{stat.value}</p>
+              </article>
+            ))}
+          </section>
+        )}
+
         {error && <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">{error}</div>}
         {notice && <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">{notice}</div>}
 
         {vistaShop === 'catalogo' && (
-          <section className="rounded-[28px] border border-[#f0e3eb] bg-white p-5 sm:p-7 space-y-5">
+          <section className="rounded-[24px] border border-[#f0e3eb] bg-white p-3 sm:rounded-[28px] sm:p-7 space-y-4 sm:space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="text-2xl font-black">Tu catálogo visual</h2>
+                <h2 className="text-xl font-black sm:text-2xl">Tu catálogo visual</h2>
                 <p className="mt-1 text-sm text-[#93818d]">{items.length} publicaciones · {totalStock} unidades disponibles en total.</p>
               </div>
-              <button onClick={openNew} disabled={saving} className="rounded-2xl bg-[#b34c80] px-5 py-3 text-sm font-black text-white shadow-sm hover:bg-[#9f3e70]">
+              <button onClick={openNew} disabled={saving} className="w-full rounded-2xl bg-[#b34c80] px-5 py-3 text-sm font-black text-white shadow-sm hover:bg-[#9f3e70] sm:w-auto">
                 + Agregar producto / set
               </button>
             </div>
@@ -775,14 +801,14 @@ export default function ShopAdmin() {
               </select>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4">
               {filteredItems.map((item, idx) => {
                 const stock = Number(item.cantidad_disponible || 0);
                 const vars = Array.isArray(item.variantes) ? item.variantes : [];
                 return (
-                  <article key={item.id || idx} className="rounded-3xl border border-[#f0e3eb] bg-[#fffcfd] overflow-hidden flex flex-col justify-between shadow-xs">
+                  <article key={item.id || idx} className="rounded-3xl border border-[#f0e3eb] bg-[#fffcfd] overflow-hidden flex flex-col justify-between shadow-sm">
                     <div>
-                      <div className="relative h-52 bg-white border-b border-[#f5eaf0] flex items-center justify-center p-3">
+                      <div className="relative h-60 bg-white border-b border-[#f5eaf0] flex items-center justify-center p-3 sm:h-52">
                         {item.imagen_producto ? (
                           <img src={item.imagen_producto} alt={item.nombre_producto || ''} className="max-h-full max-w-full object-contain" />
                         ) : (
@@ -818,72 +844,25 @@ export default function ShopAdmin() {
                       </div>
                     </div>
 
-                                       {(() => {
+                    {(() => {
                       const nomProd = String(item.nombre_producto || '').trim().toLowerCase();
-                      const compradores = pedidosShop
-                        .filter((ped) => {
-                          if (ped.estado_confirmacion === 'Cancelado') return false;
-                          const rawP = String(ped.producto_nombre || '').replace(/^\d+x\s*/i, '');
-                          const baseP = rawP.split('[').at(0)?.split('(').at(0)?.trim().toLowerCase() || '';
-                          return baseP === nomProd || (nomProd && baseP && (baseP.includes(nomProd) || nomProd.includes(baseP)));
-                        })
-                        .sort((a, b) => String(a.created_at || a.id || '').localeCompare(String(b.created_at || b.id || '')));
+                      const compradores = pedidosActivosShop.filter((ped) => {
+                        const rawP = String(ped.producto_nombre || '').replace(/^\d+x\s*/i, '');
+                        const baseP = rawP.split('[')[0]?.split('(')[0]?.trim().toLowerCase() || '';
+                        return baseP === nomProd || (nomProd && baseP && (baseP.includes(nomProd) || nomProd.includes(baseP)));
+                      });
+                      return (
+                        <div className="mx-4 mb-3 flex items-center justify-between rounded-xl border border-[#e3efe9] bg-[#f4fbf8] px-3 py-2">
+                          <span className="text-xs font-bold text-[#4c7a65]">👥 {compradores.length} comprador{compradores.length === 1 ? '' : 'es'}</span>
+                          <button type="button" onClick={() => setProductoCompradores(item)} className="text-xs font-extrabold text-[#4c7a65]">Ver detalle ›</button>
+                        </div>
+                      );
+                    })()}
 
-                                                              if (compradores.length === 0) return null;
-                    return (
-                      <div className="mx-4 mb-3 rounded-2xl border border-pink-100 bg-[#fff7fb] p-2.5 space-y-1.5">
-                        <p className="text-[10px] font-black uppercase text-[#a4567d]">
-                          🙋‍♀️ Quién lo pidió ({compradores.length}):
-                        </p>
-                        {compradores.map((ped, ci) => {
-                          const mailC = String(ped.user_email || '').toLowerCase().trim();
-                          const pf = perfilesJoiners.find((x) => String(x.user_email || '').toLowerCase().trim() === mailC);
-                          const nomC = pf?.nombre_completo || mailC.split('@').at(0) || 'Joiner';
-                          const matchVar = String(ped.producto_nombre || '').match(/\[([^\]]+)\]/);
-                          const varTxt = matchVar ? String(matchVar.at(1) || '') : '';
-                          const rawFecha = ped.created_at || ped.fecha_pedido;
-                          const dObj = rawFecha?.seconds ? new Date(rawFecha.seconds * 1000) : rawFecha ? new Date(rawFecha) : null;
-                          const fechaFmt = dObj && !Number.isNaN(dObj.getTime())
-                            ? dObj.toLocaleString('es-EC', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
-                            : 'Pedido registrado';
-                          const esDup = compradores.filter((x) => String(x.user_email || '').toLowerCase().trim() === mailC).length > 1;
-                          return (
-                            <div key={ped.id || ci} className={`flex items-center justify-between gap-1.5 rounded-xl border px-2 py-1 text-[10px] ${esDup ? 'border-amber-300 bg-amber-50' : 'border-pink-100 bg-white'}`}>
-                              <div className="min-w-0">
-                                <p className="font-black text-zinc-900 truncate">
-                                  {ci + 1}. {nomC} {varTxt ? `(${varTxt})` : ''} {esDup ? '⚠️' : ''}
-                                </p>
-                                <p className="text-[9px] text-zinc-500">
-                                  {fechaFmt} · {ped.estado_pago || 'Sin pagar'}
-                                </p>
-                              </div>
-                              <button
-                                type="button"
-                                disabled={saving}
-                                onClick={() => quitarPedidoShop(ped, nomC, false)}
-                                title="Eliminar duplicado sin sumar stock"
-                                className="shrink-0 rounded-lg bg-rose-50 border border-rose-200 px-1.5 py-0.5 text-[9px] font-extrabold text-rose-600 hover:bg-rose-100"
-                              >
-                                🗑️ Quitar
-                              </button>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    );
-                  })()}
-
-                                      <div className="p-4 pt-0 space-y-2">
-                    <button
-                      type="button"
-                      onClick={() => setProductoCompradores(item)}
-                      className="w-full rounded-xl border border-[#e3efe9] bg-[#f4fbf8] hover:bg-[#e7f5ee] py-2 text-xs font-extrabold text-[#4c7a65]"
-                    >
-                      👥 Ver compradores y duplicados ›
-                    </button>
+                                      <div className="p-3 pt-0 space-y-2 sm:p-4 sm:pt-0">
                     <div className="flex gap-2">
-                      <button onClick={() => openEdit(item)} disabled={saving} className="flex-1 rounded-xl bg-[#f8e8f0] hover:bg-[#f0d5e3] py-2.5 text-xs font-black text-[#a4567d]">✏️ Editar</button>
-                      <button onClick={() => deleteProduct(item)} disabled={saving} className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs font-bold text-rose-600">🗑️</button>
+                      <button onClick={() => openEdit(item)} disabled={saving} className="min-h-11 flex-1 rounded-xl bg-[#f8e8f0] hover:bg-[#f0d5e3] py-2.5 text-xs font-black text-[#a4567d]">✏️ Editar</button>
+                      <button onClick={() => deleteProduct(item)} disabled={saving} className="min-h-11 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-bold text-rose-600">🗑️</button>
                     </div>
                   </div>
                   </article>
@@ -1045,8 +1024,8 @@ export default function ShopAdmin() {
           </section>
         )}
         {perfilModalShop && (
-          <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
-            <div className="bg-white border border-pink-100 rounded-3xl max-w-2xl w-full max-h-[88vh] overflow-y-auto p-5 sm:p-6 space-y-4 shadow-2xl">
+          <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-end justify-center p-0 sm:items-center sm:p-4">
+            <div className="bg-white border border-pink-100 rounded-t-3xl sm:rounded-3xl max-w-2xl w-full max-h-[92vh] overflow-y-auto p-4 pb-8 sm:p-6 space-y-4 shadow-2xl">
               <div className="flex justify-between items-start gap-3 border-b pb-3">
                 <div>
                   <p className="text-[10px] font-black uppercase tracking-widest text-pink-500">Perfil del Cliente</p>
@@ -1125,8 +1104,8 @@ export default function ShopAdmin() {
         )}
       </div>
       {showForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#352532]/40 p-3 backdrop-blur-sm">
-          <div className="my-auto w-full max-w-2xl rounded-[28px] border border-[#f0e3eb] bg-white p-5 shadow-2xl sm:p-7 max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-[#352532]/40 p-0 backdrop-blur-sm sm:items-center sm:p-3">
+          <div className="my-auto w-full max-w-2xl rounded-t-[28px] border border-[#f0e3eb] bg-white p-4 pb-8 shadow-2xl sm:rounded-[28px] sm:p-7 max-h-[94vh] overflow-y-auto">
                         <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="text-[10px] font-black uppercase tracking-[.2em] text-[#bd83a0]">Hyuneatelier Shop</p>
