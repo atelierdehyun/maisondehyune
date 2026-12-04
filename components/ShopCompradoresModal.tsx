@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react'; import Link from 'next/link';
 import { firebaseAuth } from '@/lib/firebaseClient';
 
 type Props = {
@@ -68,19 +68,21 @@ export default function ShopCompradoresModal({ producto, onClose, onUpdated }: P
   const pagadosCount = pedidosProd.filter((p) => p.estado_pago === 'Pagado').length;
 
   const formatearHora = (raw: any) => {
-    if (!raw) return 'Sin hora registrada';
-    const d = raw?.seconds ? new Date(raw.seconds * 1000) : new Date(raw);
-    if (Number.isNaN(d.getTime())) return String(raw);
-    return d.toLocaleString('es-EC', {
-      timeZone: 'America/Guayaquil',
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    });
-  };
+  if (!raw) return 'Pedido registrado';
+  const secs = raw?._seconds ?? raw?.seconds;
+  const d = typeof secs === 'number' ? new Date(secs * 1000) : new Date(raw);
+  if (Number.isNaN(d.getTime())) return 'Pedido registrado';
+  return d.toLocaleString('es-EC', {
+    timeZone: 'America/Guayaquil',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+};
+
 
   async function borrarPedidoDuplicado(ped: any) {
     if (!confirm('¿Eliminar este pedido duplicado y devolver +1 al stock del producto?')) return;
@@ -171,15 +173,22 @@ export default function ShopCompradoresModal({ producto, onClose, onUpdated }: P
                 return (
                   <div key={ped.id} className={`rounded-2xl border p-3 text-xs space-y-1.5 ${esDuplicado ? 'border-amber-300 bg-amber-50/70' : 'border-[#F0DFE8] bg-white'}`}>
                     <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#FCEAF2] text-[11px] font-black text-[#B9688D]">
-                          {nombre.slice(0, 2).toUpperCase()}
-                        </span>
-                        <div className="min-w-0">
-                          <p className="font-black truncate">{nombre}</p>
-                          <p className="text-[10px] text-[#806B79] truncate">🕒 {formatearHora(ped.created_at || ped.fecha_pedido)}</p>
-                        </div>
+                                          <Link
+                      href={`/admin/joiners?email=${encodeURIComponent(mail)}`}
+                      onClick={onClose}
+                      className="flex items-center gap-2 min-w-0 flex-1 hover:opacity-80"
+                    >
+                      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#FCEAF2] text-[11px] font-black text-[#B9688D]">
+                        {nombre.slice(0, 2).toUpperCase()}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="font-black truncate text-[#493744] underline decoration-[#EBC9D9]">
+                          {nombre} ›
+                        </p>
+                        <p className="text-[10px] text-[#806B79] truncate">🕒 {formatearHora(ped.created_at || ped.fecha_pedido)}</p>
                       </div>
+                    </Link>
+
                       <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold ${ped.estado_pago === 'Pagado' ? 'bg-[#E8F6EF] text-[#468A6E]' : 'bg-[#FFF6E0] text-[#B4781E]'}`}>
                         {ped.estado_pago || 'Sin pagar'}
                       </span>
