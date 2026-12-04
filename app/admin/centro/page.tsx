@@ -498,6 +498,29 @@ export default function PagosAdminPage() {
 
     const [vistaMovilDetalle, setVistaMovilDetalle] = useState(false);
   const [tabMovilModal, setTabMovilModal] = useState<'detalle' | 'comprobante'>('detalle');
+  const [previewUrlActivo, setPreviewUrlActivo] = useState<string | null>(null);
+
+useEffect(() => {
+  if (!proofActivo?.id) {
+    setPreviewUrlActivo(null);
+    return;
+  }
+  let vivo = true;
+  setPreviewUrlActivo(null);
+  (async () => {
+    try {
+      const token = await getToken();
+      const res = await fetch('/api/proofs?id=' + encodeURIComponent(proofActivo.id), {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: 'no-store',
+      });
+      const json = await res.json().catch(() => ({}));
+      if (vivo && json?.url) setPreviewUrlActivo(json.url);
+    } catch {}
+  })();
+  return () => { vivo = false; };
+}, [proofActivo?.id, getToken]);
+
 
   const parseMetaProof = (goTitle?: string | null) => {
     const raw = String(goTitle || '');
@@ -673,69 +696,150 @@ export default function PagosAdminPage() {
                   </button>
                 </div>
 
-                <div className="grid gap-4 lg:grid-cols-12 items-start">
-                  <div className={`space-y-2 rounded-2xl border border-[#F4E6EE] bg-[#FFF9FC] p-3.5 text-xs lg:col-span-4 ${tabMovilModal === 'comprobante' ? 'hidden lg:block' : 'block'}`}>
-                    <p className="font-black text-[#493744]">Datos del pago</p>
-                    <div className="space-y-2 text-[11px]">
-                      <div><p className="text-[#967E8D]">Joiner</p><p className="font-black text-[#493744]">{perfilActivo.nombre}</p></div>
-                      {perfilActivo.ig && <div><p className="text-[#967E8D]">Instagram</p><p className="font-bold text-[#B9688D]">{perfilActivo.ig}</p></div>}
-                      {metaActivo.fecha && <div><p className="text-[#967E8D]">Fecha del pago</p><p className="font-bold">{metaActivo.fecha}</p></div>}
-                      <div><p className="text-[#967E8D]">Titular de transferencia</p><p className="font-bold">{metaActivo.titular || proofActivo.payer_name || perfilActivo.nombre}</p></div>
-                      {metaActivo.ref && <div><p className="text-[#967E8D]">N.° de comprobante</p><p className="font-black text-[#493744]">{metaActivo.ref}</p></div>}
-                      <div><p className="text-[#967E8D]">Total del comprobante</p><p className="text-sm font-black text-[#B85D8A]">${Number(proofActivo.amount || 0).toFixed(2)} USD</p></div>
-                    </div>
-                  </div>
+                             <div className="grid gap-4 lg:grid-cols-12 items-start">
+               <div className={`space-y-3 rounded-2xl border border-[#F4E6EE] bg-[#FFF9FC] p-4 text-xs lg:col-span-4 ${tabMovilModal === 'comprobante' ? 'hidden lg:block' : 'block'}`}>
+                 <p className="text-sm font-black text-[#493744]">Datos del pago</p>
+                 <div className="space-y-2.5 text-xs">
+                   <div className="flex items-start gap-2.5">
+                     <span className="mt-0.5 text-[#967E8D]">👤</span>
+                     <div><p className="text-[10px] text-[#967E8D]">Joiner</p><p className="font-black text-[#493744]">{perfilActivo.nombre}</p></div>
+                   </div>
+                   {perfilActivo.ig && (
+                     <div className="flex items-start gap-2.5">
+                       <span className="mt-0.5 text-[#967E8D]">📷</span>
+                       <div><p className="text-[10px] text-[#967E8D]">Instagram</p><p className="font-bold text-[#B9688D]">{perfilActivo.ig}</p></div>
+                     </div>
+                   )}
+                   {metaActivo.fecha && (
+                     <div className="flex items-start gap-2.5">
+                       <span className="mt-0.5 text-[#967E8D]">📅</span>
+                       <div><p className="text-[10px] text-[#967E8D]">Fecha del pago</p><p className="font-bold">{metaActivo.fecha}</p></div>
+                     </div>
+                   )}
+                   <div className="flex items-start gap-2.5">
+                     <span className="mt-0.5 text-[#967E8D]">🪪</span>
+                     <div><p className="text-[10px] text-[#967E8D]">Titular de la transferencia</p><p className="font-bold">{metaActivo.titular || proofActivo.payer_name || perfilActivo.nombre}</p></div>
+                   </div>
+                   {metaActivo.ref && (
+                     <div className="flex items-start gap-2.5">
+                       <span className="mt-0.5 text-[#967E8D]">🧾</span>
+                       <div><p className="text-[10px] text-[#967E8D]">N.° de comprobante</p><p className="font-black text-[#493744]">{metaActivo.ref}</p></div>
+                     </div>
+                   )}
+                   <div className="flex items-start gap-2.5">
+                     <span className="mt-0.5 text-[#967E8D]">💲</span>
+                     <div><p className="text-[10px] text-[#967E8D]">Total del comprobante</p><p className="text-sm font-black text-[#493744]">${Number(proofActivo.amount || 0).toFixed(2)}</p></div>
+                   </div>
+                 </div>
+               </div>
 
-                  <div className={`space-y-2.5 rounded-2xl border border-[#F4E6EE] bg-[#FFF9FC] p-3.5 text-xs lg:col-span-3 ${tabMovilModal === 'detalle' ? 'hidden lg:block' : 'block'}`}>
-                    <p className="font-black text-[#493744]">Comprobante</p>
-                    <div className="flex flex-col items-center justify-center rounded-2xl border border-[#EADDE5] bg-white p-4 text-center space-y-2">
-                      <span className="grid h-12 w-12 place-items-center rounded-2xl bg-[#FCEAF2] text-2xl">🧾</span>
-                      <p className="text-[11px] font-bold text-[#806B79]">Recibo privado adjunto</p>
-                      <button type="button" disabled={cargandoFoto} onClick={() => abrirFotoComprobante(proofActivo.id)} className="w-full rounded-xl bg-[#FCEAF2] py-2 text-[11px] font-black text-[#B9688D]">
-                        {cargandoFoto ? 'Abriendo…' : '🔍 Ver comprobante'}
-                      </button>
-                    </div>
-                  </div>
-                  <div className={`space-y-3 rounded-2xl border border-[#F4E6EE] bg-[#FFF9FC] p-3.5 text-xs lg:col-span-5 ${tabMovilModal === 'comprobante' ? 'hidden lg:block' : 'block'}`}>
-                    <div className="flex items-center justify-between">
-                      <p className="font-black text-[#493744]">Artículos incluidos ({itemsDelProofActivo.length})</p>
-                      <span className="text-[10px] font-bold text-[#967E8D]">Total / Abono</span>
+               <div className={`space-y-2.5 rounded-2xl border border-[#F4E6EE] bg-[#FFF9FC] p-4 text-xs lg:col-span-3 ${tabMovilModal === 'detalle' ? 'hidden lg:block' : 'block'}`}>
+                 <p className="text-sm font-black text-[#493744]">Comprobante</p>
+                 <div className="relative overflow-hidden rounded-2xl border border-[#EADDE5] bg-white min-h-[190px] flex items-center justify-center">
+                   {previewUrlActivo ? (
+                     <>
+                       <img
+                         src={previewUrlActivo}
+                         alt="Comprobante"
+                         onClick={() => setFotoModalUrl(previewUrlActivo)}
+                         className="max-h-56 w-full cursor-pointer object-contain"
+                       />
+                       <button
+                         type="button"
+                         onClick={() => setFotoModalUrl(previewUrlActivo)}
+                         className="absolute right-2 top-2 grid h-7 w-7 place-items-center rounded-lg bg-white/90 text-xs font-black text-[#493744] shadow"
+                       >
+                         ↗
+                       </button>
+                     </>
+                   ) : (
+                     <button
+                       type="button"
+                       onClick={() => abrirFotoComprobante(proofActivo.id)}
+                       className="px-3 py-2 text-[11px] font-bold text-[#967E8D]"
+                     >
+                       Cargando imagen…
+                     </button>
+                   )}
+                 </div>
+                 {previewUrlActivo && (
+                   <a
+                     href={previewUrlActivo}
+                     download
+                     target="_blank"
+                     rel="noreferrer"
+                     className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#EADDE5] bg-white py-2 text-xs font-extrabold text-[#493744] hover:bg-[#FCEAF2]/50"
+                   >
+                     ⬇ Descargar
+                   </a>
+                 )}
+               </div>
+
+                                 <div className={`space-y-3 rounded-2xl border border-[#F4E6EE] bg-[#FFF9FC] p-4 text-xs lg:col-span-5 ${tabMovilModal === 'comprobante' ? 'hidden lg:block' : 'block'}`}>
+                    <div className="grid grid-cols-12 items-center text-[11px] font-bold text-[#806B79] border-b border-[#EADDE5] pb-2">
+                      <span className="col-span-6 text-sm font-black text-[#493744]">Artículos ({itemsDelProofActivo.length})</span>
+                      <span className="col-span-2 text-right">Total</span>
+                      <span className="col-span-2 text-right">Abono</span>
+                      <span className="col-span-2 text-right">Saldo</span>
                     </div>
 
-                    {itemsDelProofActivo.length === 0 ? (
-                      <p className="py-3 text-[11px] text-[#967E8D]">Todos los ítems de esta clienta ya figuran pagados o sin saldo pendiente.</p>
-                    ) : (
-                      <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
-                        {itemsDelProofActivo.map((it) => {
-                          const marcado = Boolean(itemsSeleccionados[it.key]);
-                          const falta = Math.max(0, it.total - it.abonadoPrevio);
-                          return (
-                            <label key={it.key} className={`flex items-center gap-2.5 rounded-xl border p-2.5 cursor-pointer ${marcado ? 'border-[#D982A7] bg-white' : 'border-[#F0DFE8] bg-white/60 opacity-65'}`}>
-                              <input type="checkbox" checked={marcado} onChange={(e) => setItemsSeleccionados((prev) => ({ ...prev, [it.key]: e.target.checked }))} className="h-4 w-4 accent-[#B85D8A]" />
-                              <div className="min-w-0 flex-1">
-                                <span className={`rounded-full px-2 py-0.5 text-[9px] font-black ${it.origen === 'SHOP' ? 'bg-[#F2EEFC] text-[#6F58A8]' : 'bg-[#FCEAF2] text-[#B9688D]'}`}>
-                                  {it.origen} · {it.tituloGrupo}
-                                </span>
-                                <p className="mt-0.5 truncate font-black text-[#493744]">{it.nombre}</p>
-                                <p className="text-[10px] text-[#806B79]">{it.detalle} · Falta ${falta.toFixed(2)}</p>
-                              </div>
-                              <span className="font-black text-[#493744] shrink-0">${it.total.toFixed(2)}</span>
-                            </label>
-                          );
-                        })}
-                      </div>
-                    )}
+                    {(() => {
+                      let bolsa = pagoRecibidoNum;
+                      return (
+                        <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
+                          {itemsDelProofActivo.map((it) => {
+                            const marcado = Boolean(itemsSeleccionados[it.key]);
+                            const faltaAntes = Math.max(0, it.total - it.abonadoPrevio);
+                            const abonoHoy = marcado ? Math.min(faltaAntes, bolsa) : 0;
+                            if (marcado) bolsa = Math.max(0, Number((bolsa - abonoHoy).toFixed(2)));
+                            const saldoDespues = Math.max(0, faltaAntes - abonoHoy);
 
-                    <div className="space-y-1.5 border-t border-[#EADDE5] pt-2.5 text-[11px]">
-                      <div className="flex justify-between"><span className="text-[#806B79]">Total seleccionado</span><strong>${subtotalSeleccionado.toFixed(2)}</strong></div>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-[#468A6E]">Pago recibido ($)</span>
-                        <input type="number" step="0.01" value={montoRecibidoInput} onChange={(e) => setMontoRecibidoInput(e.target.value)} className="w-24 rounded-lg border border-[#9BC2B0] bg-white px-2 py-1 text-right font-black text-[#3B5E4E]" />
-                      </div>
-                      <div className="flex justify-between font-black text-[#B4781E]"><span>Saldo pendiente</span><span>${saldoPendienteCalc.toFixed(2)}</span></div>
+                            return (
+                              <label key={it.key} className={`grid grid-cols-12 items-center gap-1.5 rounded-xl border p-2 cursor-pointer ${marcado ? 'border-[#D982A7] bg-white' : 'border-[#F0DFE8] bg-white/60 opacity-60'}`}>
+                                <div className="col-span-6 flex items-center gap-2 min-w-0">
+                                  <input
+                                    type="checkbox"
+                                    checked={marcado}
+                                    onChange={(e) => setItemsSeleccionados((prev) => ({ ...prev, [it.key]: e.target.checked }))}
+                                    className="h-3.5 w-3.5 shrink-0 accent-[#B85D8A]"
+                                  />
+                                  {it.imagenUrl && <img src={it.imagenUrl} alt="" className="h-9 w-9 rounded-lg object-contain border bg-white shrink-0" />}
+                                  <div className="min-w-0">
+                                    <span className={`inline-block rounded px-1.5 py-0.2 text-[8px] font-black ${it.origen === 'SHOP' ? 'bg-[#F2EEFC] text-[#6F58A8]' : 'bg-[#FCEAF2] text-[#B9688D]'}`}>
+                                      {it.origen} · {it.tituloGrupo}
+                                    </span>
+                                    <p className="truncate text-[11px] font-black text-[#493744]">{it.nombre}</p>
+                                  </div>
+                                </div>
+                                <span className="col-span-2 text-right text-[11px] font-bold text-[#806B79]">${it.total.toFixed(2)}</span>
+                                <span className="col-span-2 text-right text-[11px] font-black text-[#468A6E]">${abonoHoy.toFixed(2)}</span>
+                                <span className="col-span-2 text-right text-[11px] font-black text-[#B4781E]">${saldoDespues.toFixed(2)}</span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      );
+                    })()}
+
+                    <div className="flex items-center justify-between gap-2 border-t border-[#EADDE5] pt-2.5 text-xs">
+                      <span className="font-bold text-[#468A6E]">Pago recibido ($):</span>
+                      <input
+                        type="number"
+                        step="0.01"
+                        value={montoRecibidoInput}
+                        onChange={(e) => setMontoRecibidoInput(e.target.value)}
+                        className="w-24 rounded-lg border border-[#9BC2B0] bg-white px-2 py-1 text-right font-black text-[#3B5E4E]"
+                      />
+                    </div>
+
+                    <div className="flex items-center justify-between rounded-xl bg-[#FCEAF2] px-3.5 py-2.5">
+                      <span className="text-xs font-black text-[#493744]">Total del comprobante</span>
+                      <span className="text-base font-black text-[#B85D8A]">${pagoRecibidoNum.toFixed(2)}</span>
                     </div>
                   </div>
                 </div>
+
+
 
                 {metaActivo.raw && (
                   <div className="rounded-2xl border border-[#F4E6EE] bg-[#FFF9FC] p-3 text-xs">
