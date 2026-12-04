@@ -132,6 +132,7 @@ export default function SolicitarEnvioWizard({
           user_email: usuarioEmail,
           companera_email: esCompartido ? emailComp : null,
           tipo_servicio: esCompartido ? 'COMPARTIDO' : 'CONSOLIDADO',
+          // Campos históricos conservados para compatibilidad con el panel actual.
           nombre_completo: destNombre.trim(),
           instagram: joinerInstagram.replace('@', '').trim(),
           telefono: destTelefono.trim(),
@@ -139,6 +140,17 @@ export default function SolicitarEnvioWizard({
           direccion: `${destDireccion.trim()} (CI: ${destCedula.trim()})`,
           metodo_envio: zonaSeleccionada.id,
           costo_envio: zonaSeleccionada.precio,
+          // Datos estructurados para revisión administrativa y futuras etiquetas.
+          solicitante_nombre: joinerNombre.trim(),
+          solicitante_telefono: joinerTelefono.trim(),
+          solicitante_instagram: joinerInstagram.replace('@', '').trim(),
+          destinatario_nombre: destNombre.trim(),
+          destinatario_telefono: destTelefono.trim(),
+          destinatario_cedula: destCedula.trim(),
+          direccion_exacta: destDireccion.trim(),
+          zona_envio: zonaSeleccionada.label,
+          comprobante_envio_url: urlComprobanteEnvio,
+          notas_entrega: notasEntrega.trim(),
           articulos_incluidos: `${resumenArticulos}\n\n${notasCompletas}`,
           estado_despacho: esCompartido ? 'Esperando aceptación de compañera' : 'Pendiente',
         },
@@ -452,7 +464,7 @@ export default function SolicitarEnvioWizard({
             <button
               type="button"
               onClick={() => {
-                if (!joinerNombre.trim() || !joinerTelefono.trim()) return alert('Completa tus datos de joiner.');
+                if (!joinerNombre.trim() || !joinerTelefono.trim() || !joinerInstagram.trim()) return alert('Completa el nombre, teléfono e Instagram del joiner.');
                 if (!destNombre.trim() || !destTelefono.trim() || !destCedula.trim() || !destCiudad.trim() || !destDireccion.trim()) {
                   return alert('Completa todos los datos del destinatario (incluida la cédula).');
                 }
