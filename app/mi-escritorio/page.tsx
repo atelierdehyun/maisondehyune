@@ -107,13 +107,19 @@ const [tabPagos, setTabPagos] = useState<'TODOS' | 'GO' | 'SHOP'>('TODOS');
         setListaJoinersPreview(allPerfs);
       }
 
-      if (rawEmail === 'liahwang1852@gmail.com') {
-        setEsAdminPreview(true);
-        const soloJoiners = allPerfs.filter((p) => p.user_email !== 'liahwang1852@gmail.com');
-        const elegido = (overrideEmail || joinerSimulado || soloJoiners.at(0)?.user_email || '').toLowerCase().trim();
-        if (elegido && elegido !== joinerSimulado) setJoinerSimulado(elegido);
-        email = elegido;
+          if (rawEmail === 'liahwang1852@gmail.com') {
+      const quierePreview = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('preview') === '1';
+      if (!quierePreview) {
+        window.location.replace('/admin');
+        return;
       }
+      setEsAdminPreview(true);
+      const soloJoiners = allPerfs.filter((p) => p.user_email !== 'liahwang1852@gmail.com');
+      const elegido = (overrideEmail || joinerSimulado || soloJoiners.at(0)?.user_email || '').toLowerCase().trim();
+      if (elegido && elegido !== joinerSimulado) setJoinerSimulado(elegido);
+      email = elegido;
+    }
+
 
       setUsuarioEmail(email);
 
@@ -553,9 +559,10 @@ const costoEnvioElegido = PRECIOS_ENVIO[envioMetodo] ?? 0;
                   ))}
               </select>
             </div>
-            <Link href="/admin/centro" className="rounded-lg bg-white/25 px-3 py-1 font-extrabold">
-              ← Volver a Admin
-            </Link>
+                      <Link href="/admin" className="rounded-lg bg-white/25 px-3 py-1 font-extrabold">
+            ← Volver a Admin
+          </Link>
+
           </div>
         </div>
       )}
