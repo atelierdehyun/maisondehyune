@@ -181,9 +181,13 @@ export default function AdminJoinersPage() {
 
       const listaFinal = Object.values(mapaJoiners).sort((a, b) => b.items.length - a.items.length);
       setPerfiles(listaFinal);
-      if (!emailActivo && listaFinal.at(0)) {
-        setEmailActivo(listaFinal.at(0)!.email);
-      }
+          const paramMail = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('email')?.toLowerCase().trim() : '';
+    if (paramMail && listaFinal.some((x) => x.email === paramMail)) {
+      setEmailActivo(paramMail);
+    } else if (!emailActivo && listaFinal.at(0)) {
+      setEmailActivo(listaFinal.at(0)!.email);
+    }
+
     } finally {
       setCargando(false);
     }
