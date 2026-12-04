@@ -93,13 +93,14 @@ export default function AdminJoinersPage() {
         return mapaJoiners[mail];
       };
 
-      perfsData.forEach((p: any) => {
-        const j = asegurar(p.user_email);
-        if (!j) return;
-        if (p.nombre_completo) j.nombre = p.nombre_completo;
-        if (p.usuario_red) j.instagram = p.usuario_red;
-        if (p.telefono) j.telefono = p.telefono;
-      });
+         perfsData.forEach((p: any) => {
+     const j = asegurar(p.user_email);
+     if (!j) return;
+     if (p.nombre_completo) j.nombre = String(p.nombre_completo);
+     if (p.usuario_red) j.instagram = String(p.usuario_red);
+     if (p.telefono) j.telefono = String(p.telefono);
+   });
+
       prodsData.forEach((prod: any) => {
         const goObj = mapaGos[String(prod.go_id)] || prod?.gos || {};
         const goTitle = goObj?.title || 'Group Order';
@@ -205,7 +206,7 @@ export default function AdminJoinersPage() {
   const totalCompras = activo ? activo.items.reduce((s, i) => s + i.precioTotal, 0) : 0;
   const totalPagado = activo ? activo.items.reduce((s, i) => s + i.abonado, 0) : 0;
   const saldoPendiente = Math.max(0, totalCompras - totalPagado);
-  const telLimpio = activo ? activo.telefono.replace(/\D/g, '') : '';
+  const telLimpio = activo ? String(activo.telefono || '').replace(/\D/g, '') : '';
 
   const itemsFiltrados = (activo?.items || []).filter((i) =>
     tabCanal === 'TODOS' ? true : i.origen === tabCanal
