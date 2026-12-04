@@ -290,7 +290,23 @@ export async function POST(request: Request) {
     const safeScope = ['GO', 'SHOP', 'MIXTO'].includes(scope) ? scope : 'GO';
     const goTitle = clean(form.get('goTitle'), 600);
     const payerName = clean(form.get('payerName'), 160);
+    const paymentDate = clean(form.get('paymentDate'), 10);
+    const reference = clean(form.get('reference'), 100).trim();
+    const lateFee = Math.round(Number(form.get('lateFee') || 0) * 100) / 100;
     const amount = Math.round(Number(form.get('amount')) * 100) / 100;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(paymentDate)) return NextResponse.json({ error: 'La fecha real de transferencia no es válida.' }, { status: 400 });
+    if (!reference) return NextResponse.json({ error: 'Ingresa el número de comprobante.' }, { status: 400 });
+    if (!Number.isFinite(lateFee) || lateFee < 0) return NextResponse.json({ error: 'La mora indicada no es válida.' }, { status: 400 });
+    const previousProofs = await db.collection('comprobantes_pago').where('owner_email', '==', email).get();
+    const duplicate = previousProofs.docs.find((doc) => {
+      const data = doc.data() || {};
+      const legacyTitle = clean(data.go_title, 600).toLowerCase();
+      return clean(data.status, 40).toLowerCase() !== 'rechazado' && (
+        clean(data.reference, 100).trim().toLowerCase() === reference.toLowerCase() ||
+        legacyTitle.includes(`ref: ${reference.toLowerCase()}`)
+      );
+    });
+    if (duplicate) return NextResponse.json({ error: `El comprobante ${reference} ya fue registrado.` }, { status: 409 });
     let itemsDetalle: any[] = [];
     try {
       const rawItems = String(form.get('itemsDetalle') || '');
@@ -307,23 +323,24 @@ export async function POST(request: Request) {
         { status: 400 }
       );
     }
-
-    if (itemsDetalle.length > 0) {
-      const ids = new Set<string>();
-      let sumaDetalle = 0;
-      for (const item of itemsDetalle) {
-        const itemId = clean(item.idUnico, 220);
-        const origen = clean(item.origen, 12).toUpperCase();
-        const monto = Math.round(Number(item.monto) * 100) / 100;
-        if (!itemId || !['GO', 'SHOP'].includes(origen) || !Number.isFinite(monto) || monto <= 0 || ids.has(itemId)) {
-          return NextResponse.json({ error: 'La distribución del pago contiene un artículo o importe inválido.' }, { status: 400 });
-        }
-        ids.add(itemId);
-        sumaDetalle = Math.round((sumaDetalle + monto) * 100) / 100;
+    if (!itemsDetalle.length) return NextResponse.json({ error: 'Selecciona los artículos que estás pagando.' }, { status: 400 });
+    const idsDetalle = new Set<string>();
+    let sumaPrincipal = 0;
+    let sumaMora = 0;
+    for (const item of itemsDetalle) {
+      const itemId = clean(item.idUnico, 220);
+      const origen = clean(item.origen, 12).toUpperCase();
+      const principal = Math.round(Number(item.monto || 0) * 100) / 100;
+      const moraItem = Math.round(Number(item.mora || 0) * 100) / 100;
+      if (!itemId || !['GO', 'SHOP'].includes(origen) || !Number.isFinite(principal) || principal <= 0 || !Number.isFinite(moraItem) || moraItem < 0 || idsDetalle.has(itemId)) {
+        return NextResponse.json({ error: 'La distribución de artículos contiene datos inválidos o repetidos.' }, { status: 400 });
       }
-      if (Math.abs(sumaDetalle - amount) > 0.01) {
-        return NextResponse.json({ error: `La suma de los artículos ($${sumaDetalle.toFixed(2)}) debe coincidir con el comprobante ($${amount.toFixed(2)}).` }, { status: 400 });
-      }
+      idsDetalle.add(itemId);
+      sumaPrincipal = Math.round((sumaPrincipal + principal) * 100) / 100;
+      sumaMora = Math.round((sumaMora + moraItem) * 100) / 100;
+    }
+    if (Math.abs(sumaMora - lateFee) > 0.01 || Math.abs(sumaPrincipal + sumaMora - amount) > 0.01) {
+      return NextResponse.json({ error: 'El total del comprobante no coincide con los abonos y la mora.' }, { status: 400 });
     }
 
     const id = randomUUID();
@@ -338,6 +355,9 @@ export async function POST(request: Request) {
         const record = {
       owner_email: email,
       payer_name: payerName || null,
+      payment_date: paymentDate,
+      reference,
+      late_fee: lateFee,
       scope: safeScope,
       go_title: goTitle || null,
       items_detalle: itemsDetalle,
@@ -483,9 +503,10 @@ export async function PATCH(request: Request) {
     // Si se marca como Verificado y aún no había sido acreditado, acreditamos el dinero al pedido del joiner
         if (status === 'Verificado' && !proof.credited_at && !body?.skipAutoCredit) {
       const joinerEmail = clean(proof.owner_email, 180).toLowerCase();
-      const scope = clean(proof.scope, 20).toUpperCase() === 'SHOP' ? 'SHOP' : 'GO';
+      const scope = ['GO', 'SHOP', 'MIXTO'].includes(clean(proof.scope, 20).toUpperCase()) ? clean(proof.scope, 20).toUpperCase() : 'GO';
       const amount = Math.round(Number(proof.amount || 0) * 100) / 100;
       const rawGoTitle = clean(proof.go_title, 600).toLowerCase();
+      const targetGoTitle = rawGoTitle.replace(/fecha pago:[^|]*\|\s*ref:[^|]*\|\s*titular:/i, '').trim();
       const titleParts = rawGoTitle
         .split(/\s*\+\s*/)
         .map((t) => t.trim())
@@ -511,7 +532,7 @@ export async function PATCH(request: Request) {
                 await pRef.set(
                   {
                     monto_abonado: next,
-                    ...(next + 0.005 >= tot ? { estado_pago: 'Pagado', fecha_pago: now.slice(0, 10) } : {}),
+                    ...(next + 0.005 >= tot ? { estado_pago: 'Pagado', fecha_pago: clean(proof.payment_date, 10) || now.slice(0, 10) } : {}),
                   },
                   { merge: true }
                 );
@@ -528,15 +549,13 @@ export async function PATCH(request: Request) {
             const prodData = prodSnap?.exists ? prodSnap.data() || {} : {};
             const claimsObj = parseObject(prodData.claims_integrantes);
             const slotObj = claimsObj[dItem.slot];
-            let qty = 1;
-            const ownsClaim = typeof slotObj === 'string'
-              ? clean(slotObj, 180).toLowerCase() === joinerEmail
-              : !!slotObj && Object.keys(slotObj).some((mail) => clean(mail, 180).toLowerCase() === joinerEmail && Number(slotObj[mail] || 0) > 0);
-            if (!ownsClaim) throw new Error('El claim GO ya no pertenece a este joiner.');
-            if (typeof slotObj === 'object' && slotObj) {
+            let qty = 0;
+            if (typeof slotObj === 'string' && clean(slotObj, 180).toLowerCase() === joinerEmail) qty = 1;
+            else if (slotObj && typeof slotObj === 'object') {
               const mk = Object.keys(slotObj).find((m) => clean(m, 180).toLowerCase() === joinerEmail);
-              if (mk) qty = Math.max(1, Number(slotObj[mk] || 1));
+              if (mk) qty = Math.max(0, Number(slotObj[mk] || 0));
             }
+            if (!qty) throw new Error('El artículo GO ya no pertenece a este joiner.');
             const tot = Math.round(Number(prodData.precio || 0) * qty * 100) / 100;
             if (montoItem > Math.max(0, tot - cur) + 0.005) throw new Error('El abono supera el saldo del artículo GO.');
             const next = Math.round((cur + montoItem) * 100) / 100;
@@ -547,12 +566,19 @@ export async function PATCH(request: Request) {
                 integrante: dItem.slot || '',
                 producto_nombre: dItem.productoNombre || prodData.nombre_producto || '',
                 monto_abonado: next,
-                ...(tot > 0 && next + 0.005 >= tot ? { estado_pago: 'Pagado', fecha_pago: now.slice(0, 10) } : {}),
+                ...(tot > 0 && next + 0.005 >= tot ? { estado_pago: 'Pagado', fecha_pago: clean(proof.payment_date, 10) || now.slice(0, 10) } : {}),
               },
               { merge: true }
             );
           }
         }
+        await db.collection('operaciones_pagos').add({
+          scope, go_id: null, go_title: proof.go_title || null, joiner_email: joinerEmail,
+          amount, late_fee: Number(proof.late_fee || 0), currency: 'USD',
+          method: 'Transferencia (Comprobante)', reference: proof.reference || proof.file_name || id,
+          note: `Aprobado desde comprobante ${id}`, proof_id: id, proof_status: 'verified',
+          payment_date: proof.payment_date || null, created_at: now, created_by: reviewer,
+        });
       } else if (joinerEmail && amount > 0) {
         const allocations: Array<{
           ref: any;
@@ -645,7 +671,7 @@ export async function PATCH(request: Request) {
           const values: Record<string, any> = { monto_abonado: nextPaid };
           if (nextPaid + 0.005 >= item.current + item.due) {
             values.estado_pago = 'Pagado';
-            values.fecha_pago = now.slice(0, 10);
+            values.fecha_pago = clean(proof.payment_date, 10) || now.slice(0, 10);
           }
           await item.ref.set({ ...(item.meta || {}), ...values }, { merge: true });
           remaining = Math.round((remaining - applied) * 100) / 100;
@@ -686,5 +712,31 @@ export async function PATCH(request: Request) {
       { error: message },
       { status: message === 'UNAUTHORIZED' ? 401 : 403 }
     );
+  }
+}
+
+
+export async function DELETE(request: Request) {
+  try {
+    await requireAdmin(request);
+    const url = new URL(request.url);
+    const body = await request.json().catch(() => ({}));
+    const rawIds = Array.isArray(body.ids) ? body.ids : [body.id || url.searchParams.get('id')];
+    const ids = [...new Set(rawIds.map((value: any) => clean(value, 100)).filter(Boolean))].slice(0, 100);
+    if (!ids.length) return NextResponse.json({ error: 'Falta el identificador del comprobante.' }, { status: 400 });
+    let deleted = 0;
+    for (const id of ids) {
+      const ref = db.collection('comprobantes_pago').doc(id);
+      const snap = await ref.get();
+      if (!snap.exists) continue;
+      const record = snap.data() || {};
+      if (record.storage_provider === 'r2' && record.storage_path) await deleteFromR2(String(record.storage_path));
+      await ref.delete();
+      deleted++;
+    }
+    return NextResponse.json({ ok: true, deleted });
+  } catch (error: any) {
+    const message = error?.message || 'ERROR';
+    return NextResponse.json({ error: message }, { status: message === 'UNAUTHORIZED' ? 401 : 403 });
   }
 }
