@@ -408,9 +408,17 @@ export default function PagosAdminPage() {
           }
         }
       }
-      setAviso(nuevoEstado === 'Verificado' ? '✅ ¡Pago verificado y acreditado!' : '❌ Comprobante marcado como rechazado.');
-      await cargarTodo();
-    } catch (err: any) {
+          setProofs((prev) => prev.map((p) => (p.id === proofActivo.id ? { ...p, status: nuevoEstado } : p)));
+    setSelectedId(null);
+    setVistaMovilDetalle(false);
+    setAviso(
+      nuevoEstado === 'Verificado'
+        ? '✅ ¡Pago verificado! Pasó a la pestaña "Aprobados".'
+        : '❌ Comprobante rechazado. Pasó a la pestaña "Rechazados".'
+    );
+    await cargarTodo();
+  } catch (err: any) {
+
       setError(err?.message || 'Error al procesar el pago.');
     } finally {
       setProcesando(false);
