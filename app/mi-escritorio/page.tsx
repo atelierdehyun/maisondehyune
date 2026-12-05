@@ -2,7 +2,8 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../supabase';
-import Link from 'next/link'; 
+import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation'; 
 import SolicitarEnvioWizard from '../../components/SolicitarEnvioWizard';
 
 export const dynamic = 'force-dynamic';
@@ -15,7 +16,7 @@ const PRECIOS_ENVIO: Record<string, number> = {
 
 function abrirChatLia(texto: string) {
   const miNumero = ['593', '999', '530', '327'].join('');
-  return `https://wa.me{miNumero}?text=${encodeURIComponent(texto)}`;
+  return `https://wa.me/${miNumero}?text=${encodeURIComponent(texto)}`;
 }
 
 type ItemEscritorio = {
@@ -44,6 +45,9 @@ type GrupoGoEscritorio = {
 };
 
 export default function MiEscritorioJoiner() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const previewAdminJoiner = searchParams.get('preview') === '1';
   const [vista, setVista] = useState<'pedidos' | 'bodega'>('pedidos');
 const [seccionActiva, setSeccionActiva] = useState<'inicio' | 'compras' | 'pagar' | 'bodega'>('inicio');
 const [tabCompras, setTabCompras] = useState<'TODOS' | 'GO' | 'SHOP'>('TODOS');
@@ -108,6 +112,11 @@ const [tabPagos, setTabPagos] = useState<'TODOS' | 'GO' | 'SHOP'>('TODOS');
       }
 
       if (rawEmail === 'liahwang1852@gmail.com') {
+        if (!previewAdminJoiner) {
+          router.replace('/admin');
+          setLoading(false);
+          return;
+        }
         setEsAdminPreview(true);
         const soloJoiners = allPerfs.filter((p) => p.user_email !== 'liahwang1852@gmail.com');
         const elegido = (overrideEmail || joinerSimulado || soloJoiners.at(0)?.user_email || '').toLowerCase().trim();
@@ -192,7 +201,7 @@ const [tabPagos, setTabPagos] = useState<'TODOS' | 'GO' | 'SHOP'>('TODOS');
                   origen: 'GO',
                   goTitulo: goTitle,
                   productoNombre: p.nombre_producto || 'Artículo GO',
-                  imagenUrl: p.imagen_producto || null,
+                  imagenUrl: p.imagen_producto || p.imagen || p.foto || p.image_url || null,
                   detalleSlot: integrante,
                   cantidad: qty,
                   precioTotal: Number(p.precio || 0) * qty,
@@ -215,7 +224,7 @@ const [tabPagos, setTabPagos] = useState<'TODOS' | 'GO' | 'SHOP'>('TODOS');
               origen: 'SHOP',
               goTitulo: 'Tienda / Shop',
               productoNombre: ped.producto_nombre || ped.detalles || 'Compra Tienda',
-              imagenUrl: ped.imagen_producto || null,
+              imagenUrl: ped.imagen_producto || ped.imagen || ped.foto || ped.image_url || null,
               detalleSlot: ped.estado_envio || 'En bodega',
               cantidad: 1,
               precioTotal: Number(ped.total_pagar || 0),
@@ -236,7 +245,7 @@ const [tabPagos, setTabPagos] = useState<'TODOS' | 'GO' | 'SHOP'>('TODOS');
     } finally {
       setLoading(false);
     }
-  }, [joinerSimulado, listaJoinersPreview]);
+  }, [joinerSimulado, listaJoinersPreview, previewAdminJoiner, router]);
 
   useEffect(() => {
     cargarMisPedidos();
@@ -801,12 +810,15 @@ const costoEnvioElegido = PRECIOS_ENVIO[envioMetodo] ?? 0;
                         <article key={it.idUnico} className="rounded-[26px] border border-[#EEE6EB] bg-white p-4 shadow-sm space-y-2.5">
                           <div className="flex items-start gap-3">
                             {it.imagenUrl ? (
+                              <span className="relative grid h-14 w-14 shrink-0 place-items-center rounded-2xl border border-[#EEE6EB] bg-[#F9EDF2]">
+                              <span data-image-fallback className="hidden text-xl">{it.origen === 'SHOP' ? '🛍️' : '📦'}</span>
                               <img
                                 src={it.imagenUrl}
                                 alt=""
-                                onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }}
-                                className="h-14 w-14 rounded-2xl object-contain border border-[#EEE6EB] bg-white shrink-0"
+                                onError={(e) => { const img = e.currentTarget as HTMLImageElement; img.style.display = 'none'; const fallback = img.parentElement?.querySelector('[data-image-fallback]') as HTMLElement | null; if (fallback) fallback.style.display = 'grid'; }}
+                                className="absolute inset-0 h-full w-full rounded-2xl object-contain bg-white"
                               />
+                              </span>
                             ) : (
                               <span className="grid h-14 w-14 place-items-center rounded-2xl bg-[#F9EDF2] text-xl shrink-0">
                                 {it.origen === 'SHOP' ? '🛍️' : '📦'}
@@ -1007,7 +1019,7 @@ const costoEnvioElegido = PRECIOS_ENVIO[envioMetodo] ?? 0;
                   <div className="grid grid-cols-2 gap-2">
                     <div>
                       <label className="text-[10px] font-extrabold text-[#5B7466]">Fecha de pago *</label>
-                      <input type="date" value={fechaPagoInput} onChange={(e) => setFechaPagoInput(e.target.value)} className="mt-0.5 w-full rounded-xl border border-[#D4E6DC] px-3 py-2 font-bold" />
+                      <input type="date" value={fechaPagoInput} max={new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10)} onChange={(e) => setFechaPagoInput(e.target.value)} className="mt-0.5 w-full rounded-xl border border-[#D4E6DC] px-3 py-2 font-bold" />
                     </div>
                     <div>
                       <label className="text-[10px] font-extrabold text-[#5B7466]">N.° comprobante *</label>

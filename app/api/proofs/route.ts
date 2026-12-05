@@ -373,7 +373,22 @@ export async function POST(request: Request) {
       created_at: new Date().toISOString(),
     };
 
-    await db.collection('comprobantes_pago').doc(id).create(record);
+    // Bloqueo idempotente por titular + referencia: evita duplicados incluso
+    // si la persona pulsa Enviar varias veces casi simultáneamente.
+    const referenceKey = sha256(`${email}|${reference.toLowerCase()}`);
+    const referenceRef = db.collection('payment_proof_references').doc(referenceKey);
+    const proofRef = db.collection('comprobantes_pago').doc(id);
+    await db.runTransaction(async (transaction) => {
+      const lock = await transaction.get(referenceRef);
+      if (lock.exists) throw new Error('DUPLICATE_PAYMENT_REFERENCE');
+      transaction.create(referenceRef, {
+        owner_email: email,
+        reference,
+        proof_id: id,
+        created_at: record.created_at,
+      });
+      transaction.create(proofRef, record);
+    });
 
     return NextResponse.json(
       { ok: true, id, status: record.status },
@@ -386,13 +401,15 @@ export async function POST(request: Request) {
       } catch {}
     }
     const message = error?.message || 'ERROR';
-    const status = message === 'UNAUTHORIZED' ? 401 : message === 'R2_NOT_CONFIGURED' ? 503 : 500;
+    const status = message === 'UNAUTHORIZED' ? 401 : message === 'R2_NOT_CONFIGURED' ? 503 : message === 'DUPLICATE_PAYMENT_REFERENCE' ? 409 : 500;
     return NextResponse.json(
       {
         error:
           message === 'R2_NOT_CONFIGURED'
             ? 'Cloudflare R2 no está configurado en el servidor.'
-            : message,
+            : message === 'DUPLICATE_PAYMENT_REFERENCE'
+              ? `El comprobante ${reference} ya fue registrado.`
+              : message,
       },
       { status }
     );
@@ -731,6 +748,14 @@ export async function DELETE(request: Request) {
       if (!snap.exists) continue;
       const record = snap.data() || {};
       if (record.storage_provider === 'r2' && record.storage_path) await deleteFromR2(String(record.storage_path));
+      const owner = clean(record.owner_email, 180).toLowerCase();
+      const reference = clean(record.reference, 100).toLowerCase();
+      if (owner && reference) {
+        const referenceKey = sha256(`${owner}|${reference}`);
+        const referenceRef = db.collection('payment_proof_references').doc(referenceKey);
+        const lockSnap = await referenceRef.get();
+        if (lockSnap.exists && clean(lockSnap.data()?.proof_id, 100) === id) await referenceRef.delete();
+      }
       await ref.delete();
       deleted++;
     }

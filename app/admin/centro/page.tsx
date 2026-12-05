@@ -14,6 +14,9 @@ type ProofRecord = {
   amount: number;
   status: string;
   created_at?: string;
+  payment_date?: string;
+  reference?: string;
+  late_fee?: number;
   storage_path?: string;
 };
 
@@ -380,7 +383,9 @@ export default function PagosAdminPage() {
       if (!resProof.ok) throw new Error('No se pudo actualizar el estado del comprobante.');
 
       if (nuevoEstado === 'Verificado') {
-        let saldoDisponible = Math.max(0, Number(montoRecibidoInput || proofActivo.amount || 0));
+        // El total transferido incluye la mora. Solo el principal se acredita
+        // contra los artículos para no descontar dos veces la penalidad.
+        let saldoDisponible = pagoPrincipalNum;
         const elegidos = itemsDelProofActivo.filter((it) => itemsSeleccionados[it.key]);
         for (const it of elegidos) {
           const faltaItem = Math.max(0, it.total - it.abonadoPrevio);
@@ -394,7 +399,7 @@ export default function PagosAdminPage() {
               headers,
               body: JSON.stringify({
                 action: 'upsert',
-                records: [{ claim_key: it.claimKey, user_email: it.userEmail, monto_abonado: nuevoAbonado, estado_pago: pagadoCompleto ? 'Pagado' : nuevoAbonado > 0 ? 'Abonado' : 'Sin pagar' }],
+                records: [{ claim_key: it.claimKey, user_email: it.userEmail, monto_abonado: nuevoAbonado, estado_pago: pagadoCompleto ? 'Pagado' : nuevoAbonado > 0 ? 'Abonado' : 'Sin pagar', ...(pagadoCompleto ? { fecha_pago: (proofActivo as any).payment_date || new Date().toISOString().slice(0, 10) } : {}) }],
               }),
             });
           } else if (it.origen === 'SHOP' && it.pedidoId !== undefined) {
@@ -403,7 +408,7 @@ export default function PagosAdminPage() {
               headers,
               body: JSON.stringify({
                 filters: [['id', it.pedidoId]],
-                values: { monto_abonado: nuevoAbonado, estado_pago: pagadoCompleto ? 'Pagado' : nuevoAbonado > 0 ? 'Abonado' : 'Sin pagar' },
+                values: { monto_abonado: nuevoAbonado, estado_pago: pagadoCompleto ? 'Pagado' : nuevoAbonado > 0 ? 'Abonado' : 'Sin pagar', ...(pagadoCompleto ? { fecha_pago: (proofActivo as any).payment_date || new Date().toISOString().slice(0, 10) } : {}) },
               }),
             });
           }
@@ -492,7 +497,9 @@ export default function PagosAdminPage() {
     .filter((it) => itemsSeleccionados[it.key])
     .reduce((sum, it) => sum + Math.max(0, it.total - it.abonadoPrevio), 0);
   const pagoRecibidoNum = Math.max(0, Number(montoRecibidoInput || 0));
-  const saldoPendienteCalc = Math.max(0, subtotalSeleccionado - pagoRecibidoNum);
+  const moraRecibidaNum = Math.max(0, Number(proofActivo?.late_fee || 0));
+  const pagoPrincipalNum = Math.max(0, pagoRecibidoNum - moraRecibidaNum);
+  const saldoPendienteCalc = Math.max(0, subtotalSeleccionado - pagoPrincipalNum);
 
   const perfilActivo = proofActivo ? obtenerPerfil(proofActivo.owner_email, proofActivo.payer_name) : null;
   const wspActivo = perfilActivo ? normalizarTelefonoEc(perfilActivo.telefono) : '';
@@ -636,8 +643,9 @@ export default function PagosAdminPage() {
                   Selecciona un comprobante de la izquierda para revisarlo.
                 </div>
               ) : (
-                <div className="rounded-3xl border border-[#EEE6EB] bg-white p-5 sm:p-6 shadow-sm space-y-5">
+                <div className="rounded-[28px] border border-[#eadce5] bg-white p-5 sm:p-6 shadow-[0_14px_40px_-30px_rgba(120,70,100,.35)] space-y-5">
                   <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#f4e8ef] pb-4">
+                    <div className="w-full flex items-center justify-between gap-2"><div><p className="text-[9px] font-black uppercase tracking-[.2em] text-[#b16d90]">Revisión de comprobante</p><p className="text-sm font-black text-[#493843]">Pago #{String(proofActivo.id).slice(-6)}</p></div><span className="rounded-full bg-[#FFF3DC] px-3 py-1 text-[10px] font-extrabold text-[#94651d]">{esVerificado(proofActivo.status) ? 'Verificado' : esRechazado(proofActivo.status) ? 'Rechazado' : 'Por verificar'}</span></div>
                     <div className="flex items-center gap-3">
                       <span className="grid h-11 w-11 place-items-center rounded-full bg-[#F9EDF2] text-sm font-black text-[#a4567d]">{perfilActivo.iniciales}</span>
                       <div>
@@ -671,8 +679,13 @@ export default function PagosAdminPage() {
 
                                    <div className="flex flex-wrap items-center gap-2 text-[11px]">
                     <span className="rounded-full bg-[#F9EDF2] px-3 py-1 font-extrabold text-[#a4567d]">
+                      💸 Transferencia: {(proofActivo as any).payment_date ? new Date(`${(proofActivo as any).payment_date}T00:00:00`).toLocaleDateString('es-EC', { day: '2-digit', month: 'short', year: 'numeric' }) : 'No indicada'}
+                    </span>
+                    {(proofActivo as any).reference && <span className="rounded-full bg-[#F3F0FA] px-3 py-1 font-extrabold text-[#78639A]">🔖 Ref: {(proofActivo as any).reference}</span>}
+                    <span className="rounded-full bg-[#F9EDF2] px-3 py-1 font-extrabold text-[#a4567d]">
                       📅 Subido: {proofActivo.created_at ? new Date(proofActivo.created_at).toLocaleString('es-EC', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'Sin fecha'}
                     </span>
+                    {Number((proofActivo as any).late_fee || 0) > 0 && <span className="rounded-full bg-amber-50 px-3 py-1 font-extrabold text-amber-800">⏳ Mora: ${Number((proofActivo as any).late_fee).toFixed(2)}</span>}
                     {(proofActivo as any).reviewed_at && (
                       <span className="rounded-full bg-emerald-50 px-3 py-1 font-extrabold text-emerald-700">
                         ✅ Revisado: {new Date((proofActivo as any).reviewed_at).toLocaleString('es-EC', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
@@ -757,8 +770,12 @@ export default function PagosAdminPage() {
                           <span>Subtotal marcados</span>
                           <span className="font-bold text-[#493843]">${subtotalSeleccionado.toFixed(2)}</span>
                         </div>
+                        <div className="flex justify-between text-amber-800">
+                          <span>Mora incluida en el comprobante</span>
+                          <span className="font-bold">${moraRecibidaNum.toFixed(2)}</span>
+                        </div>
                         <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#f2e4ec]">
-                          <span className="font-extrabold text-[#528c72]">Pago recibido ($)</span>
+                          <span className="font-extrabold text-[#528c72]">Total recibido ($)</span>
                           <input
                             type="number"
                             step="0.01"
@@ -766,6 +783,10 @@ export default function PagosAdminPage() {
                             onChange={(e) => setMontoRecibidoInput(e.target.value)}
                             className="w-24 rounded-xl border border-[#d9c1ce] bg-white px-2.5 py-1 text-right text-xs font-black text-[#493843]"
                           />
+                        </div>
+                        <div className="flex justify-between text-[#528c72]">
+                          <span>Aplicado a artículos</span>
+                          <span className="font-bold">${pagoPrincipalNum.toFixed(2)}</span>
                         </div>
                         <div className="flex justify-between pt-1 border-t border-[#f2e4ec]">
                           <span className="font-bold text-amber-800">Saldo pendiente</span>
@@ -782,7 +803,7 @@ export default function PagosAdminPage() {
                         </button>
                         {wspActivo && (
                           <a
-                            href={'https://wa.me' + wspActivo + '?text=' + encodeURIComponent(`¡Holis, ${perfilActivo.nombre}! 🎀 Te confirmo de *hyuneatelier* que ya revisamos tu comprobante por $${pagoRecibidoNum.toFixed(2)} USD ✨`)}
+                            href={'https://wa.me/' + wspActivo + '?text=' + encodeURIComponent(`¡Holis, ${perfilActivo.nombre}! 🎀 Te confirmo de *hyuneatelier* que ya revisamos tu comprobante por $${pagoRecibidoNum.toFixed(2)} USD ✨`)}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="block w-full rounded-xl bg-emerald-600 py-2 text-center text-xs font-extrabold text-white hover:bg-emerald-700"

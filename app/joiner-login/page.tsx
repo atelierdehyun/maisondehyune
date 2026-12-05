@@ -74,9 +74,27 @@ export default function JoinerLogin() {
           return;
         }
 
-        setMensaje('¡Sesión iniciada con éxito! Redirigiendo... ✨');
+        // El rol se valida en el servidor; no dependemos de un correo hardcodeado
+        // en el cliente para decidir si la cuenta entra al panel administrativo.
+        const destinoJoiner = redirectTo.startsWith('/') && !redirectTo.startsWith('//') ? redirectTo : '/gos';
+        let esAdmin = false;
+        try {
+          const idToken = await credential.user.getIdToken();
+          const adminCheck = await fetch('/api/admin/operations?collections=comprobantes_pago&limit=1', {
+            headers: { Authorization: `Bearer ${idToken}` },
+            cache: 'no-store',
+          });
+          esAdmin = adminCheck.ok;
+        } catch (verificationError) {
+          // Si falla la comprobación por red, el usuario normal aún puede entrar
+          // a su destino; las rutas /admin vuelven a validar el rol en servidor.
+          console.warn('No se pudo comprobar el rol administrativo durante el login.', verificationError);
+        }
 
-        setTimeout(() => router.push(redirectTo), 1500);
+        setMensaje(esAdmin
+          ? '¡Bienvenida de vuelta! Abriendo tu panel de administración… ✨'
+          : '¡Sesión iniciada con éxito! Redirigiendo... ✨');
+        router.replace(esAdmin ? '/admin' : destinoJoiner);
       }
 
     } catch (error: any) {

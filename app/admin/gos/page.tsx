@@ -345,7 +345,7 @@ export default function AdminGosWorkspace() {
               dataClaim,
               {
                 idUnico: claimKey, claimKeyBase: claimKey, origen: 'GO', goTitulo: goTitle, grupoGo: goGroupName,
-                productoNombre: p.nombre_producto, imagenUrl: p.imagen_producto || null, detalleSlot: integrante,
+                productoNombre: p.nombre_producto, imagenUrl: p.imagen_producto || p.imagen || p.foto || p.image_url || null, detalleSlot: integrante,
                 cantidad: 1, precioTotal: Number(p.precio || 0),
                 estadoConfirmacion: seg?.estado_confirmacion || 'Pendiente',
                 estadoPago: seg?.estado_pago || 'Sin pagar', fechaPago: seg?.fecha_pago || '', creadoEn: seg?.created_at || '',
@@ -360,7 +360,7 @@ export default function AdminGosWorkspace() {
                 correoCliente,
                 {
                   idUnico: claimKey + '-' + correoCliente, claimKeyBase: claimKey, origen: 'GO', goTitulo: goTitle, grupoGo: goGroupName,
-                  productoNombre: p.nombre_producto, imagenUrl: p.imagen_producto || null, detalleSlot: integrante,
+                  productoNombre: p.nombre_producto, imagenUrl: p.imagen_producto || p.imagen || p.foto || p.image_url || null, detalleSlot: integrante,
                   cantidad: Number(cant), precioTotal: Number(p.precio || 0) * Number(cant),
                   estadoConfirmacion: seg?.estado_confirmacion || 'Pendiente',
                   estadoPago: seg?.estado_pago || 'Sin pagar', fechaPago: seg?.fecha_pago || '', creadoEn: seg?.created_at || '',
@@ -761,7 +761,7 @@ export default function AdminGosWorkspace() {
                 abonado,
                 estadoPago: seg?.estado_pago || (abonado >= total && total > 0 ? 'Pagado' : 'Sin pagar'),
                 estadoLogistica: goEstado,
-                imagenUrl: p.imagen_producto || null,
+                imagenUrl: p.imagen_producto || p.imagen || p.foto || p.image_url || null,
               });
             }
           });
@@ -1201,9 +1201,13 @@ export default function AdminGosWorkspace() {
                         .join(', ');
                       const textoWsp = `¡Holis, ${tarjeta.nombreReal}! 🎀 Te escribo de *hyuneatelier* sobre tu pedido en *${tarjeta.categoriaTitulo}* (${resumenItems}) ✨`;
 
-                      const comprobantesJoiner = comprobantesAdmin.filter(
-                        (c) => String(c.owner_email || '').toLowerCase().trim() === tarjeta.correo
-                      );
+                      const comprobantesJoiner = comprobantesAdmin.filter((c) => {
+                        if (String(c.owner_email || '').toLowerCase().trim() !== tarjeta.correo) return false;
+                        const scope = String(c.scope || 'GO').toUpperCase();
+                        if (scope === 'SHOP') return false;
+                        const proofGo = String(c.go_title || '').toLowerCase().trim();
+                        return !proofGo || proofGo === String(tarjeta.categoriaTitulo || '').toLowerCase().trim();
+                      });
                       const saldoRestante = Math.max(0, tarjeta.totalTarjeta - tarjeta.abonadoTarjeta);
 
                       return (
@@ -1380,7 +1384,7 @@ export default function AdminGosWorkspace() {
                           <span className="text-xs font-extrabold text-emerald-700">📱 {sol.telefono}</span>
                           {numWsp && (
                             <a
-                              href={`https://wa.me{numWsp}?text=${encodeURIComponent(`¡Holis, ${sol.nombre_completo}! 🎀 Te escribo de *hyuneatelier* sobre tu envío a *${sol.ciudad}* ✨`)}`}
+                              href={`https://wa.me/${numWsp}?text=${encodeURIComponent(`¡Holis, ${sol.nombre_completo}! 🎀 Te escribo de *hyuneatelier* sobre tu envío a *${sol.ciudad}* ✨`)}`}
                               target="_blank"
                               rel="noopener noreferrer"
                               className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2 py-0.5 text-[10px] font-extrabold text-white"

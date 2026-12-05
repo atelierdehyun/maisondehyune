@@ -162,7 +162,7 @@ export default function AdminEnviosPage() {
     : null;
   const telLimpio = activo ? String(activo.telefono || perfilJoiner?.telefono || '').replace(/\D/g, '') : '';
   const wspLink = telLimpio
-    ? `https://wa.me{telLimpio.startsWith('593') ? telLimpio : '593' + telLimpio.replace(/^0/, '')}`
+    ? `https://wa.me/${telLimpio.startsWith('593') ? telLimpio : '593' + telLimpio.replace(/^0/, '')}`
     : '';
 
   const badgeEstilo = (est: string) => {

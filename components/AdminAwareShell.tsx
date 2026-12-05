@@ -19,10 +19,26 @@ export default function AdminAwareShell({ children }: { children: ReactNode }) {
 
   return (
     <>
-      <main className={isAdmin ? 'mx-auto w-full px-0 pt-0 pb-8' : 'mx-auto w-full max-w-6xl px-4 pt-5 pb-32 sm:pt-7 sm:pb-32'}>
+      {isAdmin && (
+        <nav aria-label="Navegación de administración" className="sticky top-0 z-40 hidden border-b border-[#eadce5] bg-white/95 px-6 py-2 backdrop-blur lg:block">
+          <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-4">
+            <Link href="/admin" className="font-serif text-lg font-black text-[#493744]">Hyuneatelier <span className="text-[#c47b9d]">✦</span><span className="ml-2 font-sans text-[9px] uppercase tracking-widest text-[#b9688d]">admin</span></Link>
+            <div className="flex flex-wrap items-center gap-1">
+              {[['/admin','Inicio'],['/admin/gos','GOs'],['/admin/shop','Shop'],['/admin/centro','Pagos'],['/admin/envios','Envíos'],['/admin/joiners','Joiners'],['/admin/fotos','Fotos'],['/mi-escritorio?preview=1','Vista Joiner']].map(([href,label]) => <Link key={href} href={href} className="rounded-full px-3 py-2 text-xs font-extrabold text-[#806b78] hover:bg-[#F9EDF2] hover:text-[#a44e78]">{label}</Link>)}
+            </div>
+          </div>
+        </nav>
+      )}
+      <main className={isAdmin ? 'mx-auto w-full px-0 pt-0 pb-24 lg:pb-8' : 'mx-auto w-full max-w-6xl px-4 pt-5 pb-32 sm:pt-7 sm:pb-32'}>
         {children}
       </main>
-      {!isAdmin && (
+      {isAdmin ? (
+        <nav aria-label="Navegación de administración" className="fixed inset-x-2 bottom-2 z-40 mx-auto grid max-w-3xl grid-cols-5 gap-1 rounded-2xl border border-[#eadce5] bg-white/95 p-2 shadow-xl backdrop-blur lg:hidden">
+          {[['/admin','⌂','Inicio'],['/admin/gos','◇','GOs'],['/admin/shop','▱','Shop'],['/admin/centro','▣','Pagos'],['/admin/envios','♧','Envíos']].map(([href,icon,label]) => (
+            <Link key={href} href={href} className={`flex flex-col items-center justify-center rounded-xl py-2 text-[10px] font-extrabold ${pathname === href ? 'bg-[#F9EDF2] text-[#a44e78]' : 'text-[#806b78]'}`}><span className="text-lg">{icon}</span><span>{label}</span></Link>
+          ))}
+        </nav>
+      ) : (
         <nav aria-label="Navegación principal" className="fixed inset-x-3 bottom-3 z-40 mx-auto max-w-2xl rounded-[1.6rem] border border-white/90 bg-white/90 px-2 py-2 shadow-[0_12px_40px_-12px_rgba(160,90,125,.35)] backdrop-blur-xl">
           <div className="grid grid-cols-6 gap-1">
             {bottomLinks.map((item) => (
