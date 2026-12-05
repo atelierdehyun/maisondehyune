@@ -40,6 +40,7 @@ export default function Masterlist() {
   const [bandaSeleccionada, setBandaSeleccionada] = useState<'stray kids' | 'enhypen' | 'otros'>('stray kids');
   const [gos, setGos] = useState<Go[]>([]);
   const [productos, setProductos] = useState<Producto[]>([]);
+  const [participantesGo, setParticipantesGo] = useState<Array<{ nombre: string; estado: string }>>([]);
   const [loading, setLoading] = useState(true);
   const [usuarioEmail, setUsuarioEmail] = useState('');
   const [message, setMessage] = useState('');
@@ -67,12 +68,31 @@ export default function Masterlist() {
     const yaCargados = productos.filter((p) => Number(p.go_id) === Number(goId));
     if (yaCargados.length > 0 && !forzarRecarga) {
       setProductoSeleccionado(yaCargados.at(0)?.id ?? null);
-      return;
+      // Still refresh the shared participant status below.
     }
     const { data: dProds } = await supabase.from('productos').select('*').eq('go_id', goId);
     const lista = dProds || [];
     setProductos((prev) => [...prev.filter((p) => Number(p.go_id) !== Number(goId)), ...lista]);
     setProductoSeleccionado(lista.at(0)?.id ?? null);
+    // Shared GO progress: only display participant names and payment status, never contact or financial details.
+    const correos = new Set<string>();
+    lista.forEach((p: any) => Object.values(p.claims_integrantes || {}).forEach((claim: any) => {
+      if (typeof claim === 'string' && claim.includes('@')) correos.add(claim.toLowerCase().trim());
+      else if (claim && typeof claim === 'object') Object.entries(claim).forEach(([mail, qty]) => { if (Number(qty) > 0 && String(mail).includes('@')) correos.add(String(mail).toLowerCase().trim()); });
+    }));
+    if (correos.size) {
+      const mails = Array.from(correos);
+      const [{ data: perfilesGo }, { data: pagosGo }] = await Promise.all([
+        supabase.from('perfiles_joiners').select('user_email,nombre_completo').in('user_email', mails),
+        supabase.from('seguimiento_claims').select('user_email,claim_key,estado_pago,monto_abonado').in('user_email', mails),
+      ]);
+      const nombreMap = new Map((perfilesGo || []).map((x: any) => [String(x.user_email).toLowerCase(), x.nombre_completo || 'Joiner']));
+      const pagoMap = new Map<string, string>();
+      const claimKeysGo = new Set<string>();
+      lista.forEach((p: any) => Object.keys(p.claims_integrantes || {}).forEach(slot => claimKeysGo.add(`${p.id}-${slot}`)));
+      (pagosGo || []).forEach((x: any) => { if (!claimKeysGo.has(String(x.claim_key || ''))) return; const mail = String(x.user_email || '').toLowerCase(); const state = String(x.estado_pago || 'Sin pagar'); const prev = pagoMap.get(mail); if (state === 'Parcial' || prev === 'Parcial' || state === 'Sin pagar' || !prev) pagoMap.set(mail, state === 'Pagado' && prev === 'Parcial' ? 'Parcial' : state); });
+      setParticipantesGo(mails.map(mail => ({ nombre: String(nombreMap.get(mail) || 'Joiner'), estado: pagoMap.get(mail) || 'Sin pagar' })).sort((a,b)=>a.nombre.localeCompare(b.nombre)));
+    } else setParticipantesGo([]);
   }
 
   async function inicializarPagina() {
@@ -357,6 +377,7 @@ export default function Masterlist() {
                   {activeProducto?.descripcion && <p className="text-xs text-zinc-600 bg-[#FFFFFF] p-3 rounded-xl border mt-2 whitespace-pre-line">{activeProducto.descripcion}</p>}
                 </div>
               </div>
+              {participantesGo.length > 0 && <section className="rounded-2xl border border-[#EEE6EB] bg-white p-4 shadow-sm"><div className="mb-3 flex items-center justify-between"><h4 className="text-xs font-black text-[#594653]">Participantes de este GO</h4><span className="rounded-full bg-[#F9EDF2] px-2.5 py-1 text-[10px] font-extrabold text-[#a4567d]">{participantesGo.length}</span></div><div className="grid gap-2 sm:grid-cols-2">{participantesGo.map((person, i) => <div key={`${person.nombre}-${i}`} className="flex items-center justify-between gap-2 rounded-xl border border-[#f0e7ec] bg-[#fffafd] px-3 py-2"><span className="truncate text-xs font-bold">{person.nombre}</span><span className={`shrink-0 rounded-full px-2 py-1 text-[9px] font-black ${person.estado === 'Pagado' ? 'bg-emerald-100 text-emerald-800' : person.estado === 'Parcial' ? 'bg-amber-100 text-amber-800' : 'bg-[#f4edf1] text-[#806b78]'}`}>{person.estado}</span></div>)}</div></section>}
               {message && <p className="text-xs font-bold text-center text-[#C85B90] bg-[#FFF9FB] py-2 rounded-xl border border-[#F0D0E0]">{message}</p>}
             </div>
             <div className="md:col-span-7 flex flex-col gap-4">
