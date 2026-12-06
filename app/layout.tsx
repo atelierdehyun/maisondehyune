@@ -7,7 +7,7 @@ import AdminAwareShell from "@/components/AdminAwareShell";
 export const metadata: Metadata = {
   title: "Hyuneatelier",
   applicationName: "Hyuneatelier",
-  description: "K-pop goods, group orders and collectibles curated with love by Hyuneatelier.",
+  description: "Tienda de K-pop, group orders y proxy en Corea con envíos a Ecuador.",
   manifest: "/manifest.json",
   themeColor: "#FFFFFF",
 
