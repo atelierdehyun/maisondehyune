@@ -1,138 +1,210 @@
 "use client";
 
+import React from "react";
 import Link from "next/link";
+import {
+  ShieldCheck,
+  Clock,
+  Truck,
+  CreditCard,
+  AlertTriangle,
+  ArrowRight,
+  Copy,
+  Check,
+} from "lucide-react";
 
-const reglas = [
+const BANK_ACCOUNTS = [
   {
-    id: "01",
-    icono: "🌸",
-    titulo: "Pedidos y cotizaciones",
-    contenido:
-      "Todas las cotizaciones de Bunjang, Aladin o Twitter KR se procesan en un lapso de 24 a 48 horas. Una vez recibido el pago, se realiza la compra de inmediato.",
-    etiqueta: "Compras en Corea",
+    bank: "Banco Pichincha",
+    type: "Cuenta de Ahorros",
+    number: "0000000000", // Reemplaza con tu número real
+    holder: "Nombre del Titular", // Reemplaza con tu nombre
+    idNumber: "1700000000", // Reemplaza con tu cédula
+    badge: "badge-sky",
   },
   {
-    id: "02",
-    icono: "✈️",
-    titulo: "Envíos internacionales",
-    contenido:
-      "Los artículos se consolidan en la bodega de Seúl. Los envíos marítimos o aéreos tardan aproximadamente de 3 a 5 semanas en llegar a destino una vez que se solicita el envío.",
-    etiqueta: "Batches",
-  },
-  {
-    id: "03",
-    icono: "🎀",
-    titulo: "Cancelaciones y reembolsos",
-    contenido:
-      "Al ser productos importados bajo pedido, no se aceptan cancelaciones ni devoluciones.",
-    etiqueta: "Importante",
-  },
-  {
-    id: "04",
-    icono: "📦",
-    titulo: "Entregas y envíos locales",
-    contenido:
-      "Una vez que el lote llega a mis manos y pasa aduana, te notificaré por la masterlist para coordinar tu envío local o entrega personal según las reglas vigentes.",
-    etiqueta: "Entrega final",
+    bank: "Banco Guayaquil / Produbanco",
+    type: "Cuenta de Ahorros",
+    number: "0000000000", // Reemplaza con tu número real
+    holder: "Nombre del Titular", // Reemplaza con tu nombre
+    idNumber: "1700000000", // Reemplaza con tu cédula
+    badge: "badge-mint",
   },
 ];
 
-export default function Info() {
+export default function InfoPage() {
+  const [copiedIndex, setCopiedIndex] = React.useState<number | null>(null);
+
+  const handleCopy = (text: string, index: number) => {
+    navigator.clipboard.writeText(text);
+    setCopiedIndex(index);
+    setTimeout(() => setCopiedIndex(null), 2000);
+  };
+
   return (
-    <main className="relative mx-auto min-h-[70vh] w-full max-w-4xl pb-12 text-[#514653]">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <Link
-          href="/"
-          className="inline-flex items-center gap-2 rounded-full border border-[#edcddd] bg-white/85 px-4 py-2 text-[10px] font-black uppercase tracking-[0.16em] text-[#bd6393] shadow-sm transition hover:-translate-y-0.5 hover:bg-white"
-        >
-          <span>🏠</span> Volver al escritorio
-        </Link>
-        <span className="text-[9px] font-bold uppercase tracking-[0.2em] text-[#b69aaa]">
-          Hyuneatelier · Centro de información
+    <div className="bg-white text-[#141414] max-w-5xl mx-auto px-4 sm:px-8 py-12 space-y-14">
+      {/* Encabezado Editorial */}
+      <div className="border-b border-[#eaeaea] pb-8">
+        <span className="badge-pink text-[10px] font-bold uppercase tracking-widest px-2.5 py-1">
+          GUÍA OFICIAL · HYUNEATELIER
         </span>
+        <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight mt-3">
+          Reglas, Envíos y Cuentas Bancarias ♡
+        </h1>
+        <p className="text-sm text-[#666666] mt-2 max-w-2xl">
+          Lee atentamente nuestras condiciones antes de unirte a un Group Order (GO) o
+          realizar un pedido en tienda. Al hacer un claim, aceptas automáticamente estas
+          reglas.
+        </p>
       </div>
 
-      <section className="overflow-hidden rounded-[2rem] border border-[#edcddd] bg-[#fffafd] shadow-[0_22px_65px_-40px_rgba(174,91,135,.42)]">
-        <div className="flex items-center justify-between border-b border-[#f0dce6] bg-[#fff3f8] px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-2">
-            <div className="flex gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-[#ed9bb8]" />
-              <span className="h-2.5 w-2.5 rounded-full bg-[#f0d58c]" />
-              <span className="h-2.5 w-2.5 rounded-full bg-[#a9d4b7]" />
-            </div>
-            <span className="ml-2 text-[9px] font-black uppercase tracking-[0.16em] text-[#b77b9b]">
-              📁 información_y_reglas
-            </span>
-          </div>
-          <span className="text-[9px] font-mono text-[#c4aabb]">VENTANA 01</span>
+      {/* 1. CUENTAS BANCARIAS PARA PAGOS */}
+      <section className="space-y-5">
+        <div className="flex items-center gap-2">
+          <CreditCard className="w-5 h-5 text-[#e89bb9]" />
+          <h2 className="text-xl font-bold">1. Cuentas Oficiales para Transferencias</h2>
         </div>
 
-        <div className="relative overflow-hidden p-5 sm:p-8">
-          <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-[#f9dce9]/60 blur-3xl" />
-          <div className="pointer-events-none absolute -bottom-20 -left-16 h-56 w-56 rounded-full bg-[#e4f4e9]/60 blur-3xl" />
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          {BANK_ACCOUNTS.map((acc, idx) => (
+            <div
+              key={idx}
+              className="border border-[#eaeaea] bg-[#fafafa] p-6 space-y-3 relative"
+            >
+              <div className="flex items-center justify-between">
+                <span className={`${acc.badge} text-[10px] font-bold uppercase px-2.5 py-0.5`}>
+                  {acc.type}
+                </span>
+                <button
+                  onClick={() => handleCopy(acc.number, idx)}
+                  className="text-xs font-semibold text-[#555555] hover:text-[#141414] flex items-center gap-1"
+                >
+                  {copiedIndex === idx ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-[#1c5946]" />
+                      <span>Copiado</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>Copiar cuenta</span>
+                    </>
+                  )}
+                </button>
+              </div>
 
-          <header className="relative border-b border-[#f0dce6] pb-6 text-center">
-            <span className="mb-2 inline-block rounded-full border border-[#edcddd] bg-white/80 px-3 py-1 text-[9px] font-black uppercase tracking-[0.2em] text-[#c76d9d]">
-              Antes de realizar tu pedido
-            </span>
-            <p className="font-serif text-2xl italic text-[#d18bb0]">
-              Un momento para leer... ♡
-            </p>
-            <h1 className="mt-1 text-3xl font-black tracking-[-0.06em] text-[#bd5e91] sm:text-4xl">
-              Información y reglas
-              <span className="text-[#e5b94e]">.</span>
-            </h1>
-            <p className="mx-auto mt-3 max-w-xl text-xs leading-6 text-[#887987] sm:text-sm">
-              Aquí encontrarás información importante sobre pedidos, cotizaciones,
-              envíos y entregas. Te recomendamos leerla antes de realizar una compra.
-            </p>
-          </header>
-
-          <div className="relative mt-6 grid gap-3 sm:grid-cols-2">
-            {reglas.map((item) => (
-              <article
-                key={item.id}
-                className="group relative overflow-hidden rounded-[1.4rem] border border-[#f0dce6] bg-white/90 p-4 shadow-[0_8px_24px_-20px_rgba(100,70,90,.4)] transition duration-200 hover:-translate-y-1 hover:border-[#e6b9d0] hover:shadow-md sm:p-5"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-[#f1d8e5] bg-[#fff3f8] text-xl">
-                      {item.icono}
-                    </span>
-                    <div>
-                      <span className="block text-[8px] font-black uppercase tracking-[0.18em] text-[#c58aa8]">
-                        {item.id} · {item.etiqueta}
-                      </span>
-                      <h2 className="mt-1 text-[11px] font-black uppercase leading-5 tracking-[0.08em] text-[#635463]">
-                        {item.titulo}
-                      </h2>
-                    </div>
-                  </div>
-                  <span className="pt-1 text-sm text-[#e2b4ca] transition group-hover:rotate-12 group-hover:text-[#c76d9d]">
-                    ✦
-                  </span>
-                </div>
-                <p className="mt-4 border-t border-[#f5e8ef] pt-3 text-[11px] leading-6 text-[#887987] sm:text-xs">
-                  {item.contenido}
+              <h3 className="text-lg font-extrabold">{acc.bank}</h3>
+              <div className="text-xs space-y-1 text-[#444444]">
+                <p>
+                  <strong>Número:</strong> {acc.number}
                 </p>
-              </article>
-            ))}
-          </div>
+                <p>
+                  <strong>Titular:</strong> {acc.holder}
+                </p>
+                <p>
+                  <strong>Cédula:</strong> {acc.idNumber}
+                </p>
+              </div>
+            </div>
+          ))}
+        </div>
 
-          <aside className="relative mt-5 rounded-[1.3rem] border border-dashed border-[#e9bfd3] bg-[#fff5f9]/90 p-4 text-center">
-            <span className="text-xl">💌</span>
-            <p className="mt-2 text-[11px] font-semibold leading-5 text-[#b45f89] sm:text-xs">
-              Al realizar cualquier reclamo (claim) o depósito, aceptas automáticamente
-              estos términos. ¡Gracias por confiar en hyuneatelier! ✨
-            </p>
-          </aside>
-
-          <footer className="relative mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-[#f0dce6] pt-4 text-[8px] font-bold uppercase tracking-[0.18em] text-[#b69aaa]">
-            <span>Hyuneatelier · Información para clientes</span>
-            <span>Hecho con cariño ♡</span>
-          </footer>
+        <div className="bg-[#f9d8e6]/30 border border-[#f9d8e6] p-4 text-xs text-[#7a2648] flex items-start gap-2.5">
+          <ShieldCheck className="w-4 h-4 flex-shrink-0 mt-0.5" />
+          <p>
+            <strong>Regla de Comprobantes Únicos:</strong> Todos los pagos deben
+            registrarse desde tu <em>Joiner Desk</em> ingresando el{" "}
+            <strong>número exacto de comprobante</strong> y la foto legible. El sistema
+            rechazará automáticamente comprobantes duplicados o alterados.
+          </p>
         </div>
       </section>
-    </main>
+
+      {/* 2. REGLAS DE GROUP ORDERS (GOs) Y CESIONES */}
+      <section className="space-y-4">
+        <div className="flex items-center gap-2">
+          <Clock className="w-5 h-5 text-[#6ba5d6]" />
+          <h2 className="text-xl font-bold">2. Group Orders (GOs), Abonos y Cesiones</h2>
+        </div>
+
+        <ul className="border border-[#eaeaea] divide-y divide-[#eaeaea] text-xs sm:text-sm text-[#333333]">
+          <li className="p-4">
+            <strong>• Claims sin cancelación:</strong> Una vez reclamado un ítem en un GO
+            o en tienda, no se aceptan cancelaciones ni devoluciones de dinero.
+          </li>
+          <li className="p-4">
+            <strong>• Abonos y plazos:</strong> Puedes realizar abonos parciales desde tu
+            perfil, pero el saldo total debe cubrirse antes de la fecha límite indicada en
+            cada GO. Los pagos tardíos generan recargo acumulado.
+          </li>
+          <li className="p-4">
+            <strong>• Cesión de ítems (Transfers):</strong> Si ya no deseas un ítem,
+            puedes cederlo a otra <em>joiner</em> registrada desde tu perfil. La cesión
+            solo se hace efectiva cuando la otra persona la acepta en su cuenta.
+          </li>
+          <li className="p-4">
+            <strong>• Sala privada del GO:</strong> Al unirte a un GO tendrás acceso a su
+            sala privada con actualizaciones en tiempo real, pruebas de compra en Corea
+            (<em>proofs</em>) y llegadas.
+          </li>
+        </ul>
+      </section>
+
+      {/* 3. BODEGA (30 DÍAS) Y TARIFAS DE ENVÍO */}
+      <section className="space-y-4">
+        <div className="flex items-center gap-2">
+          <Truck className="w-5 h-5 text-[#68b89e]" />
+          <h2 className="text-xl font-bold">3. Bodega y Envíos en Ecuador</h2>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="border border-[#eaeaea] p-5 text-center">
+            <span className="badge-mint text-[10px] font-bold uppercase px-2 py-0.5">
+              QUITO
+            </span>
+            <p className="text-2xl font-extrabold mt-2">$3.50</p>
+            <p className="text-xs text-[#666666] mt-1">Entrega local / courier Quito</p>
+          </div>
+          <div className="border border-[#eaeaea] p-5 text-center">
+            <span className="badge-sky text-[10px] font-bold uppercase px-2 py-0.5">
+              PROVINCIA
+            </span>
+            <p className="text-2xl font-extrabold mt-2">$6.50</p>
+            <p className="text-xs text-[#666666] mt-1">Servientrega / Courier nacional</p>
+          </div>
+          <div className="border border-[#eaeaea] p-5 text-center">
+            <span className="badge-pink text-[10px] font-bold uppercase px-2 py-0.5">
+              SELVA / ORIENTE
+            </span>
+            <p className="text-2xl font-extrabold mt-2">$7.50</p>
+            <p className="text-xs text-[#666666] mt-1">Destinos amazónicos y especiales</p>
+          </div>
+        </div>
+
+        <div className="bg-[#fafafa] border border-[#eaeaea] p-5 space-y-2 text-xs sm:text-sm">
+          <div className="flex items-center gap-2 font-bold text-[#141414]">
+            <AlertTriangle className="w-4 h-4 text-[#e89bb9]" />
+            <span>Regla estricta de Bodega (Máximo 30 días)</span>
+          </div>
+          <p className="text-[#555555] leading-relaxed">
+            Puedes esperar a que lleguen todos tus pedidos para consolidarlos en un solo
+            paquete (o solicitar <strong>envío compartido</strong> con otra joiner). Sin
+            embargo, si un ítem permanece en bodega <strong>más de 1 mes (30 días)</strong>{" "}
+            desde su llegada sin solicitud de envío, pasará automáticamente a estado{" "}
+            <strong>Abandonado</strong> y perderás el derecho de reclamo sin reembolso.
+          </p>
+        </div>
+      </section>
+
+      <div className="pt-4 flex justify-center">
+        <Link
+          href="/cuenta"
+          className="bg-[#141414] text-white hover:bg-[#333333] text-xs font-bold uppercase tracking-widest px-8 py-4 inline-flex items-center gap-2"
+        >
+          <span>Ir a mi Joiner Desk</span>
+          <ArrowRight className="w-4 h-4" />
+        </Link>
+      </div>
+    </div>
   );
 }
