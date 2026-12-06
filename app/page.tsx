@@ -1,46 +1,109 @@
-import Link from 'next/link';
+"use client";
 
-const destinations = [
-  { href: '/shop', number: '01', title: 'The shop', detail: 'Official merch, photocards & fanmade', tone: 'rose', icon: '♡', action: 'Explore shop' },
-  { href: '/gos', number: '02', title: 'Group orders', detail: 'Join a GO and claim your favourite items', tone: 'mint', icon: '✳', action: 'Find a GO' },
-  { href: '/proxy-service', number: '03', title: 'Korea proxy', detail: 'Purchases and support from Korea', tone: 'butter', icon: '↗', action: 'Discover service' },
-  { href: '/guia', number: '04', title: 'Your guide', detail: 'How to order, pay and receive your items', tone: 'lilac', icon: '⌁', action: 'Read the guide' },
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import styles from "./home.module.css";
+
+type PublicGo = {
+  id: number | string;
+  title?: string;
+  name?: string;
+  group_name?: string;
+  status?: string;
+  imagen_general?: string | null;
+  fecha_cierre?: string | null;
+  fecha_limite?: string | null;
+  deadline?: string | null;
+};
+
+const groups = [
+  { name: "Stray Kids", mark: "SKZ", tone: "skz" },
+  { name: "ENHYPEN", mark: "EN-", tone: "enhypen" },
+  { name: "TXT", mark: "✳", tone: "txt" },
+  { name: "SEVENTEEN", mark: "SVT", tone: "svt" },
+  { name: "ATEEZ", mark: "ATEEZ", tone: "ateez" },
+  { name: "RIIZE", mark: "RIIZE", tone: "riize" },
 ];
 
+function isVisibleGo(go: PublicGo) {
+  const status = String(go.status || "").toLowerCase().trim();
+  return !status || status === "open";
+}
+
+function closingLabel(go: PublicGo) {
+  const value = go.fecha_cierre || go.fecha_limite || go.deadline;
+  if (!value) return "Consulta los detalles";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  return `Cierre: ${date.toLocaleDateString("es-EC", { day: "numeric", month: "short", timeZone: "UTC" })}`;
+}
+
 export default function HomePage() {
+  const [gos, setGos] = useState<PublicGo[]>([]);
+  const [loadingGos, setLoadingGos] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/public/gos", { cache: "no-store" })
+      .then((response) => {
+        if (!response.ok) throw new Error("No se pudieron cargar los GOs");
+        return response.json();
+      })
+      .then((data) => {
+        if (active) setGos(Array.isArray(data?.gos) ? data.gos.filter(isVisibleGo).slice(0, 3) : []);
+      })
+      .catch(() => { if (active) setGos([]); })
+      .finally(() => { if (active) setLoadingGos(false); });
+    return () => { active = false; };
+  }, []);
+
   return (
-    <div className="ha-home">
-      <div className="ha-announcement"><span>✦</span> K-POP GOODS · GROUP ORDERS · COLLECT WITH JOY <span>✦</span></div>
-      <section className="ha-hero">
-        <div className="ha-hero-copy">
-          <p className="ha-kicker">A LITTLE SPACE FOR YOUR COLLECTION</p>
-          <h1>Find the pieces<br />that feel like <em>you.</em></h1>
-          <p className="ha-hero-description">Your place for K-pop goods, group orders and the little things that make collecting special.</p>
-          <div className="ha-hero-actions"><Link href="/shop" className="ha-button-primary">Shop the collection <span>↗</span></Link><Link href="/gos" className="ha-button-secondary">Explore group orders</Link></div>
-          <div className="ha-hero-note"><span>✳</span><span>Curated with love, collected with joy.</span></div>
-        </div>
-        <div className="ha-hero-art" aria-label="Hyuneatelier collection moodboard">
-          <div className="ha-art-orbit" />
-          <div className="ha-art-card ha-art-card-back"><span>COLLECT</span><b>your<br />favourite<br />moments</b><i>୨୧</i></div>
-          <div className="ha-art-photo"><img src="https://i.postimg.cc/FKZt0hDG/441894935b5b1026b720976faa08bc5e.jpg" alt="K-pop collection inspiration"/><span className="ha-photo-label">A LITTLE TREASURE</span></div>
-          <div className="ha-art-card ha-art-card-front"><span>HYUNEATELIER</span><b>♡</b><small>made for collectors</small></div>
-          <span className="ha-art-star star-one">✳</span><span className="ha-art-star star-two">✧</span>
-        </div>
-        <div className="ha-hero-index">SEOUL INSPIRED · WORLDWIDE LOVE <span>01 / 04</span></div>
-      </section>
+    <div className={styles.home}>
+      <div className={styles.topline}>♡ K-POP GOODS <i>·</i> GROUP ORDERS <i>·</i> PROXY EN COREA <i>·</i> ENVÍOS A ECUADOR ♡</div>
+      <header className={styles.header}>
+        <Link href="/" className={styles.logo} aria-label="Hyuneatelier, inicio">hyuneatelier <span>♡</span></Link>
+        <nav className={styles.nav} aria-label="Navegación principal">
+          <Link className={styles.activeNav} href="/">Inicio</Link><Link href="/shop">Tienda</Link><Link href="/gos">GOs</Link><Link href="/proxy-service">Proxy</Link><Link href="/guia">Guía</Link><Link href="/info-rules">Info</Link>
+        </nav>
+        <div className={styles.headerActions}><Link href="/shop" aria-label="Buscar" className={styles.iconButton}>⌕</Link><Link href="/joiner-login" aria-label="Mi cuenta" className={styles.iconButton}>♙</Link><Link href="/shop" aria-label="Tienda" className={styles.iconButton}>♡</Link></div>
+      </header>
 
-      <section className="ha-values" aria-label="Our services"><div><span>01</span><b>Curated goods</b><small>Official & fanmade finds</small></div><div><span>02</span><b>Group orders</b><small>Collect together</small></div><div><span>03</span><b>Secure payments</b><small>Clear order tracking</small></div><div><span>04</span><b>Personal support</b><small>From claim to delivery</small></div></section>
+      <main className={styles.content}>
+        <section className={styles.hero} aria-labelledby="home-title">
+          <div className={styles.heroCopy}>
+            <p className={styles.eyebrow}>TU ESPACIO PARA COLECCIONAR K-POP ♡</p>
+            <h1 id="home-title">hyuneatelier <span>♡</span></h1>
+            <p className={styles.heroDescription}>Tu tienda de K-pop, group orders y proxy en Corea para conseguir tus álbumes, merch y photocards favoritas.</p>
+            <div className={styles.heroButtons}><Link href="/shop" className={styles.primaryButton}>♧ <span>Ir a la tienda</span> →</Link><Link href="/gos" className={styles.secondaryButton}>◇ <span>Ver GOs activos</span> →</Link></div>
+            <p className={styles.heroFootnote}>Compras en Corea · Atención personalizada · Envíos a Ecuador</p>
+          </div>
+          <div className={styles.heroVisual} aria-label="Inspiración de colección K-pop"><div className={styles.photoLeft}><img src="https://i.postimg.cc/FKZt0hDG/441894935b5b1026b720976faa08bc5e.jpg" alt="Hyunjin — de lia para hyune" /></div><div className={styles.photoRight}><img src="https://i.postimg.cc/C5fSGWZs/eca2f6969986d86cf77c8801c39c0026.jpg" alt="Hyunjin — inspiración para tu colección" /></div><span className={styles.sparkleOne}>✧</span><span className={styles.sparkleTwo}>✦</span><span className={styles.ribbon}>୨୧</span></div>
+        </section>
 
-      <section className="ha-section-heading"><div><p className="ha-kicker">MAKE YOUR WAY AROUND</p><h2>Explore <em>Hyuneatelier</em></h2><p>Everything you need for your next collecting moment.</p></div><span className="ha-heading-mark">୨୧</span></section>
-      <section className="ha-destinations">{destinations.map((item) => <Link key={item.href} href={item.href} className={`ha-destination ha-${item.tone}`}><span className="ha-destination-number">{item.number} / 04</span><span className="ha-destination-icon">{item.icon}</span><div><h3>{item.title}</h3><p>{item.detail}</p></div><span className="ha-destination-action">{item.action} <b>↗</b></span></Link>)}</section>
+        <section className={styles.services} aria-label="Nuestros servicios">
+          <div><span className={styles.serviceIcon}>♧</span><p><b>Merch original</b><small>Álbumes, MD, POBs y más</small></p></div>
+          <div><span className={styles.serviceIcon}>୨୧</span><p><b>Fanmade</b><small>Diseños exclusivos ♡</small></p></div>
+          <div><span className={styles.serviceIcon}>◇</span><p><b>Group Orders (GOs)</b><small>Pedidos en conjunto</small></p></div>
+          <div><span className={styles.serviceIcon}>✈</span><p><b>Envíos a Ecuador</b><small>Seguimiento y soporte</small></p></div>
+        </section>
 
-      <section className="ha-join-banner"><div><p className="ha-kicker">YOUR COLLECTION, ALL IN ONE PLACE</p><h2>Keep every little<br /><em>treasure</em> together.</h2><p>Access your joiner desk to check claims, payments, orders and shipping updates.</p><Link href="/mi-escritorio" className="ha-button-primary">Go to my desk <span>↗</span></Link></div><div className="ha-join-stamp"><span>YOUR</span><b>♡</b><span>COLLECTION<br />JOURNAL</span></div></section>
+        <section className={styles.groupSection}>
+          <div className={styles.sectionHeading}><h2>Descubre por grupo <span>♡</span></h2><Link href="/shop">Ver todos →</Link></div>
+          <div className={styles.groupGrid}>{groups.map((group) => <Link href="/shop" key={group.name} className={`${styles.groupTile} ${styles[group.tone]}`}><strong>{group.mark}</strong><span>{group.name}</span></Link>)}</div>
+        </section>
 
-      <section className="ha-bottom-links"><Link href="/info-rules">Information & rules <span>↗</span></Link><Link href="/guia">New joiner guide <span>↗</span></Link><Link href="/joiner-login">Sign in <span>↗</span></Link></section>
-      <style>{`
-        .ha-home{color:#3b2a3f}.ha-announcement{display:flex;justify-content:center;align-items:center;gap:13px;padding:11px 8px;border-bottom:1px solid #f0e9f0;color:#917a95;font-size:9px;font-weight:800;letter-spacing:.2em;text-align:center}.ha-announcement span{color:#d58eb0}.ha-hero{position:relative;min-height:490px;margin:24px 0 0;padding:62px clamp(25px,6vw,86px) 54px;display:grid;grid-template-columns:1.05fr .95fr;align-items:center;overflow:hidden;border:1px solid #f0e5ef;border-radius:5px;background:linear-gradient(110deg,#fffafd 0%,#fff 52%,#f9f5fc 100%)}.ha-hero:before{content:'';position:absolute;inset:0;background-image:linear-gradient(rgba(211,178,204,.12) 1px,transparent 1px),linear-gradient(90deg,rgba(211,178,204,.12) 1px,transparent 1px);background-size:36px 36px;mask-image:linear-gradient(90deg,black,transparent 85%);pointer-events:none}.ha-hero-copy{position:relative;z-index:2;max-width:560px}.ha-kicker{font-size:9px;letter-spacing:.22em;font-weight:800;color:#bd82a1}.ha-hero h1{margin:18px 0 17px;font-family:Georgia,serif;font-size:clamp(48px,6vw,82px);font-weight:400;letter-spacing:-.065em;line-height:.98}.ha-hero h1 em,.ha-section-heading h2 em,.ha-join-banner h2 em{font-weight:400;color:#c77fa3}.ha-hero-description{max-width:400px;color:#847688;font-size:13px;line-height:1.9}.ha-hero-actions{display:flex;gap:11px;flex-wrap:wrap;margin-top:28px}.ha-button-primary,.ha-button-secondary{display:inline-flex;align-items:center;justify-content:center;gap:18px;padding:14px 19px;border-radius:2px;font-size:10px;font-weight:800;letter-spacing:.04em}.ha-button-primary{background:#9d739c;color:white}.ha-button-primary span{font-size:15px}.ha-button-secondary{border:1px solid #e5d6e5;color:#705b76;background:#fff}.ha-hero-note{display:flex;align-items:center;gap:9px;margin-top:32px;color:#a08da2;font-family:Georgia,serif;font-size:12px;font-style:italic}.ha-hero-note span:first-child{font-size:20px;color:#d6a1bc}.ha-hero-art{height:360px;position:relative;max-width:500px;width:100%;justify-self:end}.ha-art-orbit{position:absolute;width:310px;height:310px;border:1px solid #e9d9e8;border-radius:50%;right:65px;top:22px}.ha-art-photo{position:absolute;right:105px;top:24px;width:230px;height:290px;padding:9px;background:#fff;box-shadow:0 20px 55px -30px #765c78;transform:rotate(4deg);z-index:2}.ha-art-photo img{width:100%;height:100%;object-fit:cover}.ha-photo-label{position:absolute;bottom:18px;left:18px;background:#fffdf4;padding:7px 9px;font-size:7px;letter-spacing:.18em;color:#967e96}.ha-art-card{position:absolute;display:flex;flex-direction:column;justify-content:space-between;padding:17px;background:#f8e8ef;box-shadow:0 15px 35px -25px #765c78}.ha-art-card-back{left:4px;top:62px;width:160px;height:205px;transform:rotate(-9deg);z-index:1;color:#a16d8d}.ha-art-card-back span,.ha-art-card-front span{font-size:7px;letter-spacing:.2em}.ha-art-card-back b{font-family:Georgia,serif;font-size:25px;line-height:1.05;font-weight:400}.ha-art-card-back i{font-family:Georgia,serif;font-size:25px;text-align:right}.ha-art-card-front{right:0;bottom:8px;width:145px;height:115px;transform:rotate(7deg);z-index:3;background:#e7f4ec;color:#688b7b}.ha-art-card-front b{font-size:30px;font-weight:400}.ha-art-card-front small{font-family:Georgia,serif;font-size:10px;font-style:italic}.ha-art-star{position:absolute;color:#d6a3bd}.star-one{right:15px;top:30px;font-size:29px}.star-two{left:65px;bottom:23px;font-size:32px}.ha-hero-index{position:absolute;left:clamp(25px,6vw,86px);right:clamp(25px,6vw,86px);bottom:17px;display:flex;justify-content:space-between;color:#b19eb2;font-size:7px;letter-spacing:.19em}.ha-values{display:grid;grid-template-columns:repeat(4,1fr);border-bottom:1px solid #eee8ef;padding:24px 0;margin-bottom:68px}.ha-values>div{display:grid;grid-template-columns:30px 1fr;column-gap:8px;padding:0 20px;border-right:1px solid #eee8ef}.ha-values>div:first-child{padding-left:4px}.ha-values>div:last-child{border:0}.ha-values span{grid-row:span 2;color:#d091b0;font-family:Georgia,serif;font-size:13px}.ha-values b{font-size:11px}.ha-values small{margin-top:4px;color:#9a8d9d;font-size:9px}.ha-section-heading{display:flex;justify-content:space-between;align-items:end;margin-bottom:22px}.ha-section-heading h2{font-family:Georgia,serif;font-size:clamp(30px,4vw,44px);font-weight:400;letter-spacing:-.04em;margin:8px 0}.ha-section-heading p:last-child{color:#8d8090;font-size:11px}.ha-heading-mark{font-family:Georgia,serif;color:#d49bb7;font-size:35px}.ha-destinations{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}.ha-destination{min-height:230px;display:flex;flex-direction:column;justify-content:space-between;padding:19px;border:1px solid #eee7ef;background:#fff;border-radius:3px;transition:.2s}.ha-destination:hover{transform:translateY(-4px);box-shadow:0 18px 40px -30px #7b627d}.ha-destination-number{font-size:8px;letter-spacing:.16em;color:#9b8b9d}.ha-destination-icon{font-family:Georgia,serif;font-size:30px;color:#b97c9d}.ha-destination h3{font-family:Georgia,serif;font-size:23px;font-weight:400;margin-bottom:6px}.ha-destination p{font-size:10px;line-height:1.7;color:#8e8191}.ha-destination-action{font-size:9px;font-weight:800;color:#8b718d;display:flex;justify-content:space-between;border-top:1px solid #eee8ef;padding-top:13px}.ha-destination-action b{font-size:14px}.ha-rose{background:#fff9fb}.ha-mint{background:#f7fcf9}.ha-butter{background:#fffdf5}.ha-lilac{background:#fbfaff}.ha-join-banner{margin-top:68px;padding:42px clamp(25px,6vw,75px);display:flex;align-items:center;justify-content:space-between;gap:30px;background:#f8f4fa;border:1px solid #eee5f0}.ha-join-banner h2{font-family:Georgia,serif;font-size:clamp(32px,4vw,48px);font-weight:400;line-height:1.05;letter-spacing:-.04em;margin:12px 0}.ha-join-banner p:not(.ha-kicker){max-width:440px;font-size:11px;line-height:1.8;color:#8c7d90;margin-bottom:19px}.ha-join-stamp{width:150px;height:150px;flex-shrink:0;border:1px solid #d8c5db;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:#99779b;transform:rotate(9deg)}.ha-join-stamp span{font-size:7px;letter-spacing:.2em;text-align:center}.ha-join-stamp b{font-family:Georgia,serif;font-size:39px;font-weight:400;color:#ce91af}.ha-bottom-links{display:flex;justify-content:center;gap:30px;flex-wrap:wrap;padding:28px 0 10px}.ha-bottom-links a{font-size:10px;color:#88778b;font-weight:700}.ha-bottom-links span{color:#c57fa3;margin-left:5px}
-        @media(max-width:760px){.ha-announcement{font-size:7px;letter-spacing:.12em}.ha-hero{grid-template-columns:1fr;min-height:unset;padding:40px 22px 48px;margin-top:14px}.ha-hero h1{font-size:clamp(48px,13vw,70px)}.ha-hero-art{height:270px;max-width:360px;margin:22px auto 0;justify-self:center;transform:scale(.88);transform-origin:top center;margin-bottom:-25px}.ha-art-orbit{width:240px;height:240px;right:48px}.ha-art-photo{width:175px;height:225px;right:83px}.ha-art-card-back{width:125px;height:160px}.ha-art-card-back b{font-size:20px}.ha-art-card-front{width:115px;height:90px}.ha-hero-index{font-size:6px;bottom:13px}.ha-values{grid-template-columns:repeat(2,1fr);row-gap:18px;margin-bottom:45px;padding:20px 0}.ha-values>div{padding:0 10px}.ha-values>div:nth-child(2){border:0}.ha-values>div:nth-child(3){padding-left:4px}.ha-destinations{grid-template-columns:repeat(2,1fr);gap:9px}.ha-destination{min-height:205px;padding:14px}.ha-destination h3{font-size:20px}.ha-destination p{font-size:9px}.ha-join-banner{margin-top:45px;padding:30px 22px}.ha-join-stamp{width:95px;height:95px}.ha-join-stamp b{font-size:27px}.ha-join-stamp span{font-size:5px}.ha-bottom-links{gap:14px 22px}.ha-bottom-links a{font-size:9px}}
-      `}</style>
+        <section className={styles.featureGrid}>
+          <div className={styles.gosPanel}>
+            <div className={styles.sectionHeading}><h2>♡ GOs abiertos</h2><Link href="/gos">Ver todos los GOs →</Link></div>
+            {loadingGos ? <div className={styles.goGrid}>{[1,2,3].map((n) => <div className={styles.loadingCard} key={n}/>)}</div> : gos.length ? (
+              <div className={styles.goGrid}>{gos.map((go) => <Link href={`/gos?go=${encodeURIComponent(String(go.id))}`} className={styles.goCard} key={go.id}><div className={styles.goImage}>{go.imagen_general ? <img src={go.imagen_general} alt=""/> : <div className={styles.goImageFallback}>୨୧</div>}<span>GO Abierto</span><b>♡</b></div><div className={styles.goInfo}><strong>{go.title || go.name || "Group Order"}</strong><small>{go.group_name || "K-pop"} · {closingLabel(go)}</small></div></Link>)}</div>
+            ) : <div className={styles.emptyGos}><span>୨୧</span><p>Pronto encontrarás aquí nuestros próximos GOs.</p><Link href="/gos">Explorar todos los GOs →</Link></div>}
+          </div>
+          <aside className={styles.newsPanel}><h2>♧ Novedades</h2><Link href="/gos"><span>✧</span><b>Conoce los GOs disponibles</b><small>Ver</small></Link><Link href="/shop"><span>♡</span><b>Descubre el catálogo</b><small>Ver</small></Link><Link href="/proxy-service"><span>✈</span><b>Compras en tiendas coreanas</b><small>Info</small></Link><Link href="/info-rules" className={styles.newsButton}>Ver información y novedades →</Link></aside>
+        </section>
+
+      </main>
+
     </div>
   );
 }
