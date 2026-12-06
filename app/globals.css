@@ -2,13 +2,67 @@
 @tailwind components;
 @tailwind utilities;
 
-/* 🌟 Animaciones para la cinta en movimiento y transiciones cute */
-@keyframes marquee {
-  0% { transform: translateX(0%); }
-  100% { transform: translateX(-50%); }
+:root {
+  --bg-main: #ffffff;
+  --bg-soft: #fafafa;
+  --accent-pink: #f9d8e6;
+  --accent-pink-dark: #e89bb9;
+  --accent-mint: #d7f3ea;
+  --accent-mint-dark: #68b89e;
+  --accent-sky: #d8ecfa;
+  --accent-sky-dark: #6ba5d6;
+  --text-primary: #141414;
+  --text-secondary: #666666;
+  --border-light: #eaeaea;
 }
 
-@keyframes fadeIn {
-  from { opacity: 0; transform: translateY(10px); }
-  to { opacity: 1; transform: translateY(0); }
+* {
+  box-sizing: border-box;
+}
+
+body {
+  background-color: var(--bg-main);
+  color: var(--text-primary);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+/* Barra de desplazamiento minimalista */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #ffffff;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #e2e2e2;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #f4b8d0;
+}
+
+/* Utilidades editoriales */
+.editorial-border {
+  border: 1px solid var(--border-light);
+}
+
+.badge-mint {
+  background-color: var(--accent-mint);
+  color: #1c5946;
+}
+
+.badge-sky {
+  background-color: var(--accent-sky);
+  color: #1e4e79;
+}
+
+.badge-pink {
+  background-color: var(--accent-pink);
+  color: #7a2648;
 }
