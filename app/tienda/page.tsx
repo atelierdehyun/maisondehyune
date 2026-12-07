@@ -20,6 +20,11 @@ export default function TiendaPocamarketPage() {
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<JoinerProfile | null>(null);
   const [items, setItems] = useState<ShopItem[]>([]);
+    const [customAvatars, setCustomAvatars] = useState<{
+    groups: Record<string, string>;
+    members: Record<string, string>;
+  }>({ groups: {}, members: {} });
+
   const [loading, setLoading] = useState(true);
 
   // Pestaña principal: Originales vs Fanmade
@@ -49,18 +54,27 @@ export default function TiendaPocamarketPage() {
     return () => unsub();
   }, []);
 
-  const loadShopItems = async () => {
+    const loadShopItems = async () => {
     setLoading(true);
     try {
-      const res = await fetch("/api/datos-reales", { cache: "no-store" });
+      const [res, avRes] = await Promise.all([
+        fetch("/api/datos-reales", { cache: "no-store" }),
+        fetch("/api/avatars", { cache: "no-store" }),
+      ]);
       const data = await res.json();
-      if (Array.isArray(data.shopItems)) {
-        setItems(data.shopItems);
+      const avData = await avRes.json();
+      if (Array.isArray(data.shopItems)) setItems(data.shopItems);
+      if (avData.groups || avData.members) {
+        setCustomAvatars({
+          groups: avData.groups || {},
+          members: avData.members || {},
+        });
       }
     } finally {
       setLoading(false);
     }
   };
+
 
   // Separar Originales vs Fanmade
   const lineItems = items.filter((item: any) => {
@@ -72,24 +86,26 @@ export default function TiendaPocamarketPage() {
   });
 
   // Grupos con avatar representativo (primera foto del grupo)
-  const groupMap = new Map<string, string>();
+    const groupMap = new Map<string, string>();
   lineItems.forEach((it) => {
     const g = (it.group || "OTROS").toUpperCase();
-    if (!groupMap.has(g) && it.image) groupMap.set(g, it.image);
+    const preferredImg = customAvatars.groups[g] || it.image;
+    if (!groupMap.has(g) && preferredImg) groupMap.set(g, preferredImg);
   });
-  const groupBubbles = Array.from(groupMap.entries());
+  const allGroups = Array.from(groupMap.entries());
 
-  // Integrantes con avatar del grupo seleccionado
   const memberMap = new Map<string, string>();
   lineItems
     .filter((it) => selectedGroup === "Todos" || (it.group || "").toUpperCase() === selectedGroup)
     .forEach((it) => {
       if (it.member && it.member.trim()) {
-        const m = it.member.trim();
-        if (!memberMap.has(m)) memberMap.set(m, it.image);
+        const m = it.member.trim().toUpperCase();
+        const preferredImg = customAvatars.members[m] || it.image;
+        if (!memberMap.has(m)) memberMap.set(m, preferredImg);
       }
     });
-  const memberBubbles = Array.from(memberMap.entries());
+  const memberCircles = Array.from(memberMap.entries());
+
 
   const toggleWishlist = async (itemId: string) => {
     if (!authUser || !profile) {
