@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+const [povPickerOpen, setPovPickerOpen] = useState(false);
 import Link from "next/link";
 import { onAuthStateChanged, User } from "firebase/auth";
 import { doc, updateDoc, increment } from "firebase/firestore";
@@ -46,7 +47,7 @@ export default function AdminDashboardPage() {
 
   const [selectedJoinerId, setSelectedJoinerId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState("");
-
+  const [povPickerOpen, setPovPickerOpen] = useState(false);
   useEffect(() => {
     const unsub = onAuthStateChanged(firebaseAuth, async (user) => {
       setAuthUser(user);
@@ -176,14 +177,36 @@ export default function AdminDashboardPage() {
           </p>
         </div>
 
-        <Link
-          href="/cuenta"
-          className="border border-[#141414] bg-white hover:bg-[#141414] hover:text-white text-xs font-bold uppercase tracking-wider px-4 py-2.5 flex items-center gap-2 transition-colors"
-        >
-          <Eye className="w-4 h-4" />
-          <span>Ver POV Joiner</span>
-        </Link>
-      </div>
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setPovPickerOpen(!povPickerOpen)}
+            className="border border-[#141414] bg-white hover:bg-[#141414] hover:text-white text-xs font-bold uppercase tracking-wider px-4 py-2.5 flex items-center gap-2 transition-colors"
+          >
+            <Eye className="w-4 h-4" />
+            <span>Ver POV Joiner ▾</span>
+          </button>
+
+          {povPickerOpen && (
+            <div className="absolute right-0 mt-2 w-72 bg-white border border-[#eaeaea] shadow-xl p-3 z-40 space-y-2">
+              <p className="text-[10px] font-extrabold uppercase text-[#7a2648]">
+                Elige qué Joiner quieres simular:
+              </p>
+              <div className="max-h-60 overflow-y-auto divide-y divide-[#f2f2f2]">
+                {users.map((u) => (
+                  <Link
+                    key={u.uid}
+                    href={`/cuenta?pov=${encodeURIComponent(u.uid)}`}
+                    className="block py-2 px-2 hover:bg-[#f9d8e6]/30 text-xs"
+                  >
+                    <p className="font-extrabold text-[#141414]">{u.name || u.email}</p>
+                    <p className="text-[10px] text-[#777777]">{u.joinerCode}</p>
+                  </Link>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
 
       {/* 4 Tarjetas resumen pastel arriba */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
