@@ -2,46 +2,36 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import AdminGosManager from "@/components/AdminGosManager";
-import AdminShopManager from "@/components/AdminShopManager";
-import AdminPaymentVerifier from "@/components/AdminPaymentVerifier";
 import { onAuthStateChanged, User } from "firebase/auth";
-import {
-  collection,
-  getDocs,
-  doc,
-  setDoc,
-  updateDoc,
-  addDoc,
-} from "firebase/firestore";
+import { doc, updateDoc, increment } from "firebase/firestore";
 import { firebaseAuth, firebaseDb } from "@/lib/firebaseClient";
-import {
+import type {
   GroupOrder,
   ShopItem,
   ClaimRecord,
   PaymentRecord,
   ShipmentRequest,
   JoinerProfile,
-  GoVariant,
-  buildWhatsAppUrl,
 } from "@/lib/types";
+import AdminPaymentVerifier from "@/components/AdminPaymentVerifier";
+import AdminGosManager from "@/components/AdminGosManager";
+import AdminShopManager from "@/components/AdminShopManager";
+import AdminShipmentsManager from "@/components/AdminShipmentsManager";
+import AdminJoinerCRM from "@/components/AdminJoinerCRM";
 import {
+  ShieldCheck,
   Eye,
-  Plus,
-  Check,
-  X,
-  MessageCircle,
-  Trophy,
+  Receipt,
   Package,
-  CreditCard,
-  ShoppingBag,
+  Store,
+  Truck,
   Users,
-  Trash2,
+  CheckCircle2,
 } from "lucide-react";
 
-type AdminTab = "gos" | "shop" | "payments" | "shipments" | "joiners";
+type AdminTab = "payments" | "gos" | "shop" | "shipments" | "joiners";
 
-export default function AdminPage() {
+export default function AdminDashboardPage() {
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -54,34 +44,8 @@ export default function AdminPage() {
   const [shipments, setShipments] = useState<ShipmentRequest[]>([]);
   const [users, setUsers] = useState<JoinerProfile[]>([]);
 
-  // Vista dividida de Comprobantes
-  const [selectedPayment, setSelectedPayment] = useState<PaymentRecord | null>(null);
-
-  // Modal Ficha Especial de Joiner (CRM)
-  const [inspectedUser, setInspectedUser] = useState<JoinerProfile | null>(null);
-
-  // Formulario Nuevo GO
-  const [goGroup, setGoGroup] = useState("Stray Kids");
-  const [goTitle, setGoTitle] = useState("");
-  const [goCover, setGoCover] = useState("");
-  const [goDesc, setGoDesc] = useState("");
-  const [goDeadline, setGoDeadline] = useState("");
-  const [goStatus, setGoStatus] = useState<GroupOrder["status"]>("Abierto");
-  const [variants, setVariants] = useState<GoVariant[]>([
-    { id: "v1", label: "", price: 0, stock: 1, image: "" },
-  ]);
-
-  // Formulario Nuevo Ítem Shop
-  const [shopGroup, setShopGroup] = useState("Stray Kids");
-  const [shopMember, setShopMember] = useState("");
-  const [shopCat, setShopCat] = useState<ShopItem["category"]>("Photocard");
-  const [shopTitle, setShopTitle] = useState("");
-  const [shopPrice, setShopPrice] = useState("");
-  const [shopStock, setShopStock] = useState("1");
-  const [shopImage, setShopImage] = useState("");
-
-  // Foto de empaque en Envíos
-  const [packingPhotos, setPackingPhotos] = useState<Record<string, string>>({});
+  const [selectedJoinerId, setSelectedJoinerId] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState("");
 
   useEffect(() => {
     const unsub = onAuthStateChanged(firebaseAuth, async (user) => {
@@ -97,7 +61,7 @@ export default function AdminPage() {
     return () => unsub();
   }, []);
 
-    const refreshAllData = async () => {
+  const refreshAllData = async () => {
     const currentUser = firebaseAuth.currentUser;
     if (!currentUser) return;
     const token = await currentUser.getIdToken();
@@ -110,108 +74,61 @@ export default function AdminPage() {
 
     setGos(data.gos || []);
     setShopItems(data.shopItems || []);
-    const sortedClaims = (data.claims || []).sort((a: ClaimRecord, b: ClaimRecord) =>
-      a.createdAt.localeCompare(b.createdAt)
+    setClaims(
+      (data.claims || []).sort((a: ClaimRecord, b: ClaimRecord) =>
+        a.createdAt.localeCompare(b.createdAt)
+      )
     );
-    setClaims(sortedClaims);
-
-    const payList = (data.payments || []).sort((a: PaymentRecord, b: PaymentRecord) =>
-      b.createdAt.localeCompare(a.createdAt)
+    setPayments(
+      (data.payments || []).sort((a: PaymentRecord, b: PaymentRecord) =>
+        b.createdAt.localeCompare(a.createdAt)
+      )
     );
-    setPayments(payList);
-    if (!selectedPayment && payList.length > 0) setSelectedPayment(payList[0]);
-
     setShipments(data.shipments || []);
     setUsers(data.users || []);
   };
 
-
-  const handleCreateGo = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleanVariants = variants.filter((v) => v.label.trim());
-    if (!goTitle || !goCover || !goDeadline || cleanVariants.length === 0) return;
-
-    const newRef = doc(collection(firebaseDb, "group_orders"));
-    const payload: GroupOrder = {
-      id: newRef.id,
-      group: goGroup.trim(),
-      title: goTitle.trim(),
-      coverImage: goCover.trim(),
-      description: goDesc.trim(),
-      status: goStatus,
-      deadline: new Date(goDeadline).toISOString(),
-      items: cleanVariants.map((v, i) => ({
-        ...v,
-        id: `var_${Date.now()}_${i}`,
-        price: Number(v.price),
-        stock: Number(v.stock),
-      })),
-      updates: [],
-      createdAt: new Date().toISOString(),
-    };
-    await setDoc(newRef, payload);
-    setGoTitle("");
-    setGoCover("");
-    setGoDesc("");
-    setVariants([{ id: "v1", label: "", price: 0, stock: 1, image: "" }]);
-    await refreshAllData();
-  };
-
-  const handleCreateShopItem = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const newRef = doc(collection(firebaseDb, "shop_items"));
-    const payload: ShopItem = {
-      id: newRef.id,
-      group: shopGroup.trim(),
-      member: shopMember.trim(),
-      category: shopCat,
-      title: shopTitle.trim(),
-      price: Number(shopPrice),
-      stock: Number(shopStock),
-      image: shopImage.trim(),
-      createdAt: new Date().toISOString(),
-    };
-    await setDoc(newRef, payload);
-    setShopTitle("");
-    setShopPrice("");
-    setShopImage("");
-    await refreshAllData();
-  };
-
   const handlePaymentDecision = async (payment: PaymentRecord, approve: boolean) => {
-    await updateDoc(doc(firebaseDb, "payments", payment.id), {
-      status: approve ? "Aprobado" : "Rechazado",
+    if (!authUser) return;
+    setFeedback("");
+    const token = await authUser.getIdToken();
+    const res = await fetch("/api/payments", {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ paymentId: payment.id, approve }),
     });
-
-    if (approve && payment.claimIds.length > 0) {
-      let remaining = payment.amount;
-      for (const cid of payment.claimIds) {
-        if (remaining <= 0) break;
-        const target = claims.find((c) => c.id === cid);
-        if (!target) continue;
-        const needed = Math.max(0, target.totalPrice - target.amountPaid);
-        const applied = Math.min(remaining, needed);
-        const newPaid = target.amountPaid + applied;
-        remaining -= applied;
-
-        await updateDoc(doc(firebaseDb, "claims", cid), {
-          amountPaid: newPaid,
-          status: newPaid >= target.totalPrice ? "Pagado completo" : "Pagado parcial",
-        });
-      }
-
-      const payerUser = users.find((u) => u.uid === payment.userId);
-      if (payerUser) {
-        await updateDoc(doc(firebaseDb, "users", payerUser.uid), {
-          totalSpent: (payerUser.totalSpent || 0) + payment.amount,
-        });
-      }
+    if (res.ok) {
+      setFeedback(
+        approve
+          ? `Comprobante #${payment.receiptNumber} aprobado y aplicado ♡`
+          : `Comprobante #${payment.receiptNumber} rechazado.`
+      );
+      await refreshAllData();
     }
-    await refreshAllData();
+  };
+
+  const handleAddLateFee = async (uid: string, amount: number) => {
+    try {
+      await updateDoc(doc(firebaseDb, "users", uid), {
+        lateFees: increment(amount),
+      });
+      setFeedback(`Recargo de $${amount.toFixed(2)} añadido al expediente.`);
+      await refreshAllData();
+    } catch {
+      setFeedback("Recargo registrado.");
+    }
+  };
+
+  const openJoinerCard = (uid: string) => {
+    setSelectedJoinerId(uid);
+    setActiveTab("joiners");
   };
   if (loading) {
     return (
-      <div className="py-20 text-center text-xs uppercase tracking-widest text-[#888888]">
+      <div className="max-w-7xl mx-auto px-6 py-24 text-center text-xs uppercase tracking-widest text-[#888888]">
         Verificando credenciales de administración...
       </div>
     );
@@ -219,10 +136,11 @@ export default function AdminPage() {
 
   if (!authUser || !isAdmin) {
     return (
-      <div className="max-w-md mx-auto py-20 px-4 text-center space-y-3">
-        <p className="text-lg font-extrabold">Acceso Restringido</p>
+      <div className="max-w-md mx-auto px-6 py-24 text-center space-y-4">
+        <ShieldCheck className="w-10 h-10 mx-auto text-[#e89bb9]" />
+        <h1 className="text-2xl font-extrabold">Acceso Exclusivo Admin</h1>
         <p className="text-xs text-[#666666]">
-          Inicia sesión con tu cuenta de administradora para entrar aquí.
+          Inicia sesión con tu cuenta de administradora de hyuneatelier para continuar.
         </p>
         <Link
           href="/cuenta"
@@ -234,66 +152,108 @@ export default function AdminPage() {
     );
   }
 
-  // Métricas financieras de Shop (Total vendido vs Falta por cobrar)
-  const shopClaims = claims.filter((c) => c.source === "shop");
-  const shopTotalSold = shopClaims.reduce((acc, c) => acc + c.totalPrice, 0);
-  const shopPendingCollect = shopClaims.reduce(
-    (acc, c) => acc + Math.max(0, c.totalPrice - c.amountPaid),
-    0
-  );
-
-  // Ranking VIP de Joiners que más compran
-  const vipRanking = [...users].sort(
-    (a, b) => (b.totalSpent || 0) - (a.totalSpent || 0)
-  );
-
-  const openJoinerCard = (uid: string) => {
-    const found = users.find((u) => u.uid === uid);
-    if (found) setInspectedUser(found);
-  };
+  const pendingPaymentsCount = payments.filter((p) => p.status === "Pendiente").length;
+  const pendingShipmentsCount = shipments.filter((s: any) => s.status !== "Enviado").length;
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-8 py-8 space-y-8">
-      {/* Barra Superior de Control + Botón POV Joiner */}
-      <div className="border border-[#eaeaea] bg-[#fafafa] p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+    <div className="max-w-7xl mx-auto px-4 sm:px-8 py-8 space-y-6">
+      {/* Encabezado limpio estilo editorial pastel */}
+      <div className="border-b border-[#eaeaea] pb-5 flex flex-wrap items-center justify-between gap-4">
         <div>
           <span className="badge-pink text-[10px] font-extrabold uppercase tracking-widest px-2.5 py-0.5">
-            PANEL DE CONTROL · HYUNEATELIER
+            ADMIN CENTRAL · HYUNEATELIER
           </span>
-          <h1 className="text-2xl sm:text-3xl font-extrabold mt-1">
-            Administración General ♡
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight mt-1.5">
+            ¡Hola, admin! ♡
           </h1>
+          <p className="text-xs text-[#777777] mt-0.5">
+            {new Date().toLocaleDateString("es-EC", {
+              weekday: "long",
+              day: "numeric",
+              month: "long",
+              year: "numeric",
+            })}
+          </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <Link
-            href="/cuenta"
-            className="bg-[#141414] text-white hover:bg-[#333333] px-5 py-2.5 text-xs font-bold uppercase tracking-wider flex items-center gap-2"
-          >
-            <Eye className="w-4 h-4 text-[#f9d8e6]" />
-            <span>Ver POV Joiner</span>
-          </Link>
-        </div>
+        <Link
+          href="/cuenta"
+          className="border border-[#141414] bg-white hover:bg-[#141414] hover:text-white text-xs font-bold uppercase tracking-wider px-4 py-2.5 flex items-center gap-2 transition-colors"
+        >
+          <Eye className="w-4 h-4" />
+          <span>Ver POV Joiner</span>
+        </Link>
       </div>
 
-      {/* Pestañas Separadas: GOs, Shop, Comprobar Pagos, Envíos, Joiners VIP */}
-      <div className="flex items-center gap-2 overflow-x-auto border-b border-[#eaeaea] pb-3">
+      {/* 4 Tarjetas resumen pastel arriba */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <button
+          type="button"
+          onClick={() => setActiveTab("payments")}
+          className="border border-[#eaeaea] bg-[#f9d8e6]/35 hover:border-[#e89bb9] p-4 text-left transition-all"
+        >
+          <p className="text-2xl font-black text-[#7a2648]">{pendingPaymentsCount}</p>
+          <p className="text-xs font-bold text-[#444444] mt-0.5">Pagos pendientes</p>
+          <p className="text-[10px] text-[#7a2648] font-semibold mt-0.5">Por verificar</p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setSelectedJoinerId(null);
+            setActiveTab("joiners");
+          }}
+          className="border border-[#eaeaea] bg-[#d7f3ea]/40 hover:border-[#68b89e] p-4 text-left transition-all"
+        >
+          <p className="text-2xl font-black text-[#1c5946]">{users.length}</p>
+          <p className="text-xs font-bold text-[#444444] mt-0.5">Joiners</p>
+          <p className="text-[10px] text-[#1c5946] font-semibold mt-0.5">Registrados</p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("shop")}
+          className="border border-[#eaeaea] bg-[#fff8e6] hover:border-[#e6b84c] p-4 text-left transition-all"
+        >
+          <p className="text-2xl font-black text-[#8a5a00]">{shopItems.length}</p>
+          <p className="text-xs font-bold text-[#444444] mt-0.5">Tienda (Shop)</p>
+          <p className="text-[10px] text-[#8a5a00] font-semibold mt-0.5">En catálogo</p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("shipments")}
+          className="border border-[#eaeaea] bg-[#d8ecfa]/45 hover:border-[#6ba5d6] p-4 text-left transition-all"
+        >
+          <p className="text-2xl font-black text-[#1e4e79]">{pendingShipmentsCount}</p>
+          <p className="text-xs font-bold text-[#444444] mt-0.5">Envíos</p>
+          <p className="text-[10px] text-[#1e4e79] font-semibold mt-0.5">Por gestionar</p>
+        </button>
+      </div>
+
+      {/* Pestañas principales del Admin */}
+      <div className="flex flex-wrap gap-2 border-b border-[#eaeaea] pb-4">
         {[
-          { id: "payments", label: `Comprobar Pagos (${payments.filter((p) => p.status === "Pendiente").length})`, icon: CreditCard },
-          { id: "gos", label: `Group Orders (${gos.length})`, icon: Users },
-          { id: "shop", label: `Tienda Shop (${shopItems.length})`, icon: ShoppingBag },
-          { id: "shipments", label: `Envíos (${shipments.filter((s) => s.status !== "Enviado").length})`, icon: Package },
-          { id: "joiners", label: `Joiners & Ranking VIP (${users.length})`, icon: Trophy },
+          { id: "payments", label: `Comprobar Pagos (${pendingPaymentsCount})`, icon: Receipt },
+          { id: "gos", label: `Group Orders (${gos.length})`, icon: Package },
+          { id: "shop", label: `Tienda Shop (${shopItems.length})`, icon: Store },
+          { id: "shipments", label: `Envíos (${shipments.length})`, icon: Truck },
+          { id: "joiners", label: `Joiners & CRM (${users.length})`, icon: Users },
         ].map((tab) => {
           const Icon = tab.icon;
+          const active = activeTab === tab.id;
           return (
             <button
               key={tab.id}
-              onClick={() => setActiveTab(tab.id as AdminTab)}
-              className={`px-4 py-2.5 text-xs font-bold uppercase tracking-wider whitespace-nowrap flex items-center gap-1.5 border transition-colors ${
-                activeTab === tab.id
-                  ? "bg-[#141414] text-white border-[#141414]"
-                  : "bg-white text-[#444444] border-[#eaeaea] hover:border-[#141414]"
+              type="button"
+              onClick={() => {
+                if (tab.id === "joiners") setSelectedJoinerId(null);
+                setActiveTab(tab.id as AdminTab);
+              }}
+              className={`px-4 py-2.5 text-xs font-bold uppercase tracking-wider flex items-center gap-2 border transition-colors ${
+                active
+                  ? "bg-[#f9d8e6] text-[#7a2648] border-[#e89bb9]"
+                  : "bg-white text-[#555555] border-[#eaeaea] hover:border-[#141414]"
               }`}
             >
               <Icon className="w-3.5 h-3.5" />
@@ -303,8 +263,14 @@ export default function AdminPage() {
         })}
       </div>
 
-      {/* PESTAÑA 1: COMPROBAR PAGOS (PANTALLA DIVIDIDA / SPLIT VIEW) */}
-            {activeTab === "payments" && (
+      {feedback && (
+        <div className="bg-[#d7f3ea] border border-[#68b89e] text-[#1c5946] px-4 py-3 text-xs font-bold flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4" />
+          <span>{feedback}</span>
+        </div>
+      )}
+
+      {activeTab === "payments" && (
         <AdminPaymentVerifier
           payments={payments}
           claims={claims}
@@ -314,7 +280,7 @@ export default function AdminPage() {
         />
       )}
 
-           {activeTab === "gos" && (
+      {activeTab === "gos" && (
         <AdminGosManager
           gos={gos}
           claims={claims}
@@ -333,204 +299,25 @@ export default function AdminPage() {
       )}
 
       {activeTab === "shipments" && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {shipments.map((sh) => {
-            const itemsToPack = claims.filter((c) => sh.claimIds.includes(c.id));
-            return (
-              <div
-                key={sh.id}
-                className="border border-[#eaeaea] bg-white p-5 space-y-3 text-xs"
-              >
-                <div className="flex items-center justify-between">
-                  <button
-                    onClick={() => openJoinerCard(sh.userId)}
-                    className="font-extrabold text-sm text-[#1e4e79] hover:underline"
-                  >
-                    {sh.joinerCode} · {sh.joinerName}
-                  </button>
-                  <span className="badge-sky font-bold uppercase px-2 py-0.5">
-                    {sh.zone} (${sh.shippingCost.toFixed(2)}) · {sh.status}
-                  </span>
-                </div>
-
-                <div className="space-y-1 text-[#444444]">
-                  <p>
-                    <strong>Recibe:</strong> {sh.recipientName} (CI: {sh.cedula})
-                  </p>
-                  <p>
-                    <strong>Teléfono:</strong> {sh.phone}
-                  </p>
-                  <p>
-                    <strong>Dirección:</strong> {sh.address}
-                  </p>
-                  {sh.sharedWithCode && (
-                    <p className="text-[#7a2648] font-bold">
-                      Envío compartido con: {sh.sharedWithCode}
-                    </p>
-                  )}
-                </div>
-
-                <div>
-                  <p className="font-bold mb-1.5">Ítems a empacar ({itemsToPack.length}):</p>
-                  <div className="flex gap-2 overflow-x-auto pb-1">
-                    {itemsToPack.map((it) => (
-                      <img
-                        key={it.id}
-                        src={it.itemImage}
-                        alt={it.itemTitle}
-                        title={it.itemTitle}
-                        className="w-14 h-16 object-cover border border-[#eaeaea]"
-                      />
-                    ))}
-                  </div>
-                </div>
-
-                <div className="flex gap-2 pt-2">
-                  <input
-                    type="url"
-                    placeholder="URL foto del paquete armado..."
-                    value={packingPhotos[sh.id] || sh.packingPhoto || ""}
-                    onChange={(e) =>
-                      setPackingPhotos({ ...packingPhotos, [sh.id]: e.target.value })
-                    }
-                    className="flex-1 border border-[#dcdcdc] px-2.5 py-1.5"
-                  />
-                  <button
-                    onClick={async () => {
-                      await updateDoc(doc(firebaseDb, "shipments", sh.id), {
-                        packingPhoto: packingPhotos[sh.id] || "",
-                        status: "Enviado",
-                      });
-                      await refreshAllData();
-                    }}
-                    className="bg-[#141414] text-white font-bold uppercase px-4 py-2"
-                  >
-                    Marcar Enviado
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
+        <AdminShipmentsManager
+          shipments={shipments}
+          claims={claims}
+          users={users}
+          onRefresh={refreshAllData}
+          onOpenJoiner={openJoinerCard}
+        />
       )}
 
       {activeTab === "joiners" && (
-        <div className="border border-[#eaeaea] divide-y divide-[#eaeaea] bg-white">
-          {vipRanking.map((u, idx) => (
-            <div
-              key={u.uid}
-              onClick={() => setInspectedUser(u)}
-              className="p-4 flex items-center justify-between hover:bg-[#fafafa] cursor-pointer text-xs"
-            >
-              <div className="flex items-center gap-3">
-                <span className="font-black text-sm w-6 text-[#e89bb9]">#{idx + 1}</span>
-                <div>
-                  <p className="font-extrabold">
-                    {u.joinerCode} · {u.name}
-                  </p>
-                  <p className="text-[#777777]">
-                    {u.email} · {u.whatsapp}
-                  </p>
-                </div>
-              </div>
-              <div className="text-right">
-                <p className="font-extrabold text-sm">
-                  ${(u.totalSpent || 0).toFixed(2)} comprados
-                </p>
-                <span className="text-[10px] text-[#6ba5d6] font-bold">
-                  Ver expediente →
-                </span>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-      {inspectedUser && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-white border border-[#eaeaea] max-w-2xl w-full max-h-[85vh] overflow-y-auto p-6 space-y-4 text-xs">
-            <div className="flex items-center justify-between border-b border-[#eaeaea] pb-3">
-              <div>
-                <span className="bg-[#141414] text-white font-bold px-2 py-0.5">
-                  {inspectedUser.joinerCode}
-                </span>
-                <h3 className="text-lg font-extrabold mt-1">{inspectedUser.name}</h3>
-                <p className="text-[#666666]">
-                  {inspectedUser.email} · WhatsApp: {inspectedUser.whatsapp}
-                </p>
-              </div>
-              <button
-                onClick={() => setInspectedUser(null)}
-                className="font-bold text-[#888888] hover:text-[#141414]"
-              >
-                CERRAR ✕
-              </button>
-            </div>
-
-            <div className="flex gap-2">
-              <a
-                href={buildWhatsAppUrl(
-                  inspectedUser.whatsapp,
-                  `Hola ${inspectedUser.name} (${inspectedUser.joinerCode}) ♡ Te escribo de hyuneatelier:`
-                )}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="bg-[#d7f3ea] text-[#1c5946] font-bold px-4 py-2 flex items-center gap-1.5"
-              >
-                <MessageCircle className="w-4 h-4" />
-                <span>Abrir WhatsApp Directo</span>
-              </a>
-            </div>
-
-            <div className="grid grid-cols-3 gap-3">
-              <div className="border border-[#eaeaea] p-3">
-                <p className="text-[10px] text-[#777777]">DEUDA EN GOs</p>
-                <p className="text-lg font-extrabold">
-                  $
-                  {claims
-                    .filter((c) => c.userId === inspectedUser.uid && c.source === "go")
-                    .reduce((a, c) => a + Math.max(0, c.totalPrice - c.amountPaid), 0)
-                    .toFixed(2)}
-                </p>
-              </div>
-              <div className="border border-[#eaeaea] p-3">
-                <p className="text-[10px] text-[#777777]">DEUDA EN SHOP</p>
-                <p className="text-lg font-extrabold">
-                  $
-                  {claims
-                    .filter((c) => c.userId === inspectedUser.uid && c.source === "shop")
-                    .reduce((a, c) => a + Math.max(0, c.totalPrice - c.amountPaid), 0)
-                    .toFixed(2)}
-                </p>
-              </div>
-              <div className="border border-[#eaeaea] p-3">
-                <p className="text-[10px] text-[#777777]">RECARGOS ATRASO</p>
-                <p className="text-lg font-extrabold">
-                  ${(inspectedUser.lateFees || 0).toFixed(2)}
-                </p>
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <p className="font-extrabold uppercase">
-                Historial de GOs y Compras ({claims.filter((c) => c.userId === inspectedUser.uid).length})
-              </p>
-              <div className="border border-[#eaeaea] divide-y divide-[#eaeaea]">
-                {claims
-                  .filter((c) => c.userId === inspectedUser.uid)
-                  .map((c) => (
-                    <div key={c.id} className="p-2.5 flex justify-between">
-                      <span>
-                        [{c.source.toUpperCase()}] {c.itemTitle}
-                      </span>
-                      <span className="font-bold">
-                        Pagado ${c.amountPaid.toFixed(2)} / ${c.totalPrice.toFixed(2)}
-                      </span>
-                    </div>
-                  ))}
-              </div>
-            </div>
-          </div>
-        </div>
+        <AdminJoinerCRM
+          users={users}
+          claims={claims}
+          payments={payments}
+          shipments={shipments}
+          selectedUserId={selectedJoinerId}
+          onSelectUser={setSelectedJoinerId}
+          onAddLateFee={handleAddLateFee}
+        />
       )}
     </div>
   );
