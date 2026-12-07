@@ -491,9 +491,12 @@ export default function CuentaPage() {
           </div>
         </div>
       )}
-      <div className="space-y-4">
+            <div className="space-y-4">
         <div className="flex items-center justify-between border-b border-[#eaeaea] pb-3">
-          <h2 className="text-xl font-bold">Mis Compras y Group Orders ({claims.length})</h2>
+          <h2 className="text-xl font-bold flex items-center gap-2">
+            <ShoppingBag className="w-5 h-5 text-[#6ba5d6]" />
+            <span>Mis Compras y Group Orders ({claims.length})</span>
+          </h2>
           <div className="flex gap-3 text-xs font-bold">
             <Link href="/gos" className="text-[#6ba5d6] hover:underline">
               + Unirme a un GO
@@ -504,100 +507,16 @@ export default function CuentaPage() {
           </div>
         </div>
 
-        {claims.length === 0 ? (
-          <div className="border border-[#eaeaea] bg-[#fafafa] p-10 text-center text-sm text-[#666666]">
-            Aún no tienes pedidos ni claims registrados en tu cuenta.
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {claims.map((claim) => {
-              const progress = Math.min(
-                100,
-                Math.round((claim.amountPaid / Math.max(1, claim.totalPrice)) * 100)
-              );
-              const warehouse = getWarehouseDaysLeft(claim.arrivedAtWarehouse);
-
-              return (
-                <div
-                  key={claim.id}
-                  className="border border-[#eaeaea] bg-white p-5 flex gap-4 items-start"
-                >
-                  <img
-                    src={claim.itemImage}
-                    alt={claim.itemTitle}
-                    className="w-20 h-24 object-cover border border-[#eaeaea] flex-shrink-0"
-                  />
-                  <div className="flex-1 min-w-0 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span
-                        className={`${
-                          claim.source === "go" ? "badge-pink" : "badge-mint"
-                        } text-[9px] font-bold uppercase px-2 py-0.5`}
-                      >
-                        {claim.source === "go" ? "GROUP ORDER" : "SHOP ECUADOR"}
-                      </span>
-                      <span className="text-[10px] font-bold uppercase text-[#555555]">
-                        {warehouse.isAbandoned ? "ABANDONADO (+30 DÍAS)" : claim.status}
-                      </span>
-                    </div>
-
-                    <h3 className="text-sm font-bold leading-snug">{claim.itemTitle}</h3>
-
-                    <div>
-                      <div className="flex justify-between text-[11px] mb-1">
-                        <span>
-                          Pagado: <strong>${claim.amountPaid.toFixed(2)}</strong> / $
-                          {claim.totalPrice.toFixed(2)}
-                        </span>
-                        <span className="font-bold">{progress}%</span>
-                      </div>
-                      <div className="w-full h-2 bg-[#f0f0f0] overflow-hidden">
-                        <div
-                          className="h-full bg-[#68b89e] transition-all"
-                          style={{ width: `${progress}%` }}
-                        />
-                      </div>
-                    </div>
-
-                    {claim.arrivedAtWarehouse && !warehouse.isAbandoned && (
-                      <p className="text-[11px] text-[#1e4e79] flex items-center gap-1">
-                        <Clock className="w-3 h-3" />
-                        <span>
-                          En bodega: te quedan <strong>{warehouse.daysLeft} días</strong>{" "}
-                          para pedir envío.
-                        </span>
-                      </p>
-                    )}
-
-                    <div className="pt-1 flex flex-wrap items-center gap-3 text-[11px] font-bold">
-                      {claim.source === "go" && claim.goId && (
-                        <Link
-                          href={`/gos/${claim.goId}`}
-                          className="text-[#6ba5d6] hover:underline"
-                        >
-                          Abrir Sala del GO →
-                        </Link>
-                      )}
-                      {!warehouse.isAbandoned && claim.status !== "Enviado" && (
-                        <button
-                          onClick={() => {
-                            setTransferClaimId(claim.id);
-                            setActiveModal("transfer");
-                          }}
-                          className="text-[#777777] hover:text-[#141414] flex items-center gap-1"
-                        >
-                          <ArrowRightLeft className="w-3 h-3" />
-                          <span>Ceder ítem</span>
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
+        <JoinerClaimsGrouped
+          claims={claims}
+          onOpenTransfer={(id) => {
+            setTransferClaimId(id);
+            setActiveModal("transfer");
+          }}
+          onOpenPayment={() => setActiveModal("pay")}
+        />
       </div>
+
       {activeModal && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
           <div className="bg-white border border-[#eaeaea] max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 space-y-4">
