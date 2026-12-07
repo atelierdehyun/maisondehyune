@@ -2,17 +2,62 @@ import { NextResponse } from 'next/server';
 import { db, requireUser } from '@/lib/firebaseAdmin';
 import type { JoinerProfile } from '@/lib/types';
 
+export const dynamic = 'force-dynamic';
+
 export async function GET(request: Request) {
   try {
     const decoded = await requireUser(request);
+    const email = (decoded.email || '').trim().toLowerCase();
     const userRef = db.collection('users').doc(decoded.uid);
     const snap = await userRef.get();
 
-    if (!snap.exists) {
-      return NextResponse.json({ profile: null }, { status: 200 });
-    }
+    const [newClaimsSnap, oldByCorreoSnap, oldByEmailSnap, oldByUidSnap] = await Promise.all([
+      db.collection('claims').where('userId', '==', decoded.uid).get(),
+      email
+        ? db.collection('pedidos').where('correo_joiner', '==', email).get()
+        : Promise.resolve({ docs: [] } as any),
+      email
+        ? db.collection('pedidos').where('email', '==', email).get()
+        : Promise.resolve({ docs: [] } as any),
+      db.collection('pedidos').where('usuario_uid', '==', decoded.uid).get(),
+    ]);
 
-    return NextResponse.json({ profile: snap.data() as JoinerProfile }, { status: 200 });
+    const seenIds = new Set<string>();
+    const oldClaims: any[] = [];
+
+    [...oldByCorreoSnap.docs, ...oldByEmailSnap.docs, ...oldByUidSnap.docs].forEach((d: any) => {
+      if (seenIds.has(d.id)) return;
+      seenIds.add(d.id);
+      const p = d.data();
+      oldClaims.push({
+        id: d.id,
+        userId: decoded.uid,
+        joinerCode: String(p.codigo_joiner || 'JOINER'),
+        joinerName: String(p.nombre_joiner || email),
+        source: p.go_id ? 'go' : 'shop',
+        goId: p.go_id ? String(p.go_id) : undefined,
+        itemId: String(p.producto_id || d.id),
+        itemTitle: String(p.producto_nombre || p.detalle_slot || 'Ítem'),
+        itemImage: String(
+          p.imagen_url ||
+            'https://postimg.cc'
+        ),
+        totalPrice: Number(p.precio_total || 0),
+        amountPaid: Number(p.abonado || 0),
+        status: String(p.estado_pago || 'Pendiente de pago'),
+        createdAt: String(p.created_at || new Date().toISOString()),
+      });
+    });
+
+    const newClaims = newClaimsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+
+    return NextResponse.json(
+      {
+        profile: snap.exists ? (snap.data() as JoinerProfile) : null,
+        claims: [...newClaims, ...oldClaims],
+      },
+      { status: 200 }
+    );
   } catch (err: any) {
     const status = err?.message === 'UNAUTHORIZED' ? 401 : 500;
     return NextResponse.json({ error: err?.message || 'Error interno' }, { status });
