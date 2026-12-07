@@ -55,18 +55,22 @@ export default function GoDetailClient({ goId }: { goId: string }) {
     return () => unsub();
   }, [goId]);
 
-  const loadGoData = async () => {
+    const loadGoData = async () => {
     setLoading(true);
-    const goSnap = await getDoc(doc(firebaseDb, "group_orders", goId));
-    if (goSnap.exists()) {
-      setGo({ id: goSnap.id, ...goSnap.data() } as GroupOrder);
+    try {
+      const res = await fetch(`/api/gos/${goId}`, { cache: "no-store" });
+      if (res.ok) {
+        const data = await res.json();
+        setGo(data.go || null);
+        setGoClaims(Array.isArray(data.claims) ? data.claims : []);
+      } else {
+        setGo(null);
+      }
+    } finally {
+      setLoading(false);
     }
-    const cSnap = await getDocs(
-      query(collection(firebaseDb, "claims"), where("goId", "==", goId))
-    );
-    setGoClaims(cSnap.docs.map((d) => ({ id: d.id, ...d.data() } as ClaimRecord)));
-    setLoading(false);
   };
+
 
   const handleClaim = async (variantId: string) => {
     if (!authUser) {
@@ -97,22 +101,26 @@ export default function GoDetailClient({ goId }: { goId: string }) {
     }
   };
 
-  const handlePostUpdate = async (e: React.FormEvent) => {
+    const handlePostUpdate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!go || !updateText.trim()) return;
-    const newEntry = {
-      id: Date.now().toString(),
-      text: updateText.trim(),
-      image: updateImage.trim() || undefined,
-      createdAt: new Date().toISOString(),
-    };
-    await updateDoc(doc(firebaseDb, "group_orders", go.id), {
-      updates: arrayUnion(newEntry),
+    if (!go || !updateText.trim() || !authUser) return;
+    const token = await authUser.getIdToken();
+    await fetch(`/api/gos/${go.id}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        text: updateText.trim(),
+        image: updateImage.trim(),
+      }),
     });
     setUpdateText("");
     setUpdateImage("");
     await loadGoData();
   };
+
   if (loading) {
     return (
       <div className="py-20 text-center text-xs uppercase tracking-widest text-[#888888]">
