@@ -292,9 +292,11 @@ export default function GoDetailClient({ goId }: { goId: string }) {
               </Link>
             </div>
 
-            {profile?.role === "admin" && (
+                        {(profile?.role === "admin" ||
+              authUser?.email?.toLowerCase() === "liahwang1852@gmail.com") && (
               <form
                 onSubmit={handlePostUpdate}
+
                 className="border border-[#d8ecfa] bg-[#d8ecfa]/20 p-5 space-y-3 text-xs"
               >
                 <p className="font-extrabold uppercase tracking-wider text-[#1e4e79] flex items-center gap-1.5">
