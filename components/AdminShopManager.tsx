@@ -162,22 +162,97 @@ const [imgUrl, setImgUrl] = useState("");
   const pendingCollect = shopClaims.reduce(
     (acc, c) => acc + Math.max(0, c.totalPrice - c.amountPaid),
     0
-  );  return (
+  );  
+    // Calcular ventas por día de la semana para el gráfico
+  const weekDays = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
+  const dailyTotals =;
+  shopClaims.forEach((c) => {
+    const d = new Date(c.createdAt);
+    if (!isNaN(d.getTime())) {
+      dailyTotals[d.getDay()] += c.totalPrice;
+    }
+  });
+  const maxDaily = Math.max(...dailyTotals, 1);
+  const collectedShop = shopClaims.reduce((acc, c) => acc + c.amountPaid, 0);
+
+  return (
     <div className="space-y-8">
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div className="border border-[#eaeaea] p-5 bg-[#d7f3ea]/25">
-          <p className="text-[10px] font-extrabold uppercase text-[#1c5946]">
-            TOTAL VENDIDO EN SHOP
-          </p>
-          <p className="text-3xl font-extrabold mt-1">${totalSold.toFixed(2)}</p>
+      {/* 4 TARJETAS DE REPORTES Y GANANCIAS DE SHOP (Igual a image_aCU5tC.png) */}
+      <div className="border border-[#eaeaea] bg-white p-5 sm:p-6 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#f0f0f0] pb-3">
+          <div>
+            <h2 className="text-lg font-extrabold">Mis ganancias (Shop)</h2>
+            <p className="text-xs text-[#777777]">Ingresos reales y cobranza de hyuneatelier ♡</p>
+          </div>
+          <span className="badge-pink text-[11px] font-bold px-3 py-1 rounded-full">
+            {shopClaims.length} ventas registradas
+          </span>
         </div>
-        <div className="border border-[#eaeaea] p-5 bg-[#f9d8e6]/25">
-          <p className="text-[10px] font-extrabold uppercase text-[#7a2648]">
-            FALTA POR COBRAR EN SHOP
-          </p>
-          <p className="text-3xl font-extrabold mt-1">${pendingCollect.toFixed(2)}</p>
+
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+          <div className="border border-[#eaeaea] bg-[#f9d8e6]/25 p-4">
+            <p className="text-[10px] font-extrabold uppercase text-[#7a2648]">
+              Ingresos Totales (Shop)
+            </p>
+            <p className="text-2xl font-black mt-1">${totalSold.toFixed(2)}</p>
+            <p className="text-[11px] text-[#666666] mt-0.5">{shopClaims.length} ventas</p>
+          </div>
+
+          <div className="border border-[#eaeaea] bg-[#d7f3ea]/30 p-4">
+            <p className="text-[10px] font-extrabold uppercase text-[#1c5946]">
+              Recaudado Confirmado
+            </p>
+            <p className="text-2xl font-black text-[#1c5946] mt-1">
+              ${collectedShop.toFixed(2)}
+            </p>
+            <p className="text-[11px] text-[#666666] mt-0.5">Pagos verificados</p>
+          </div>
+
+          <div className="border border-[#eaeaea] bg-[#fff8e6] p-4">
+            <p className="text-[10px] font-extrabold uppercase text-[#8a5a00]">
+              Falta por Cobrar
+            </p>
+            <p className="text-2xl font-black text-[#8a5a00] mt-1">
+              ${pendingCollect.toFixed(2)}
+            </p>
+            <p className="text-[11px] text-[#666666] mt-0.5">Saldo pendiente</p>
+          </div>
+
+          <div className="border border-[#eaeaea] bg-[#d8ecfa]/30 p-4">
+            <p className="text-[10px] font-extrabold uppercase text-[#1e4e79]">
+              Artículos en Catálogo
+            </p>
+            <p className="text-2xl font-black text-[#1e4e79] mt-1">{shopItems.length}</p>
+            <p className="text-[11px] text-[#666666] mt-0.5">En stock y publicados</p>
+          </div>
+        </div>
+
+        {/* Gráfico de barras semanal (Igual a image__-jp41.png) */}
+        <div className="border border-[#f0f0f0] bg-[#fafafa] p-4">
+          <p className="text-xs font-extrabold mb-3">Actividad de ventas por día</p>
+          <div className="grid grid-cols-7 gap-2 items-end h-28 pt-2">
+            {[1, 2, 3, 4, 5, 6, 0].map((dayIdx) => {
+              const val = dailyTotals[dayIdx];
+              const heightPct = Math.max(12, Math.round((val / maxDaily) * 100));
+              return (
+                <div key={dayIdx} className="flex flex-col items-center gap-1 h-full justify-end">
+                  <span className="text-[9px] font-bold text-[#666666]">
+                    ${val.toFixed(0)}
+                  </span>
+                  <div
+                    className="w-full max-w-[34px] bg-[#e89bb9] hover:bg-[#d97ea2] transition-all rounded-t"
+                    style={{ height: `${heightPct}%` }}
+                  />
+                  <span className="text-[10px] font-bold text-[#444444]">
+                    {weekDays[dayIdx]}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
         </div>
       </div>
+
 
       {msg && (
         <div className="bg-[#d7f3ea] border border-[#68b89e] text-[#1c5946] p-3 text-xs font-bold flex items-center gap-2">
