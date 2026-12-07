@@ -44,12 +44,12 @@ export async function GET(
       .get();
 
     const variants: any[] = [];
-    const productIds: any[] = [];
+    const prodPriceById = new Map<string, number>();
 
     prodSnap.docs.forEach((d) => {
       const p = d.data();
       if (p.id !== undefined) {
-        productIds.push(String(p.id), Number(p.id));
+        prodPriceById.set(String(p.id), Number(p.precio || 0));
       }
       if (p.stock_slots && typeof p.stock_slots === 'object') {
         Object.entries(p.stock_slots).forEach(([slotName, qty], idx) => {
@@ -71,12 +71,11 @@ export async function GET(
         });
       }
     });
-
-    // Buscar pedidos de este GO (por go_id, producto_id o coincidencia de título)
-    const [newClaimsSnap, allPedidosSnap, profilesSnap] = await Promise.all([
+    const [newClaimsSnap, segClaimsSnap, profilesSnap, usersSnap] = await Promise.all([
       db.collection('claims').where('goId', '==', id).get(),
-      db.collection('pedidos').get(),
+      db.collection('seguimiento_claims').get(),
       db.collection('perfiles_joiners').get(),
+      db.collection('users').get(),
     ]);
 
     const profileByEmail = new Map<string, any>();
@@ -85,47 +84,47 @@ export async function GET(
       const em = String(u.correo || u.email || u.user_email || '').toLowerCase();
       if (em) profileByEmail.set(em, u);
     });
+    usersSnap.docs.forEach((d) => {
+      const u = d.data();
+      const em = String(u.email || '').toLowerCase();
+      if (em) profileByEmail.set(em, { ...profileByEmail.get(em), ...u });
+    });
 
-    const goTitleUpper = String(goDoc.title || '').toUpperCase();
-    const oldClaims: any[] = [];
+    const goTitleClean = String(goDoc.title || '').trim().toUpperCase();
+    const migratedClaims: any[] = [];
 
-    allPedidosSnap.docs.forEach((d) => {
-      const ped = d.data();
-      const matchesGoId = String(ped.go_id || '') === id;
-      const matchesProdId =
-        ped.producto_id !== undefined && productIds.includes(ped.producto_id);
-      const matchesTitle =
-        String(ped.tipo_servicio || '').toUpperCase() === 'GO' &&
-        goTitleUpper.length > 4 &&
-        String(ped.producto_nombre || '').toUpperCase().includes(goTitleUpper);
+    segClaimsSnap.docs.forEach((d) => {
+      const sc = d.data();
+      if (String(sc.estado_confirmacion || '').toLowerCase() === 'cancelado') return;
 
-      if (!matchesGoId && !matchesProdId && !matchesTitle) return;
+      const scGoTitle = String(sc.go_title || '').trim().toUpperCase();
+      const claimProdId = String(sc.claim_key || '').split('-')[0];
+      const matchesTitle = scGoTitle === goTitleClean;
+      const matchesProd = prodPriceById.has(claimProdId);
 
-      const email = String(ped.user_email || ped.correo_joiner || '').trim().toLowerCase();
+      if (!matchesTitle && !matchesProd) return;
+
+      const email = String(sc.user_email || '').trim().toLowerCase();
       const prof = profileByEmail.get(email);
-      const detalles = String(ped.detalles || '');
-      const nameMatch = detalles.match(/Nombre:\s*([^|]+)/i);
-      const realName = prof?.nombre || (nameMatch ? nameMatch[1].trim() : email || 'Joiner');
-
-      const total = Number(ped.total_pagar || ped.precio_total || 0);
-      const estadoPago = String(ped.estado_pago || 'Pendiente de pago');
+      const unitPrice = prodPriceById.get(claimProdId) || Number(sc.monto_abonado || 0);
+      const estadoPago = String(sc.estado_pago || 'Sin pagar');
       const paid =
         estadoPago.toLowerCase() === 'pagado'
-          ? total
-          : Number(ped.monto_abonado || ped.abonado || 0);
+          ? unitPrice
+          : Number(sc.monto_abonado || 0);
 
-      oldClaims.push({
-        id: String(ped.id || d.id),
-        userId: String(ped.usuario_uid || email),
-        joinerCode: String(prof?.codigo || email),
-        joinerName: realName,
+      migratedClaims.push({
+        id: d.id,
+        userId: String(prof?.uid || email),
+        joinerCode: String(prof?.joinerCode || prof?.codigo || email),
+        joinerName: String(prof?.name || prof?.nombre || email || 'Joiner'),
         source: 'go',
         goId: id,
-        itemTitle: String(ped.producto_nombre || 'Ítem'),
-        totalPrice: total,
+        itemTitle: `${sc.integrante || ''} — ${sc.producto_nombre || ''}`.trim(),
+        totalPrice: unitPrice,
         amountPaid: paid,
         status: estadoPago,
-        createdAt: String(ped.fecha_pago || ped.created_at || '2026-11-01'),
+        createdAt: String(sc.created_at || '2026-11-19'),
       });
     });
 
@@ -152,7 +151,7 @@ export async function GET(
       go: formattedGo,
       claims: [
         ...newClaimsSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
-        ...oldClaims,
+        ...migratedClaims,
       ],
     });
   } catch (err: any) {
