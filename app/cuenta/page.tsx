@@ -24,6 +24,9 @@ import {
   getWarehouseDaysLeft,
 } from "@/lib/types";
 import {
+  ShoppingBag,
+  Copy,
+  Check,
   Shield,
   CreditCard,
   Truck,
