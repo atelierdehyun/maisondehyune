@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import JoinerClaimsGrouped from "@/components/JoinerClaimsGrouped";
+import PhotoUploader from "@/components/PhotoUploader";
 import Link from "next/link";
 import {
   onAuthStateChanged,
