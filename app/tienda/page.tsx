@@ -94,16 +94,22 @@ export default function TiendaPocamarketPage() {
   });
   const allGroups = Array.from(groupMap.entries());
 
-  const memberMap = new Map<string, string>();
+    const memberMap = new Map<string, string>();
   lineItems
     .filter((it) => selectedGroup === "Todos" || (it.group || "").toUpperCase() === selectedGroup)
     .forEach((it) => {
       if (it.member && it.member.trim()) {
-        const m = it.member.trim().toUpperCase();
-        const preferredImg = customAvatars.members[m] || it.image;
-        if (!memberMap.has(m)) memberMap.set(m, preferredImg);
+        it.member
+          .split(",")
+          .map((part) => part.trim().toUpperCase())
+          .filter(Boolean)
+          .forEach((m) => {
+            const preferredImg = customAvatars.members[m] || it.image;
+            if (!memberMap.has(m)) memberMap.set(m, preferredImg);
+          });
       }
     });
+
   const memberCircles = Array.from(memberMap.entries());
 
 
@@ -176,7 +182,13 @@ export default function TiendaPocamarketPage() {
     .filter((item) => {
       if (selectedGroup !== "Todos" && (item.group || "").toUpperCase() !== selectedGroup)
         return false;
-      if (selectedMember !== "Todos" && item.member !== selectedMember) return false;
+            if (selectedMember !== "Todos") {
+        const itemMembers = (item.member || "")
+          .split(",")
+          .map((part) => part.trim().toUpperCase());
+        if (!itemMembers.includes(selectedMember)) return false;
+      }
+
       if (selectedType !== "Todos") {
         const cat = String(item.category || "").toLowerCase();
         const title = String(item.title || "").toLowerCase();
