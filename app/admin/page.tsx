@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import AdminPaymentVerifier from "@/components/AdminPaymentVerifier";
 import { onAuthStateChanged, User } from "firebase/auth";
 import {
   collection,
@@ -301,136 +302,16 @@ export default function AdminPage() {
       </div>
 
       {/* PESTAÑA 1: COMPROBAR PAGOS (PANTALLA DIVIDIDA / SPLIT VIEW) */}
-      {activeTab === "payments" && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Izquierda: Lista de comprobantes */}
-          <div className="lg:col-span-5 border border-[#eaeaea] divide-y divide-[#eaeaea] bg-white max-h-[75vh] overflow-y-auto">
-            {payments.length === 0 ? (
-              <p className="p-8 text-center text-xs text-[#777777]">
-                No hay comprobantes registrados todavía.
-              </p>
-            ) : (
-              payments.map((pay) => {
-                const payerUser = users.find((u) => u.uid === pay.userId);
-                return (
-                  <div
-                    key={pay.id}
-                    onClick={() => setSelectedPayment(pay)}
-                    className={`p-4 cursor-pointer transition-colors space-y-2 ${
-                      selectedPayment?.id === pay.id
-                        ? "bg-[#d8ecfa]/30"
-                        : "hover:bg-[#fafafa]"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          openJoinerCard(pay.userId);
-                        }}
-                        className="text-xs font-extrabold text-[#1e4e79] hover:underline"
-                      >
-                        {pay.joinerCode} · {pay.joinerName}
-                      </button>
-                      <span
-                        className={`text-[10px] font-bold uppercase px-2 py-0.5 ${
-                          pay.status === "Aprobado"
-                            ? "badge-mint"
-                            : pay.status === "Rechazado"
-                            ? "bg-red-100 text-red-700"
-                            : "badge-pink"
-                        }`}
-                      >
-                        {pay.status}
-                      </span>
-                    </div>
-
-                    <div className="text-xs text-[#444444] flex justify-between">
-                      <span>
-                        Comprobante: <strong>#{pay.receiptNumber}</strong>
-                      </span>
-                      <span className="font-extrabold text-sm">
-                        ${pay.amount.toFixed(2)} {pay.isInstallment ? "(Abono)" : ""}
-                      </span>
-                    </div>
-
-                    <p className="text-[11px] text-[#777777]">
-                      Titular: {pay.payerName} · {pay.claimIds.length} ítem(s)
-                    </p>
-
-                    {payerUser?.whatsapp && (
-                      <a
-                        href={buildWhatsAppUrl(
-                          payerUser.whatsapp,
-                          `Hola ${pay.joinerName} (${pay.joinerCode}) ♡ Te escribo de hyuneatelier sobre tu comprobante #${pay.receiptNumber}:`
-                        )}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={(e) => e.stopPropagation()}
-                        className="inline-flex items-center gap-1 text-[11px] font-bold text-[#1c5946] hover:underline"
-                      >
-                        <MessageCircle className="w-3.5 h-3.5" />
-                        <span>Escribir por WhatsApp</span>
-                      </a>
-                    )}
-                  </div>
-                );
-              })
-            )}
-          </div>
-
-          {/* Derecha: Visor inmediato del comprobante y botones Aprobar/Rechazar */}
-          <div className="lg:col-span-7 border border-[#eaeaea] bg-[#fafafa] p-6 space-y-4 sticky top-24">
-            {!selectedPayment ? (
-              <p className="py-20 text-center text-xs text-[#888888]">
-                Selecciona un pago de la lista izquierda para ver su comprobante aquí mismo.
-              </p>
-            ) : (
-              <>
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#eaeaea] pb-3">
-                  <div>
-                    <p className="text-xs font-extrabold">
-                      Comprobante #{selectedPayment.receiptNumber} — $
-                      {selectedPayment.amount.toFixed(2)}
-                    </p>
-                    <p className="text-[11px] text-[#666666]">
-                      Enviado por {selectedPayment.joinerCode} ({selectedPayment.joinerName}) · Titular: {selectedPayment.payerName}
-                    </p>
-                  </div>
-
-                  {selectedPayment.status === "Pendiente" && (
-                    <div className="flex items-center gap-2">
-                      <button
-                        onClick={() => handlePaymentDecision(selectedPayment, true)}
-                        className="bg-[#68b89e] text-white px-4 py-2 text-xs font-bold uppercase flex items-center gap-1"
-                      >
-                        <Check className="w-4 h-4" />
-                        <span>Aprobar Pago</span>
-                      </button>
-                      <button
-                        onClick={() => handlePaymentDecision(selectedPayment, false)}
-                        className="bg-red-500 text-white px-4 py-2 text-xs font-bold uppercase flex items-center gap-1"
-                      >
-                        <X className="w-4 h-4" />
-                        <span>Rechazar</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                <div className="bg-white border border-[#eaeaea] p-2 flex justify-center">
-                  <img
-                    src={selectedPayment.receiptImage}
-                    alt="Comprobante de pago"
-                    className="max-h-[55vh] w-auto object-contain"
-                  />
-                </div>
-              </>
-            )}
-          </div>
-        </div>
+            {activeTab === "payments" && (
+        <AdminPaymentVerifier
+          payments={payments}
+          claims={claims}
+          users={users}
+          onDecision={handlePaymentDecision}
+          onOpenJoiner={openJoinerCard}
+        />
       )}
+
       {activeTab === "gos" && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           <form
