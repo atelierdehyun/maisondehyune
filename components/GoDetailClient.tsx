@@ -147,13 +147,14 @@ export default function GoDetailClient({ goId }: { goId: string }) {
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-8 py-10 space-y-12">
       <div className="grid grid-cols-1 md:grid-cols-12 gap-8 items-start">
-        <div className="md:col-span-5 border border-[#eaeaea] bg-[#fafafa]">
+                <div className="md:col-span-5 border border-[#eaeaea] bg-[#fafafa] p-3 flex items-center justify-center">
           <img
             src={go.coverImage}
             alt={go.title}
-            className="w-full aspect-square object-cover"
+            className="w-full h-auto max-h-[520px] object-contain"
           />
         </div>
+
 
         <div className="md:col-span-7 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -227,9 +228,12 @@ export default function GoDetailClient({ goId }: { goId: string }) {
                           className="w-12 h-12 object-cover border border-[#eaeaea] flex-shrink-0"
                         />
                       )}
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold truncate">{variant.label}</p>
-                        <p className="text-sm font-extrabold text-[#141414]">
+                                            <div className="min-w-0">
+                        <p className="text-xs font-extrabold leading-snug text-[#141414]">
+                          {variant.label}
+                        </p>
+                        <p className="text-sm font-extrabold text-[#7a2648]">
+
                           ${variant.price.toFixed(2)}
                         </p>
                         <p className="text-[10px] text-[#777777]">
