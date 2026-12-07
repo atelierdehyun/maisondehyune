@@ -165,7 +165,7 @@ const [imgUrl, setImgUrl] = useState("");
   );  
     // Calcular ventas por día de la semana para el gráfico
   const weekDays = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
-  const dailyTotals =;
+  const dailyTotals = new Array(7).fill(0);
   shopClaims.forEach((c) => {
     const d = new Date(c.createdAt);
     if (!isNaN(d.getTime())) {
