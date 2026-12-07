@@ -42,7 +42,6 @@ export default function GoDetailClient({ goId }: { goId: string }) {
   const [claimingItemId, setClaimingItemId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState("");
 
-  // Formulario Admin para Proofs / Actualizaciones
   const [updateText, setUpdateText] = useState("");
   const [updateImage, setUpdateImage] = useState("");
   const [postingUpdate, setPostingUpdate] = useState(false);
@@ -74,7 +73,6 @@ export default function GoDetailClient({ goId }: { goId: string }) {
       setLoading(false);
     }
   };
-
   const handleClaimSlot = async (itemId: string) => {
     if (!authUser) {
       setFeedback("Inicia sesión en Joiner Desk para reclamar un slot.");
@@ -169,118 +167,169 @@ export default function GoDetailClient({ goId }: { goId: string }) {
   const myPaid = myClaims.reduce((s, c) => s + c.amountPaid, 0);
   const myRemaining = Math.max(0, myTotal - myPaid);
   const myPct = myTotal > 0 ? Math.min(100, Math.round((myPaid / myTotal) * 100)) : 0;
-  ) => unsub();
-  }, [goId]);
-
-  const loadGoData = async () => {
-    setLoading(true);
-    try {
-      const res = await fetch(`/api/gos/${goId}`, { cache: "no-store" });
-      if (res.ok) {
-        const data = await res.json();
-        setGo(data.go);
-        setGoClaims(data.claims || []);
-      }
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleClaimSlot = async (itemId: string) => {
-    if (!authUser) {
-      setFeedback("Inicia sesión en Joiner Desk para reclamar un slot.");
-      return;
-    }
-    setClaimingItemId(itemId);
-    setFeedback("");
-    try {
-      const token = await authUser.getIdToken();
-      const res = await fetch("/api/gos/claim", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ goId, itemId }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setFeedback(`Error: ${data.error}`);
-      } else {
-        setFeedback("¡Slot reclamado! Ya aparece en tu tarjeta 'Mi claim' y en tu Joiner Desk.");
-        await loadGoData();
-      }
-    } finally {
-      setClaimingItemId(null);
-    }
-  };
-
-  const handlePostUpdate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!authUser || !updateText.trim()) return;
-    setPostingUpdate(true);
-    try {
-      const token = await authUser.getIdToken();
-      const res = await fetch(`/api/gos/${goId}`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          text: updateText.trim(),
-          image: updateImage.trim(),
-        }),
-      });
-      if (res.ok) {
-        setUpdateText("");
-        setUpdateImage("");
-        await loadGoData();
-      }
-    } finally {
-      setPostingUpdate(false);
-    }
-  };
-
-  if (loading) {
-    return (
-      <div className="max-w-6xl mx-auto px-6 py-24 text-center text-xs uppercase tracking-widest text-[#888888]">
-        Cargando Group Order...
-      </div>
-    );
-  }
-
-  if (!go) {
-    return (
-      <div className="max-w-4xl mx-auto px-6 py-24 text-center space-y-4">
-        <h1 className="text-2xl font-extrabold">Group Order no encontrado</h1>
-        <Link href="/gos" className="underline text-xs font-bold">
-          ← Volver a Group Orders
+  return (
+    <div className="max-w-7xl mx-auto px-4 sm:px-8 py-6 space-y-6">
+      <div className="flex items-center justify-between">
+        <Link
+          href="/gos"
+          className="inline-flex items-center gap-1.5 text-xs font-bold text-[#555555] hover:text-[#141414]"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>Todos los GOs</span>
         </Link>
+
+        {isAdmin && (
+          <span className="badge-pink text-[10px] font-extrabold uppercase px-3 py-1 rounded-full">
+            Vista Admin Activa
+          </span>
+        )}
       </div>
-    );
-  }
 
-  const isAdmin =
-    authUser?.email?.toLowerCase() === "liahwang1852@gmail.com" ||
-    profile?.role === "admin";
+      <div className="border border-[#eaeaea] bg-gradient-to-r from-[#f9d8e6]/35 via-white to-[#d8ecfa]/35 p-5 sm:p-7 flex flex-col md:flex-row items-center gap-6">
+        <div className="w-full md:w-64 h-44 bg-white border border-[#eaeaea] flex items-center justify-center p-2 flex-shrink-0">
+          <img
+            src={go.coverImage}
+            alt={go.title}
+            className="w-full h-full object-contain"
+          />
+        </div>
 
-  const myClaims = authUser
-    ? goClaims.filter(
-        (c) =>
-          c.userId === authUser.uid ||
-          (authUser.email && c.joinerCode?.toLowerCase() === authUser.email.toLowerCase())
-      )
-    : [];
+        <div className="flex-1 space-y-3 text-center md:text-left">
+          <div className="flex flex-wrap items-center justify-center md:justify-start gap-2">
+            <span className="bg-[#f9d8e6] text-[#7a2648] text-[10px] font-extrabold uppercase tracking-wider px-3 py-1 rounded-full">
+              Group Order · {go.group}
+            </span>
+            <span className="badge-mint text-[10px] font-extrabold uppercase tracking-wider px-3 py-1 rounded-full">
+              {go.status}
+            </span>
+          </div>
 
-  const isJoined = isAdmin || myClaims.length > 0;
-  const isClosed = go.status !== "Abierto";
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#141414]">
+            {go.title}
+          </h1>
 
-  const myTotal = myClaims.reduce((s, c) => s + c.totalPrice, 0);
-  const myPaid = myClaims.reduce((s, c) => s + c.amountPaid, 0);
-  const myRemaining = Math.max(0, myTotal - myPaid);
-  const myPct = myTotal > 0 ? Math.min(100, Math.round((myPaid / myTotal) * 100)) : 0;
-  <div className="border border-[#eaeaea] bg-white p-5 space-y-4">
+          <p className="text-xs sm:text-sm text-[#555555] max-w-2xl leading-relaxed">
+            {go.description}
+          </p>
+
+          <div className="flex flex-wrap items-center justify-center md:justify-start gap-4 pt-1 text-xs font-bold text-[#444444]">
+            <span className="flex items-center gap-1.5 bg-white border border-[#eaeaea] px-3 py-1.5">
+              <Calendar className="w-3.5 h-3.5 text-[#7a2648]" />
+              <span>
+                Cierre:{" "}
+                {new Date(go.deadline).toLocaleDateString("es-EC", {
+                  day: "2-digit",
+                  month: "short",
+                  year: "numeric",
+                })}
+              </span>
+            </span>
+
+            <span className="flex items-center gap-1.5 bg-white border border-[#eaeaea] px-3 py-1.5">
+              <Users className="w-3.5 h-3.5 text-[#6ba5d6]" />
+              <span>{goClaims.length} slots reclamados</span>
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div className="flex items-center gap-2 overflow-x-auto border-b border-[#eaeaea] pb-2 text-xs">
+        {[
+          { id: "participacion", label: "Mi participación & Slots", icon: Sparkles },
+          { id: "detalles", label: "Detalles del GO", icon: FileText },
+          { id: "joiners", label: `Joiners (${goClaims.length})`, icon: Users },
+          { id: "updates", label: `Actualizaciones (${go.updates?.length || 0})`, icon: Send },
+        ].map((t) => {
+          const Icon = t.icon;
+          const active = activeTab === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setActiveTab(t.id as any)}
+              className={`px-4 py-2 font-bold whitespace-nowrap flex items-center gap-1.5 border-b-2 transition-colors ${
+                active
+                  ? "border-[#e89bb9] bg-[#f9d8e6]/30 text-[#7a2648]"
+                  : "border-transparent text-[#666666] hover:text-[#141414]"
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5" />
+              <span>{t.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {feedback && (
+        <div className="bg-[#d7f3ea] border border-[#68b89e] text-[#1c5946] px-4 py-3 text-xs font-bold flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4" />
+          <span>{feedback}</span>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="lg:col-span-8 space-y-6">
+          {activeTab === "participacion" && (
+            <>
+              {myClaims.length > 0 && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="border border-[#eaeaea] bg-white p-5 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-sm font-extrabold">Mi claim ♡ ({myClaims.length})</h3>
+                      <span className="badge-mint text-[10px] font-bold px-2.5 py-0.5 rounded-full">
+                        ✓ Confirmado
+                      </span>
+                    </div>
+                    <div className="space-y-2 max-h-40 overflow-y-auto">
+                      {myClaims.map((mc) => (
+                        <div key={mc.id} className="flex items-center justify-between text-xs">
+                          <span className="font-bold truncate pr-2">{mc.itemTitle}</span>
+                          <span className="font-extrabold flex-shrink-0">
+                            ${mc.totalPrice.toFixed(2)} USD
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="border border-[#eaeaea] bg-white p-5 space-y-3 flex flex-col justify-between">
+                    <div>
+                      <h3 className="text-sm font-extrabold">Pago de mi claim</h3>
+                      <div className="flex items-center justify-between text-xs mt-2">
+                        <span className="text-[#1c5946] font-bold">
+                          Pagado: ${myPaid.toFixed(2)} USD
+                        </span>
+                        <span className="text-[#7a2648] font-bold">
+                          Restante: ${myRemaining.toFixed(2)} USD
+                        </span>
+                      </div>
+                      <div className="w-full h-2 bg-[#f0f0f0] mt-2 overflow-hidden">
+                        <div
+                          className="h-full bg-[#e89bb9]"
+                          style={{ width: `${myPct}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex gap-2 pt-2">
+                      <Link
+                        href="/cuenta"
+                        className="flex-1 bg-[#e89bb9] hover:bg-[#dc84a7] text-white text-xs font-extrabold py-2 text-center flex items-center justify-center gap-1.5"
+                      >
+                        <Receipt className="w-3.5 h-3.5" />
+                        <span>Registrar pago</span>
+                      </Link>
+                      <Link
+                        href="/cuenta"
+                        className="border border-[#dcdcdc] hover:border-[#141414] text-xs font-bold px-3 py-2 text-center"
+                      >
+                        Ver mis pagos
+                      </Link>
+                    </div>
+                  </div>
+                </div>
+              )}
+              <div className="border border-[#eaeaea] bg-white p-5 space-y-4">
                 <div className="flex items-center justify-between">
                   <h3 className="text-base font-extrabold">
                     Artículos y Slots del GO ({go.items?.length || 0})
@@ -356,7 +405,8 @@ export default function GoDetailClient({ goId }: { goId: string }) {
               </div>
             </>
           )}
-  {activeTab === "detalles" && (
+
+          {activeTab === "detalles" && (
             <div className="border border-[#eaeaea] bg-white p-6 space-y-4 text-xs leading-relaxed">
               <h3 className="text-base font-extrabold">Información y Condiciones del GO</h3>
               <p className="text-[#444444] whitespace-pre-line">{go.description}</p>
@@ -413,7 +463,6 @@ export default function GoDetailClient({ goId }: { goId: string }) {
               )}
             </div>
           )}
-
           {activeTab === "updates" && (
             <div className="border border-[#eaeaea] bg-white p-6 space-y-5">
               <h3 className="text-base font-extrabold">Actualizaciones y Proofs del GO</h3>
@@ -491,7 +540,7 @@ export default function GoDetailClient({ goId }: { goId: string }) {
             </div>
           )}
         </div>
-           {/* COLUMNA DERECHA (4 cols): ESTADO DEL GO (TIMELINE) + INFORMACIÓN RÁPIDA */}
+
         <div className="lg:col-span-4 space-y-5 text-xs">
           <div className="border border-[#eaeaea] bg-white p-5 space-y-4">
             <h3 className="text-sm font-extrabold">Estado del GO</h3>
