@@ -2,37 +2,31 @@
 
 import React, { useEffect, useState } from "react";
 import { onAuthStateChanged, User } from "firebase/auth";
-import {
-  collection,
-  getDocs,
-  doc,
-  updateDoc,
-  arrayUnion,
-  arrayRemove,
-  getDoc,
-} from "firebase/firestore";
+import { doc, updateDoc, arrayUnion, arrayRemove, getDoc } from "firebase/firestore";
 import { firebaseAuth, firebaseDb } from "@/lib/firebaseClient";
 import type { ShopItem, JoinerProfile } from "@/lib/types";
 import {
   Heart,
-  Sparkles,
   Tablet,
   ShoppingBag,
   CheckCircle2,
-  Filter,
+  Sparkles,
+  Layers,
 } from "lucide-react";
 
-const CATEGORIES = ["Todos", "Photocard", "Álbum", "Merch", "Lightstick"];
+const ITEM_TYPES = ["Todos", "Photocard", "Set", "Merch", "Álbum"];
 
-export default function TiendaPage() {
+export default function TiendaPocamarketPage() {
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<JoinerProfile | null>(null);
   const [items, setItems] = useState<ShopItem[]>([]);
   const [loading, setLoading] = useState(true);
 
+  // Pestaña principal: Originales vs Fanmade
+  const [lineTab, setLineTab] = useState<"original" | "fanmade">("original");
   const [selectedGroup, setSelectedGroup] = useState("Todos");
   const [selectedMember, setSelectedMember] = useState("Todos");
-  const [selectedCategory, setSelectedCategory] = useState("Todos");
+  const [selectedType, setSelectedType] = useState("Todos");
   const [onlyWishlist, setOnlyWishlist] = useState(false);
 
   // Modo Feria K-pop (Tablet)
@@ -45,15 +39,17 @@ export default function TiendaPage() {
     const unsub = onAuthStateChanged(firebaseAuth, async (user) => {
       setAuthUser(user);
       if (user) {
-        const snap = await getDoc(doc(firebaseDb, "users", user.uid));
-        if (snap.exists()) setProfile(snap.data() as JoinerProfile);
+        try {
+          const snap = await getDoc(doc(firebaseDb, "users", user.uid));
+          if (snap.exists()) setProfile(snap.data() as JoinerProfile);
+        } catch {}
       }
     });
     loadShopItems();
     return () => unsub();
   }, []);
 
-    const loadShopItems = async () => {
+  const loadShopItems = async () => {
     setLoading(true);
     try {
       const res = await fetch("/api/datos-reales", { cache: "no-store" });
@@ -66,30 +62,46 @@ export default function TiendaPage() {
     }
   };
 
+  // Separar Originales vs Fanmade
+  const lineItems = items.filter((item: any) => {
+    const isFanmade =
+      Boolean(item.isFanmade) ||
+      String(item.category || "").toLowerCase().includes("fanmade") ||
+      String(item.title || "").toLowerCase().includes("fanmade");
+    return lineTab === "fanmade" ? isFanmade : !isFanmade;
+  });
 
-  const groupsList = ["Todos", ...Array.from(new Set(items.map((i) => i.group)))];
-  const membersList = [
-    "Todos",
-    ...Array.from(
-      new Set(
-        items
-          .filter((i) => selectedGroup === "Todos" || i.group === selectedGroup)
-          .map((i) => i.member)
-          .filter(Boolean)
-      )
-    ),
-  ];
+  // Grupos con avatar representativo (primera foto del grupo)
+  const groupMap = new Map<string, string>();
+  lineItems.forEach((it) => {
+    const g = (it.group || "OTROS").toUpperCase();
+    if (!groupMap.has(g) && it.image) groupMap.set(g, it.image);
+  });
+  const groupBubbles = Array.from(groupMap.entries());
+
+  // Integrantes con avatar del grupo seleccionado
+  const memberMap = new Map<string, string>();
+  lineItems
+    .filter((it) => selectedGroup === "Todos" || (it.group || "").toUpperCase() === selectedGroup)
+    .forEach((it) => {
+      if (it.member && it.member.trim()) {
+        const m = it.member.trim();
+        if (!memberMap.has(m)) memberMap.set(m, it.image);
+      }
+    });
+  const memberBubbles = Array.from(memberMap.entries());
 
   const toggleWishlist = async (itemId: string) => {
     if (!authUser || !profile) {
-      setFeedback("Inicia sesión para guardar photocards en tu Wishlist.");
+      setFeedback("Inicia sesión en Joiner Desk para guardar tus photocards favoritas.");
       return;
     }
-    const userRef = doc(firebaseDb, "users", authUser.uid);
     const isSaved = profile.wishlist?.includes(itemId);
-    await updateDoc(userRef, {
-      wishlist: isSaved ? arrayRemove(itemId) : arrayUnion(itemId),
-    });
+    try {
+      await updateDoc(doc(firebaseDb, "users", authUser.uid), {
+        wishlist: isSaved ? arrayRemove(itemId) : arrayUnion(itemId),
+      });
+    } catch {}
     setProfile({
       ...profile,
       wishlist: isSaved
@@ -101,11 +113,11 @@ export default function TiendaPage() {
   const handleClaimItem = async (item: ShopItem) => {
     if (item.stock <= 0) return;
     if (!fairMode && !authUser) {
-      setFeedback("Inicia sesión en Mi Cuenta para reclamar ítems.");
+      setFeedback("Inicia sesión en Joiner Desk para reclamar ítems.");
       return;
     }
     if (fairMode && !fairBuyerName.trim()) {
-      setFeedback("Escribe el nombre del comprador en la barra de Modo Feria.");
+      setFeedback("Escribe el nombre del cliente en la barra de Modo Feria.");
       return;
     }
 
@@ -140,12 +152,21 @@ export default function TiendaPage() {
       setClaimingId(null);
     }
   };
-  // Filtrado y ordenamiento automático: disponibles arriba, Sold Out al fondo
-  const filteredItems = items
+  const isAdmin =
+    authUser?.email?.toLowerCase() === "liahwang1852@gmail.com" ||
+    profile?.role === "admin";
+
+  const filteredItems = lineItems
     .filter((item) => {
-      if (selectedGroup !== "Todos" && item.group !== selectedGroup) return false;
+      if (selectedGroup !== "Todos" && (item.group || "").toUpperCase() !== selectedGroup)
+        return false;
       if (selectedMember !== "Todos" && item.member !== selectedMember) return false;
-      if (selectedCategory !== "Todos" && item.category !== selectedCategory) return false;
+      if (selectedType !== "Todos") {
+        const cat = String(item.category || "").toLowerCase();
+        const title = String(item.title || "").toLowerCase();
+        const target = selectedType.toLowerCase();
+        if (!cat.includes(target) && !title.includes(target)) return false;
+      }
       if (onlyWishlist && !profile?.wishlist?.includes(item.id)) return false;
       return true;
     })
@@ -156,68 +177,89 @@ export default function TiendaPage() {
     });
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-8 py-10 space-y-8">
-      {/* Cabecera estilo Pocamarket + Interruptor Modo Feria */}
-      <div className="border-b border-[#eaeaea] pb-6 flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+    <div className="max-w-7xl mx-auto px-4 sm:px-8 py-8 space-y-6">
+      <div className="border-b border-[#eaeaea] pb-5 flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div>
-          <span className="badge-mint text-[10px] font-bold uppercase tracking-widest px-2.5 py-0.5">
-            STOCK EN ECUADOR · ENTREGA INMEDIATA
+          <span className="badge-mint text-[10px] font-extrabold uppercase tracking-widest px-2.5 py-0.5">
+            CATÁLOGO EN STOCK · ECUADOR
           </span>
           <h1 className="text-3xl font-extrabold tracking-tight mt-2">
-            Catálogo Tienda ♡
+            Tienda hyuneatelier ♡
           </h1>
-          <p className="text-xs text-[#666666] mt-1">
-            Photocards oficiales, POBs, álbumes y merch disponibles para envío o bodega.
-          </p>
+
+          <div className="flex items-center gap-2 mt-4">
+            <button
+              onClick={() => {
+                setLineTab("original");
+                setSelectedGroup("Todos");
+                setSelectedMember("Todos");
+              }}
+              className={`px-5 py-2 text-xs font-extrabold uppercase tracking-wider border transition-colors ${
+                lineTab === "original"
+                  ? "bg-[#141414] text-white border-[#141414]"
+                  : "bg-white text-[#444444] border-[#eaeaea] hover:border-[#141414]"
+              }`}
+            >
+              Originales (Oficial)
+            </button>
+            <button
+              onClick={() => {
+                setLineTab("fanmade");
+                setSelectedGroup("Todos");
+                setSelectedMember("Todos");
+              }}
+              className={`px-5 py-2 text-xs font-extrabold uppercase tracking-wider border flex items-center gap-1.5 transition-colors ${
+                lineTab === "fanmade"
+                  ? "bg-[#f9d8e6] text-[#7a2648] border-[#e89bb9]"
+                  : "bg-white text-[#444444] border-[#eaeaea] hover:border-[#e89bb9]"
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Fanmade (Hecho por mí)</span>
+            </button>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           <button
             onClick={() => setOnlyWishlist(!onlyWishlist)}
-            className={`px-4 py-2.5 text-xs font-bold uppercase tracking-wider border flex items-center gap-1.5 transition-colors ${
+            className={`px-4 py-2 text-xs font-bold uppercase tracking-wider border flex items-center gap-1.5 ${
               onlyWishlist
                 ? "bg-[#f9d8e6] border-[#e89bb9] text-[#7a2648]"
                 : "bg-white border-[#eaeaea] hover:border-[#141414]"
             }`}
           >
             <Heart className="w-3.5 h-3.5" />
-            <span>Mi Wishlist ({profile?.wishlist?.length || 0})</span>
+            <span>Wishlist ({profile?.wishlist?.length || 0})</span>
           </button>
 
-          {profile?.role === "admin" && (
+          {isAdmin && (
             <button
               onClick={() => setFairMode(!fairMode)}
-              className={`px-4 py-2.5 text-xs font-bold uppercase tracking-wider border flex items-center gap-1.5 transition-colors ${
+              className={`px-4 py-2 text-xs font-bold uppercase tracking-wider border flex items-center gap-1.5 ${
                 fairMode
                   ? "bg-[#141414] text-white border-[#141414]"
                   : "bg-[#d8ecfa]/40 border-[#6ba5d6] text-[#1e4e79]"
               }`}
             >
               <Tablet className="w-3.5 h-3.5" />
-              <span>{fairMode ? "Modo Feria ACTIVO" : "Activar Modo Feria (Tablet)"}</span>
+              <span>{fairMode ? "Modo Feria ACTIVO" : "Modo Feria (Tablet)"}</span>
             </button>
           )}
         </div>
       </div>
 
-      {/* Barra especial cuando Modo Feria está encendido */}
       {fairMode && (
-        <div className="bg-[#141414] text-white p-5 flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div className="text-xs space-y-0.5">
-            <p className="font-extrabold uppercase tracking-wider text-[#f9d8e6]">
-              Modo Feria K-Pop Activado (Venta Rápida en Tablet)
-            </p>
-            <p className="text-white/80">
-              Pasa la tablet al cliente, escribe su nombre y al tocar "Entregar ahora" se
-              descuenta el stock al instante.
-            </p>
-          </div>
+        <div className="bg-[#141414] text-white p-4 flex flex-col sm:flex-row items-center justify-between gap-3">
+          <p className="text-xs font-bold text-[#f9d8e6]">
+            MODO FERIA: Escribe el nombre del cliente y entrega al instante descontando stock.
+          </p>
           <input
             type="text"
             value={fairBuyerName}
             onChange={(e) => setFairBuyerName(e.target.value)}
-            placeholder="Nombre o @IG del cliente en feria..."
-            className="w-full sm:w-72 bg-white text-[#141414] px-3.5 py-2 text-xs font-medium focus:outline-none"
+            placeholder="Nombre o @IG del cliente..."
+            className="w-full sm:w-72 bg-white text-[#141414] px-3 py-1.5 text-xs font-medium"
           />
         </div>
       )}
@@ -228,76 +270,135 @@ export default function TiendaPage() {
           <span>{feedback}</span>
         </div>
       )}
-
-      {/* Barra de Filtros: Grupo, Integrante y Tipo de Ítem */}
-      <div className="bg-[#fafafa] border border-[#eaeaea] p-4 grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+      <div className="bg-[#fafafa] border border-[#eaeaea] p-4 space-y-4">
         <div>
-          <label className="font-bold uppercase tracking-wider text-[10px] text-[#777777] flex items-center gap-1 mb-1">
-            <Filter className="w-3 h-3" />
-            <span>Grupo</span>
-          </label>
-          <select
-            value={selectedGroup}
-            onChange={(e) => {
-              setSelectedGroup(e.target.value);
-              setSelectedMember("Todos");
-            }}
-            className="w-full bg-white border border-[#dcdcdc] px-3 py-2 font-medium"
-          >
-            {groupsList.map((g) => (
-              <option key={g} value={g}>
-                {g}
-              </option>
+          <p className="text-[10px] font-extrabold uppercase tracking-widest text-[#888888] mb-2.5">
+            1. Elige Grupo
+          </p>
+          <div className="flex items-center gap-4 overflow-x-auto pb-1">
+            <button
+              onClick={() => {
+                setSelectedGroup("Todos");
+                setSelectedMember("Todos");
+              }}
+              className="flex flex-col items-center gap-1.5 flex-shrink-0"
+            >
+              <div
+                className={`w-14 h-14 rounded-full border-2 flex items-center justify-center text-xs font-extrabold transition-all ${
+                  selectedGroup === "Todos"
+                    ? "border-[#141414] bg-[#141414] text-white"
+                    : "border-[#dcdcdc] bg-white text-[#444444]"
+                }`}
+              >
+                ALL
+              </div>
+              <span className="text-[10px] font-bold">Todos</span>
+            </button>
+
+            {groupBubbles.map(([groupName, avatar]) => (
+              <button
+                key={groupName}
+                onClick={() => {
+                  setSelectedGroup(groupName);
+                  setSelectedMember("Todos");
+                }}
+                className="flex flex-col items-center gap-1.5 flex-shrink-0"
+              >
+                <div
+                  className={`w-14 h-14 rounded-full border-2 overflow-hidden bg-white p-0.5 transition-all ${
+                    selectedGroup === groupName
+                      ? "border-[#e89bb9] ring-2 ring-[#f9d8e6]"
+                      : "border-[#eaeaea]"
+                  }`}
+                >
+                  <img
+                    src={avatar}
+                    alt={groupName}
+                    className="w-full h-full object-cover rounded-full"
+                  />
+                </div>
+                <span
+                  className={`text-[10px] font-bold max-w-[68px] truncate ${
+                    selectedGroup === groupName ? "text-[#7a2648]" : "text-[#555555]"
+                  }`}
+                >
+                  {groupName}
+                </span>
+              </button>
             ))}
-          </select>
+          </div>
         </div>
 
-        <div>
-          <label className="font-bold uppercase tracking-wider text-[10px] text-[#777777] block mb-1">
-            Integrante
-          </label>
-          <select
-            value={selectedMember}
-            onChange={(e) => setSelectedMember(e.target.value)}
-            className="w-full bg-white border border-[#dcdcdc] px-3 py-2 font-medium"
-          >
-            {membersList.map((m) => (
-              <option key={m} value={m}>
-                {m}
-              </option>
-            ))}
-          </select>
-        </div>
+        {memberBubbles.length > 0 && (
+          <div className="border-t border-[#eaeaea] pt-3">
+            <p className="text-[10px] font-extrabold uppercase tracking-widest text-[#888888] mb-2.5">
+              2. Filtra por Idol / Integrante
+            </p>
+            <div className="flex items-center gap-3.5 overflow-x-auto pb-1">
+              <button
+                onClick={() => setSelectedMember("Todos")}
+                className={`px-3 py-1.5 rounded-full text-[11px] font-bold border flex-shrink-0 ${
+                  selectedMember === "Todos"
+                    ? "bg-[#d8ecfa] border-[#6ba5d6] text-[#1e4e79]"
+                    : "bg-white border-[#dcdcdc] text-[#555555]"
+                }`}
+              >
+                Todos los integrantes
+              </button>
 
-        <div>
-          <label className="font-bold uppercase tracking-wider text-[10px] text-[#777777] block mb-1">
-            Tipo de Ítem
-          </label>
-          <select
-            value={selectedCategory}
-            onChange={(e) => setSelectedCategory(e.target.value)}
-            className="w-full bg-white border border-[#dcdcdc] px-3 py-2 font-medium"
-          >
-            {CATEGORIES.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
+              {memberBubbles.map(([memberName, photo]) => (
+                <button
+                  key={memberName}
+                  onClick={() => setSelectedMember(memberName)}
+                  className={`flex items-center gap-2 pr-3 pl-1 py-1 rounded-full border flex-shrink-0 transition-colors ${
+                    selectedMember === memberName
+                      ? "bg-[#f9d8e6] border-[#e89bb9] text-[#7a2648]"
+                      : "bg-white border-[#eaeaea] hover:border-[#141414]"
+                  }`}
+                >
+                  <img
+                    src={photo}
+                    alt={memberName}
+                    className="w-7 h-7 rounded-full object-cover"
+                  />
+                  <span className="text-[11px] font-bold">{memberName}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div className="border-t border-[#eaeaea] pt-3 flex flex-wrap items-center gap-2">
+          <span className="text-[10px] font-extrabold uppercase tracking-widest text-[#888888] mr-1 flex items-center gap-1">
+            <Layers className="w-3 h-3" />
+            <span>Formato:</span>
+          </span>
+          {ITEM_TYPES.map((t) => (
+            <button
+              key={t}
+              onClick={() => setSelectedType(t)}
+              className={`px-3 py-1 text-[11px] font-bold uppercase tracking-wider border ${
+                selectedType === t
+                  ? "bg-[#141414] text-white border-[#141414]"
+                  : "bg-white text-[#555555] border-[#eaeaea] hover:border-[#141414]"
+              }`}
+            >
+              {t}
+            </button>
+          ))}
         </div>
       </div>
 
-      {/* Cuadrícula de Productos Estilo Pocamarket */}
       {loading ? (
         <div className="py-16 text-center text-xs uppercase tracking-widest text-[#888888]">
-          Cargando catálogo en stock...
+          Cargando catálogo...
         </div>
       ) : filteredItems.length === 0 ? (
         <div className="border border-[#eaeaea] p-12 text-center text-sm text-[#666666]">
-          No hay ítems que coincidan con esos filtros por ahora.
+          No hay artículos disponibles con estos filtros por ahora.
         </div>
       ) : (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
           {filteredItems.map((item) => {
             const isSoldOut = item.stock <= 0;
             const isWished = profile?.wishlist?.includes(item.id);
@@ -305,19 +406,19 @@ export default function TiendaPage() {
             return (
               <div
                 key={item.id}
-                className={`border border-[#eaeaea] bg-white flex flex-col justify-between transition-opacity ${
-                  isSoldOut ? "opacity-60" : ""
+                className={`border border-[#eaeaea] bg-white flex flex-col justify-between transition-all hover:shadow-sm ${
+                  isSoldOut ? "opacity-55" : ""
                 }`}
               >
-                <div className="relative aspect-[3/4] bg-[#fafafa] overflow-hidden border-b border-[#eaeaea]">
+                <div className="relative aspect-[3/4] bg-[#fafafa] border-b border-[#eaeaea] flex items-center justify-center p-2">
                   <img
                     src={item.image}
                     alt={item.title}
-                    className="w-full h-full object-contain p-2"
+                    className="w-full h-full object-contain"
                   />
 
                   <span
-                    className={`absolute top-2.5 left-2.5 text-[9px] font-bold uppercase px-2 py-0.5 ${
+                    className={`absolute top-2 left-2 text-[9px] font-extrabold uppercase px-2 py-0.5 ${
                       isSoldOut ? "bg-[#141414] text-white" : "badge-sky"
                     }`}
                   >
@@ -326,33 +427,32 @@ export default function TiendaPage() {
 
                   <button
                     onClick={() => toggleWishlist(item.id)}
-                    className="absolute top-2 right-2 p-1.5 bg-white/90 rounded-full hover:scale-110 transition-transform"
-                    title="Guardar en Wishlist"
+                    className="absolute top-2 right-2 p-1.5 bg-white/95 border border-[#eaeaea] rounded-full hover:scale-110 transition-transform"
                   >
                     <Heart
-                      className={`w-4 h-4 ${
+                      className={`w-3.5 h-3.5 ${
                         isWished ? "fill-[#e89bb9] text-[#e89bb9]" : "text-[#555555]"
                       }`}
                     />
                   </button>
                 </div>
 
-                <div className="p-3.5 space-y-2 flex-1 flex flex-col justify-between">
+                <div className="p-3 space-y-2 flex-1 flex flex-col justify-between">
                   <div>
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-[#888888]">
+                    <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#6ba5d6]">
                       {item.group} {item.member ? `· ${item.member}` : ""}
                     </p>
-                    <h3 className="text-xs font-bold leading-snug mt-0.5 line-clamp-2">
+                    <h3 className="text-xs font-bold leading-snug mt-0.5 line-clamp-2 text-[#141414]">
                       {item.title}
                     </h3>
                   </div>
 
-                  <div className="pt-2 space-y-2">
+                  <div className="pt-1 space-y-2">
                     <p className="text-base font-extrabold">${item.price.toFixed(2)}</p>
                     <button
                       disabled={isSoldOut || claimingId === item.id}
                       onClick={() => handleClaimItem(item)}
-                      className={`w-full py-2 text-[11px] font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors ${
+                      className={`w-full py-2 text-[11px] font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 ${
                         isSoldOut
                           ? "bg-[#f0f0f0] text-[#999999] cursor-not-allowed"
                           : fairMode
