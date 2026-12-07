@@ -53,7 +53,7 @@ export async function GET(
         Object.entries(p.stock_slots).forEach(([slotName, qty], idx) => {
           variants.push({
             id: `${d.id}_${idx}`,
-            label: `${p.nombre_producto} — ${slotName}`,
+                        label: `${slotName} (${p.nombre_producto})`,
             price: Number(p.precio || 0),
             stock: Number(qty || 0),
             image: p.imagen_producto || goDoc.imagen_general || '',
