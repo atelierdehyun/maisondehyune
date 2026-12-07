@@ -91,10 +91,18 @@ export default function CuentaPage() {
 
   const loadJoinerData = async (user: User) => {
     const token = await user.getIdToken();
-    const res = await fetch("/api/joiner", {
-      headers: { Authorization: `Bearer ${token}` },
-      cache: "no-store",
-    });
+          const povParam =
+        typeof window !== "undefined"
+          ? new URLSearchParams(window.location.search).get("pov")
+          : null;
+      const res = await fetch(
+        povParam ? `/api/joiner?povUid=${encodeURIComponent(povParam)}` : "/api/joiner",
+        {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: "no-store",
+        }
+      );
+
     const data = await res.json();
     if (data.profile) {
       setProfile(data.profile);
@@ -187,6 +195,19 @@ export default function CuentaPage() {
             <span className="badge-pink text-[10px] font-bold uppercase tracking-widest px-2.5 py-0.5">
               JOINER DESK · ECUADOR
             </span>
+                  {typeof window !== "undefined" &&
+        new URLSearchParams(window.location.search).get("pov") && (
+          <div className="bg-[#141414] text-white px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span>
+              <strong>MODO POV ADMIN:</strong> Estás viendo exactamente la cuenta de{" "}
+              <strong className="text-[#f9d8e6]">{profile?.name || "esta joiner"}</strong>.
+            </span>
+            <Link href="/admin" className="bg-[#f9d8e6] text-[#7a2648] font-extrabold px-3 py-1">
+              ← Volver a Admin
+            </Link>
+          </div>
+        )}
+
             <h1 className="text-2xl font-extrabold tracking-tight pt-1">
               {isRegisterMode ? "Crear Cuenta de Joiner ♡" : "Iniciar Sesión ♡"}
             </h1>
