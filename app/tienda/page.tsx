@@ -114,8 +114,6 @@ export default function TiendaPocamarketPage() {
       }
     });
 
-      }
-    });
   const memberCircles = Array.from(memberMap.entries());
 
   const toggleWishlist = async (itemId: string) => {
