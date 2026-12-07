@@ -169,67 +169,7 @@ export default function GoDetailClient({ goId }: { goId: string }) {
   const myPaid = myClaims.reduce((s, c) => s + c.amountPaid, 0);
   const myRemaining = Math.max(0, myTotal - myPaid);
   const myPct = myTotal > 0 ? Math.min(100, Math.round((myPaid / myTotal) * 100)) : 0;
-  "use client";
-
-import React, { useEffect, useState } from "react";
-import Link from "next/link";
-import { onAuthStateChanged, User } from "firebase/auth";
-import { doc, getDoc } from "firebase/firestore";
-import { firebaseAuth, firebaseDb } from "@/lib/firebaseClient";
-import type { GroupOrder, ClaimRecord, JoinerProfile } from "@/lib/types";
-import PhotoUploader from "@/components/PhotoUploader";
-import {
-  ArrowLeft,
-  Calendar,
-  CheckCircle2,
-  Clock,
-  Lock,
-  Send,
-  ShoppingBag,
-  Users,
-  FileText,
-  Sparkles,
-  Receipt,
-} from "lucide-react";
-
-const LOGISTIC_STEPS = [
-  { key: "Abierto", title: "GO abierto", desc: "Puedes unirte y reclamar slots." },
-  { key: "Cerrado", title: "Cierre de claims", desc: "Consolidando lista final." },
-  { key: "Comprado en Corea", title: "Comprado en Corea", desc: "Pedido realizado en tienda oficial." },
-  { key: "En camino a Ecuador", title: "En camino a Ecuador", desc: "Envío internacional en tránsito." },
-  { key: "En bodega Ecuador", title: "Recibido en bodega EC", desc: "Listo para entrega o envío nacional." },
-];
-
-export default function GoDetailClient({ goId }: { goId: string }) {
-  const [authUser, setAuthUser] = useState<User | null>(null);
-  const [profile, setProfile] = useState<JoinerProfile | null>(null);
-  const [go, setGo] = useState<GroupOrder | null>(null);
-  const [goClaims, setGoClaims] = useState<ClaimRecord[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  const [activeTab, setActiveTab] = useState<"participacion" | "detalles" | "joiners" | "updates">(
-    "participacion"
-  );
-  const [claimingItemId, setClaimingItemId] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState("");
-
-  // Formulario Admin para Proofs / Actualizaciones
-  const [updateText, setUpdateText] = useState("");
-  const [updateImage, setUpdateImage] = useState("");
-  const [postingUpdate, setPostingUpdate] = useState(false);
-
-  useEffect(() => {
-    const unsub = onAuthStateChanged(firebaseAuth, async (user) => {
-      setAuthUser(user);
-      if (user) {
-        try {
-          const snap = await getDoc(doc(firebaseDb, "users", user.uid));
-          if (snap.exists()) setProfile(snap.data() as JoinerProfile);
-        } catch {}
-      }
-    });
-    loadGoData();
-    return () => unsub();
+  ) => unsub();
   }, [goId]);
 
   const loadGoData = async () => {
