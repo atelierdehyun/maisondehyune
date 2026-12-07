@@ -69,12 +69,17 @@ export default function CuentaPage() {
   const [transferClaimId, setTransferClaimId] = useState("");
   const [transferTargetCode, setTransferTargetCode] = useState("");
 
-  useEffect(() => {
+    useEffect(() => {
     const unsub = onAuthStateChanged(firebaseAuth, async (user) => {
       setAuthUser(user);
       if (user) {
+        if (user.email?.toLowerCase() === "liahwang1852@gmail.com") {
+          window.location.href = "/admin";
+          return;
+        }
         await loadJoinerData(user);
       } else {
+
         setProfile(null);
         setClaims([]);
       }
