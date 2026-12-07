@@ -42,7 +42,6 @@ function mapOldPedido(d: any, fallbackUid: string, fallbackEmail: string) {
 
 export async function GET(request: Request) {
   try {
-    try {
     const decoded = await requireUser(request);
     const { searchParams } = new URL(request.url);
     const povUid = searchParams.get('povUid');
@@ -62,7 +61,7 @@ export async function GET(request: Request) {
     }
 
     const userRef = db.collection('users').doc(targetUid);
-    const snap = await userRef.get();;
+    const snap = await userRef.get();
 
     const [
       newClaimsSnap,
@@ -71,14 +70,14 @@ export async function GET(request: Request) {
       oldByUidSnap,
       segClaimsSnap,
     ] = await Promise.all([
-      db.collection('claims').where('userId', '==', decoded.uid).get(),
+      db.collection('claims').where('userId', '==', targetUid).get(),
       email
         ? db.collection('pedidos').where('user_email', '==', email).get()
         : Promise.resolve({ docs: [] } as any),
       email
         ? db.collection('pedidos').where('correo_joiner', '==', email).get()
         : Promise.resolve({ docs: [] } as any),
-      db.collection('pedidos').where('usuario_uid', '==', decoded.uid).get(),
+      db.collection('pedidos').where('usuario_uid', '==', targetUid).get(),
       email
         ? db.collection('seguimiento_claims').where('user_email', '==', email).get()
         : Promise.resolve({ docs: [] } as any),
@@ -94,7 +93,7 @@ export async function GET(request: Request) {
     ].forEach((d: any) => {
       if (seenIds.has(d.id)) return;
       seenIds.add(d.id);
-      oldClaims.push(mapOldPedido(d, decoded.uid, email));
+      oldClaims.push(mapOldPedido(d, targetUid, email));
     });
 
     segClaimsSnap.docs.forEach((d: any) => {
@@ -102,7 +101,7 @@ export async function GET(request: Request) {
       if (String(sc.estado_confirmacion || '').toLowerCase() === 'cancelado') return;
       oldClaims.push({
         id: `sc_${d.id}`,
-        userId: decoded.uid,
+        userId: targetUid,
         joinerCode: 'JOINER',
         joinerName: email,
         source: 'go',
@@ -120,10 +119,25 @@ export async function GET(request: Request) {
     });
 
     const newClaims = newClaimsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    const fallbackProfile =
+      !snap.exists && isAdminUser && povUid
+        ? {
+            uid: targetUid,
+            joinerCode: 'JOINER',
+            name: email || targetUid,
+            email,
+            whatsapp: '',
+            role: 'joiner',
+            totalSpent: 0,
+            lateFees: 0,
+            wishlist: [],
+            createdAt: new Date().toISOString(),
+          }
+        : null;
 
     return NextResponse.json(
       {
-        profile: snap.exists ? (snap.data() as JoinerProfile) : null,
+        profile: snap.exists ? (snap.data() as JoinerProfile) : fallbackProfile,
         claims: [...newClaims, ...oldClaims],
       },
       { status: 200 }
