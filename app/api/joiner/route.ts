@@ -42,10 +42,27 @@ function mapOldPedido(d: any, fallbackUid: string, fallbackEmail: string) {
 
 export async function GET(request: Request) {
   try {
+    try {
     const decoded = await requireUser(request);
-    const email = (decoded.email || '').trim().toLowerCase();
-    const userRef = db.collection('users').doc(decoded.uid);
-    const snap = await userRef.get();
+    const { searchParams } = new URL(request.url);
+    const povUid = searchParams.get('povUid');
+    const isAdminUser = (decoded.email || '').toLowerCase() === 'liahwang1852@gmail.com';
+
+    let targetUid = decoded.uid;
+    let email = (decoded.email || '').trim().toLowerCase();
+
+    if (isAdminUser && povUid) {
+      targetUid = povUid;
+      const targetUserSnap = await db.collection('users').doc(povUid).get();
+      if (targetUserSnap.exists && targetUserSnap.data()?.email) {
+        email = String(targetUserSnap.data()?.email).trim().toLowerCase();
+      } else if (povUid.includes('@')) {
+        email = povUid.trim().toLowerCase();
+      }
+    }
+
+    const userRef = db.collection('users').doc(targetUid);
+    const snap = await userRef.get();;
 
     const [
       newClaimsSnap,
