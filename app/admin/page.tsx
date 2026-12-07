@@ -94,32 +94,34 @@ export default function AdminPage() {
     return () => unsub();
   }, []);
 
-  const refreshAllData = async () => {
-    const [gSnap, sSnap, cSnap, pSnap, shSnap, uSnap] = await Promise.all([
-      getDocs(collection(firebaseDb, "group_orders")),
-      getDocs(collection(firebaseDb, "shop_items")),
-      getDocs(collection(firebaseDb, "claims")),
-      getDocs(collection(firebaseDb, "payments")),
-      getDocs(collection(firebaseDb, "shipments")),
-      getDocs(collection(firebaseDb, "users")),
-    ]);
+    const refreshAllData = async () => {
+    const currentUser = firebaseAuth.currentUser;
+    if (!currentUser) return;
+    const token = await currentUser.getIdToken();
+    const res = await fetch("/api/admin/todo", {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
+    });
+    if (!res.ok) return;
+    const data = await res.json();
 
-    setGos(gSnap.docs.map((d) => ({ id: d.id, ...d.data() } as GroupOrder)));
-    setShopItems(sSnap.docs.map((d) => ({ id: d.id, ...d.data() } as ShopItem)));
-    setClaims(
-      cSnap.docs
-        .map((d) => ({ id: d.id, ...d.data() } as ClaimRecord))
-        .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+    setGos(data.gos || []);
+    setShopItems(data.shopItems || []);
+    const sortedClaims = (data.claims || []).sort((a: ClaimRecord, b: ClaimRecord) =>
+      a.createdAt.localeCompare(b.createdAt)
     );
-    const payList = pSnap.docs
-      .map((d) => ({ id: d.id, ...d.data() } as PaymentRecord))
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    setClaims(sortedClaims);
+
+    const payList = (data.payments || []).sort((a: PaymentRecord, b: PaymentRecord) =>
+      b.createdAt.localeCompare(a.createdAt)
+    );
     setPayments(payList);
     if (!selectedPayment && payList.length > 0) setSelectedPayment(payList[0]);
 
-    setShipments(shSnap.docs.map((d) => ({ id: d.id, ...d.data() } as ShipmentRequest)));
-    setUsers(uSnap.docs.map((d) => d.data() as JoinerProfile));
+    setShipments(data.shipments || []);
+    setUsers(data.users || []);
   };
+
 
   const handleCreateGo = async (e: React.FormEvent) => {
     e.preventDefault();
