@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import JoinerClaimsGrouped from "@/components/JoinerClaimsGrouped";
 import PhotoUploader from "@/components/PhotoUploader";
+import JoinerPaymentModal from "@/components/JoinerPaymentModal";
 import Link from "next/link";
 import {
   onAuthStateChanged,
@@ -516,13 +517,21 @@ export default function CuentaPage() {
           onOpenPayment={() => setActiveModal("pay")}
         />
       </div>
+   {activeModal === "pay" && (
+     <JoinerPaymentModal
+       claims={claims}
+       onClose={() => setActiveModal(null)}
+       onSuccess={async () => {
+         if (authUser) await loadJoinerData(authUser);
+       }}
+     />
+   )}
 
-      {activeModal && (
+         {(activeModal === "shipment" || activeModal === "transfer") && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
           <div className="bg-white border border-[#eaeaea] max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 space-y-4">
             <div className="flex items-center justify-between border-b border-[#eaeaea] pb-3">
               <h3 className="text-base font-extrabold uppercase tracking-wider">
-                {activeModal === "payment" && "Registrar Pago (Comprobante Único)"}
                 {activeModal === "shipment" && "Solicitar Envío Ecuador"}
                 {activeModal === "transfer" && "Ceder Ítem a otra Joiner"}
               </h3>
