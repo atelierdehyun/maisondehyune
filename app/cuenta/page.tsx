@@ -69,7 +69,7 @@ export default function CuentaPage() {
   const [transferClaimId, setTransferClaimId] = useState("");
   const [transferTargetCode, setTransferTargetCode] = useState("");
 
-    useEffect(() => {
+      useEffect(() => {
     const unsub = onAuthStateChanged(firebaseAuth, async (user) => {
       setAuthUser(user);
       if (user) {
@@ -79,7 +79,6 @@ export default function CuentaPage() {
         }
         await loadJoinerData(user);
       } else {
-
         setProfile(null);
         setClaims([]);
       }
@@ -92,16 +91,17 @@ export default function CuentaPage() {
     const token = await user.getIdToken();
     const res = await fetch("/api/joiner", {
       headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
     });
     const data = await res.json();
     if (data.profile) {
       setProfile(data.profile);
-      const q = query(collection(firebaseDb, "claims"), where("userId", "==", user.uid));
-      const snap = await getDocs(q);
-      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() } as ClaimRecord));
-      setClaims(list);
+    }
+    if (Array.isArray(data.claims)) {
+      setClaims(data.claims);
     }
   };
+
 
   const handleEmailAuth = async (e: React.FormEvent) => {
     e.preventDefault();
