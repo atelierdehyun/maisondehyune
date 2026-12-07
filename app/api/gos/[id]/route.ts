@@ -10,7 +10,6 @@ export async function GET(
   try {
     const id = String(params.id || '').trim();
 
-    // 1. Buscar primero en los GOs nuevos (group_orders)
     const newGoSnap = await db.collection('group_orders').doc(id).get();
     if (newGoSnap.exists) {
       const claimsSnap = await db.collection('claims').where('goId', '==', id).get();
@@ -20,7 +19,6 @@ export async function GET(
       });
     }
 
-    // 2. Buscar en los GOs migrados (colección 'gos' por id numérico o docId)
     let goDoc: any = null;
     const byIdSnap = await db.collection('gos').doc(id).get();
     if (byIdSnap.exists) {
@@ -40,20 +38,24 @@ export async function GET(
       return NextResponse.json({ error: 'Group Order no encontrado' }, { status: 404 });
     }
 
-    // Buscar productos/variantes asociados a este GO
     const prodSnap = await db
       .collection('productos')
       .where('go_id', 'in', [id, Number(id)])
       .get();
 
     const variants: any[] = [];
+    const productIds: any[] = [];
+
     prodSnap.docs.forEach((d) => {
       const p = d.data();
+      if (p.id !== undefined) {
+        productIds.push(String(p.id), Number(p.id));
+      }
       if (p.stock_slots && typeof p.stock_slots === 'object') {
         Object.entries(p.stock_slots).forEach(([slotName, qty], idx) => {
           variants.push({
             id: `${d.id}_${idx}`,
-                        label: `${slotName} (${p.nombre_producto})`,
+            label: `${slotName} (${p.nombre_producto})`,
             price: Number(p.precio || 0),
             stock: Number(qty || 0),
             image: p.imagen_producto || goDoc.imagen_general || '',
@@ -70,27 +72,61 @@ export async function GET(
       }
     });
 
-    // Buscar pedidos/joiners unidos a este GO
-    const [newClaimsSnap, oldPedidosSnap] = await Promise.all([
+    // Buscar pedidos de este GO (por go_id, producto_id o coincidencia de título)
+    const [newClaimsSnap, allPedidosSnap, profilesSnap] = await Promise.all([
       db.collection('claims').where('goId', '==', id).get(),
-      db.collection('pedidos').where('go_id', 'in', [id, Number(id)]).get(),
+      db.collection('pedidos').get(),
+      db.collection('perfiles_joiners').get(),
     ]);
 
-    const oldClaims = oldPedidosSnap.docs.map((d) => {
+    const profileByEmail = new Map<string, any>();
+    profilesSnap.docs.forEach((d) => {
+      const u = d.data();
+      const em = String(u.correo || u.email || u.user_email || '').toLowerCase();
+      if (em) profileByEmail.set(em, u);
+    });
+
+    const goTitleUpper = String(goDoc.title || '').toUpperCase();
+    const oldClaims: any[] = [];
+
+    allPedidosSnap.docs.forEach((d) => {
       const ped = d.data();
-      return {
-        id: d.id,
-        userId: String(ped.usuario_uid || ped.correo_joiner || ''),
-        joinerCode: String(ped.codigo_joiner || 'JOINER'),
-        joinerName: String(ped.nombre_joiner || ped.correo_joiner || 'Joiner'),
+      const matchesGoId = String(ped.go_id || '') === id;
+      const matchesProdId =
+        ped.producto_id !== undefined && productIds.includes(ped.producto_id);
+      const matchesTitle =
+        String(ped.tipo_servicio || '').toUpperCase() === 'GO' &&
+        goTitleUpper.length > 4 &&
+        String(ped.producto_nombre || '').toUpperCase().includes(goTitleUpper);
+
+      if (!matchesGoId && !matchesProdId && !matchesTitle) return;
+
+      const email = String(ped.user_email || ped.correo_joiner || '').trim().toLowerCase();
+      const prof = profileByEmail.get(email);
+      const detalles = String(ped.detalles || '');
+      const nameMatch = detalles.match(/Nombre:\s*([^|]+)/i);
+      const realName = prof?.nombre || (nameMatch ? nameMatch[1].trim() : email || 'Joiner');
+
+      const total = Number(ped.total_pagar || ped.precio_total || 0);
+      const estadoPago = String(ped.estado_pago || 'Pendiente de pago');
+      const paid =
+        estadoPago.toLowerCase() === 'pagado'
+          ? total
+          : Number(ped.monto_abonado || ped.abonado || 0);
+
+      oldClaims.push({
+        id: String(ped.id || d.id),
+        userId: String(ped.usuario_uid || email),
+        joinerCode: String(prof?.codigo || email),
+        joinerName: realName,
         source: 'go',
         goId: id,
-        itemTitle: String(ped.producto_nombre || ped.detalle_slot || 'Ítem'),
-        totalPrice: Number(ped.precio_total || 0),
-        amountPaid: Number(ped.abonado || 0),
-        status: String(ped.estado_pago || 'Pendiente'),
-        createdAt: String(ped.created_at || new Date().toISOString()),
-      };
+        itemTitle: String(ped.producto_nombre || 'Ítem'),
+        totalPrice: total,
+        amountPaid: paid,
+        status: estadoPago,
+        createdAt: String(ped.fecha_pago || ped.created_at || '2026-11-01'),
+      });
     });
 
     const formattedGo = {
