@@ -30,14 +30,12 @@ export default function AdminShopManager({
     members: Record<string, string>;
   }>({ groups: {}, members: {} });
 
-  // Editor rápido de avatar circular
   const [editingAvatar, setEditingAvatar] = useState<{
     type: "group" | "member";
     name: string;
     url: string;
   } | null>(null);
 
-  // Formulario de Nuevo Ítem o Set en Shop
   const [lineType, setLineType] = useState<"original" | "fanmade">("original");
   const [group, setGroup] = useState("Stray Kids");
   const [member, setMember] = useState("");
@@ -47,13 +45,13 @@ export default function AdminShopManager({
   const [stock, setStock] = useState("1");
   const = useState("");
 
-  // Variantes opcionales cuando es un Set con distintas opciones
   const [isMultiSet, setIsMultiSet] = useState(false);
   const [setOptions, setSetOptions] = useState([
     { label: "", price: "", stock: "1", image: "" },
   ]);
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState("");
+
 
   useEffect(() => {
     loadAvatars();
