@@ -88,12 +88,13 @@ export default function GroupOrdersPage() {
               className="border border-[#eaeaea] bg-white flex flex-col justify-between group"
             >
               <div>
-                <div className="relative aspect-[4/3] bg-[#fafafa] border-b border-[#eaeaea] overflow-hidden">
-                  <img
-                    src={go.coverImage}
-                    alt={go.title}
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                  />
+                                  <div className="relative aspect-square bg-[#fafafa] border-b border-[#eaeaea] overflow-hidden flex items-center justify-center">
+                    <img
+                      src={go.coverImage}
+                      alt={go.title}
+                      className="w-full h-full object-contain p-2 group-hover:scale-105 transition-transform duration-500"
+                    />
+
                   <span className="absolute top-3 left-3 badge-mint text-[10px] font-extrabold uppercase px-2.5 py-1">
                     {go.status}
                   </span>
