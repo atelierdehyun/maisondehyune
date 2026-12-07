@@ -43,7 +43,7 @@ export default function AdminShopManager({
   const [title, setTitle] = useState("");
   const [price, setPrice] = useState("");
   const [stock, setStock] = useState("1");
-  const = useState("");
+const [imgUrl, setImgUrl] = useState("");
 
   const [isMultiSet, setIsMultiSet] = useState(false);
   const [setOptions, setSetOptions] = useState([
