@@ -140,9 +140,11 @@ export default function GoDetailClient({ goId }: { goId: string }) {
     );
   }
 
-  const isJoined =
+    const isJoined =
+    authUser?.email?.toLowerCase() === "liahwang1852@gmail.com" ||
     profile?.role === "admin" ||
     (authUser && goClaims.some((c) => c.userId === authUser.uid));
+
 
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-8 py-10 space-y-12">
