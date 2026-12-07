@@ -53,13 +53,19 @@ export default function TiendaPage() {
     return () => unsub();
   }, []);
 
-  const loadShopItems = async () => {
+    const loadShopItems = async () => {
     setLoading(true);
-    const snap = await getDocs(collection(firebaseDb, "shop_items"));
-    const list = snap.docs.map((d) => ({ id: d.id, ...d.data() } as ShopItem));
-    setItems(list);
-    setLoading(false);
+    try {
+      const res = await fetch("/api/datos-reales", { cache: "no-store" });
+      const data = await res.json();
+      if (Array.isArray(data.shopItems)) {
+        setItems(data.shopItems);
+      }
+    } finally {
+      setLoading(false);
+    }
   };
+
 
   const groupsList = ["Todos", ...Array.from(new Set(items.map((i) => i.group)))];
   const membersList = [
