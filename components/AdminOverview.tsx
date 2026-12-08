@@ -20,7 +20,6 @@ import {
   Plus,
   ChevronRight,
   Eye,
-  Clock,
 } from "lucide-react";
 
 interface Props {
@@ -48,12 +47,11 @@ export default function AdminOverview({
   const pendingShipments = shipments.filter((s: any) => s.status !== "Enviado");
   const activeGos = gos.filter((g) => g.status === "Abierto");
 
-  const totalDebtGlobal = claims.reduce(
-    (acc, c) => acc + Math.max(0, c.totalPrice - c.amountPaid),
-    0
-  );
+  // Solo ganancias y cobros de Shop (excluyendo GOs)
+  const shopClaims = claims.filter((c) => c.source === "shop");
+  const shopTotalRevenue = shopClaims.reduce((acc, c) => acc + Number(c.totalPrice || 0), 0);
+  const shopCollected = shopClaims.reduce((acc, c) => acc + Number(c.amountPaid || 0), 0);
 
-  // Calcular deuda por joiner para la tabla de Joiners recientes
   const joinersSummary = users
     .map((u) => {
       const uClaims = claims.filter(
@@ -70,6 +68,7 @@ export default function AdminOverview({
       return { ...u, goCount, shopCount, debt };
     })
     .slice(0, 6);
+
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
@@ -78,14 +77,15 @@ export default function AdminOverview({
             <Wallet className="w-4 h-4" />
           </div>
           <div>
-            <p className="text-[11px] font-bold text-[#7a2648]">Deuda total por cobrar</p>
+            <p className="text-[11px] font-bold text-[#7a2648]">Ganancias / Ventas (Shop)</p>
             <p className="text-xl font-black text-[#141414]">
-              ${totalDebtGlobal.toFixed(2)} USD
+              ${shopTotalRevenue.toFixed(2)} USD
             </p>
-            <p className="text-[10px] text-[#666666]">GOs + Shop ({users.length} joiners)</p>
+            <p className="text-[10px] text-[#1c5946] font-bold">
+              Cobrado: ${shopCollected.toFixed(2)} USD
+            </p>
           </div>
         </div>
-
         <button
           type="button"
           onClick={() => onNavigateTab("gos")}
