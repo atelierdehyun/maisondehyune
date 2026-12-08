@@ -1,8 +1,25 @@
 import { NextRequest, NextResponse } from "next/server";
-import { auth, db } from "@/lib/firebaseAdmin";
+import { db } from "@/lib/firebaseAdmin";
 import { DEFAULT_SITE_SETTINGS } from "@/lib/siteSettings";
 
 export const dynamic = "force-dynamic";
+
+async function verifyAdminEmail(idToken: string): Promise<string | null> {
+  const apiKey = process.env.NEXT_PUBLIC_FIREBASE_API_KEY;
+  if (!apiKey || !idToken) return null;
+
+  const res = await fetch(
+    `https://googleapis.com{apiKey}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ idToken }),
+    }
+  );
+  if (!res.ok) return null;
+  const data = await res.json();
+  return data?.users?.[0]?.email?.toLowerCase() || null;
+}
 
 export async function GET() {
   try {
@@ -23,12 +40,9 @@ export async function POST(req: NextRequest) {
   try {
     const authHeader = req.headers.get("authorization") || "";
     const token = authHeader.replace("Bearer ", "").trim();
-    if (!token) {
-      return NextResponse.json({ error: "No autorizado" }, { status: 401 });
-    }
+    const email = await verifyAdminEmail(token);
 
-    const decoded = await auth.verifyIdToken(token);
-    if (decoded.email?.toLowerCase() !== "liahwang1852@gmail.com") {
+    if (email !== "liahwang1852@gmail.com") {
       return NextResponse.json({ error: "Solo admin" }, { status: 403 });
     }
 
