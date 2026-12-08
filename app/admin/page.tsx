@@ -13,6 +13,7 @@ import type {
   ShipmentRequest,
   JoinerProfile,
 } from "@/lib/types";
+import AdminOverview from "@/components/AdminOverview";
 import AdminPaymentVerifier from "@/components/AdminPaymentVerifier";
 import AdminGosManager from "@/components/AdminGosManager";
 import AdminShopManager from "@/components/AdminShopManager";
@@ -29,13 +30,13 @@ import {
   CheckCircle2,
 } from "lucide-react";
 
-type AdminTab = "payments" | "gos" | "shop" | "shipments" | "joiners";
+type AdminTab = "overview" | "payments" | "gos" | "shop" | "shipments" | "joiners";
 
 export default function AdminDashboardPage() {
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<AdminTab>("payments");
+  const [activeTab, setActiveTab] = useState<AdminTab>("overview");
 
   const [gos, setGos] = useState<GroupOrder[]>([]);
   const [shopItems, setShopItems] = useState<ShopItem[]>([]);
@@ -89,7 +90,7 @@ export default function AdminDashboardPage() {
     setUsers(data.users || []);
   };
 
-    const handlePaymentDecision = async (payment: PaymentRecord, approve: boolean) => {
+  const handlePaymentDecision = async (payment: PaymentRecord, approve: boolean) => {
     if (!authUser) return;
     setFeedback("");
     const token = await authUser.getIdToken();
@@ -118,7 +119,6 @@ export default function AdminDashboardPage() {
       await refreshAllData();
     }
   };
-
 
   const handleAddLateFee = async (uid: string, amount: number) => {
     try {
@@ -149,9 +149,6 @@ export default function AdminDashboardPage() {
       <div className="max-w-md mx-auto px-6 py-24 text-center space-y-4">
         <ShieldCheck className="w-10 h-10 mx-auto text-[#e89bb9]" />
         <h1 className="text-2xl font-extrabold">Acceso Exclusivo Admin</h1>
-        <p className="text-xs text-[#666666]">
-          Inicia sesión con tu cuenta de administradora de hyuneatelier para continuar.
-        </p>
         <Link
           href="/cuenta"
           className="inline-block bg-[#141414] text-white text-xs font-bold uppercase px-6 py-3"
@@ -165,189 +162,195 @@ export default function AdminDashboardPage() {
   const pendingPaymentsCount = payments.filter((p) => p.status === "Pendiente").length;
   const pendingShipmentsCount = shipments.filter((s: any) => s.status !== "Enviado").length;
 
+  const navItems: Array<{ id: AdminTab; label: string; icon: any; badge?: number }> = [
+    { id: "overview", label: "Inicio", icon: Eye },
+    { id: "joiners", label: "Joiners", icon: Users, badge: users.length },
+    { id: "gos", label: "Group Orders", icon: Package, badge: gos.length },
+    { id: "shop", label: "Tienda (Shop)", icon: Store, badge: shopItems.length },
+    { id: "payments", label: "Pagos", icon: Receipt, badge: pendingPaymentsCount },
+    { id: "shipments", label: "Envíos", icon: Truck, badge: pendingShipmentsCount },
+  ];
+
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-8 py-8 space-y-6">
-      <div className="border-b border-[#eaeaea] pb-5 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <span className="badge-pink text-[10px] font-extrabold uppercase tracking-widest px-2.5 py-0.5">
-            ADMIN CENTRAL · HYUNEATELIER
-          </span>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight mt-1.5">
-            ¡Hola, admin! ♡
-          </h1>
-          <p className="text-xs text-[#777777] mt-0.5">
-            {new Date().toLocaleDateString("es-EC", {
-              weekday: "long",
-              day: "numeric",
-              month: "long",
-              year: "numeric",
-            })}
-          </p>
-        </div>
-
-        <div className="relative">
-          <button
-            type="button"
-            onClick={() => setPovPickerOpen(!povPickerOpen)}
-            className="border border-[#141414] bg-white hover:bg-[#141414] hover:text-white text-xs font-bold uppercase tracking-wider px-4 py-2.5 flex items-center gap-2 transition-colors"
-          >
-            <Eye className="w-4 h-4" />
-            <span>Ver POV Joiner ▾</span>
-          </button>
-
-          {povPickerOpen && (
-            <div className="absolute right-0 mt-2 w-72 bg-white border border-[#eaeaea] shadow-xl p-3 z-40 space-y-2">
-              <p className="text-[10px] font-extrabold uppercase text-[#7a2648]">
-                Elige qué Joiner quieres simular:
+    <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-6">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <aside className="lg:col-span-2 border border-[#eaeaea] bg-[#fafafa] p-4 flex flex-col justify-between min-h-[82vh] space-y-6">
+          <div className="space-y-5">
+            <div className="border-b border-[#eaeaea] pb-3 px-2">
+              <p className="text-base font-extrabold tracking-tight">hyuneatelier ♡</p>
+              <p className="text-[10px] font-extrabold uppercase tracking-widest text-[#7a2648]">
+                ADMIN PANEL
               </p>
-              <div className="max-h-60 overflow-y-auto divide-y divide-[#f2f2f2]">
-                {users.map((u) => (
-                  <Link
-                    key={u.uid}
-                    href={`/cuenta?pov=${encodeURIComponent(u.uid)}`}
-                    className="block py-2 px-2 hover:bg-[#f9d8e6]/30 text-xs"
+            </div>
+
+            <nav className="space-y-1 text-xs">
+              {navItems.map((item) => {
+                const Icon = item.icon;
+                const active = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      if (item.id === "joiners") setSelectedJoinerId(null);
+                      setActiveTab(item.id);
+                    }}
+                    className={`w-full px-3 py-2.5 flex items-center justify-between transition-colors ${
+                      active
+                        ? "bg-[#f9d8e6] text-[#7a2648] font-extrabold"
+                        : "text-[#444444] hover:bg-white font-semibold"
+                    }`}
                   >
-                    <p className="font-extrabold text-[#141414]">{u.name || u.email}</p>
-                    <p className="text-[10px] text-[#777777]">{u.joinerCode}</p>
-                  </Link>
-                ))}
-              </div>
+                    <span className="flex items-center gap-2.5">
+                      <Icon className="w-4 h-4" />
+                      <span>{item.label}</span>
+                    </span>
+                    {typeof item.badge === "number" && item.badge > 0 && (
+                      <span
+                        className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
+                          item.id === "payments"
+                            ? "bg-[#e89bb9] text-white"
+                            : "bg-white border border-[#eaeaea] text-[#555555]"
+                        }`}
+                      >
+                        {item.badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
+
+          <div className="border-t border-[#eaeaea] pt-3">
+            <Link
+              href="/"
+              className="w-full px-3 py-2 text-xs font-bold text-[#555555] hover:text-[#141414] flex items-center gap-2"
+            >
+              <span>← Ver sitio</span>
+            </Link>
+          </div>
+        </aside>
+        <main className="lg:col-span-10 space-y-6">
+          <div className="border-b border-[#eaeaea] pb-4 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
+                ¡Hola, admin! ♡
+              </h1>
+              <p className="text-xs text-[#777777] mt-0.5">
+                Bienvenida al panel de administración de hyuneatelier ·{" "}
+                {new Date().toLocaleDateString("es-EC", {
+                  weekday: "short",
+                  day: "numeric",
+                  month: "short",
+                  year: "numeric",
+                })}
+              </p>
+            </div>
+
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setPovPickerOpen(!povPickerOpen)}
+                className="border border-[#141414] bg-white hover:bg-[#141414] hover:text-white text-xs font-bold uppercase tracking-wider px-4 py-2 flex items-center gap-2 transition-colors"
+              >
+                <Eye className="w-4 h-4" />
+                <span>Ver POV Joiner ▾</span>
+              </button>
+
+              {povPickerOpen && (
+                <div className="absolute right-0 mt-2 w-72 bg-white border border-[#eaeaea] shadow-xl p-3 z-40 space-y-2">
+                  <p className="text-[10px] font-extrabold uppercase text-[#7a2648]">
+                    Elige qué Joiner quieres simular:
+                  </p>
+                  <div className="max-h-60 overflow-y-auto divide-y divide-[#f2f2f2]">
+                    {users.map((u) => (
+                      <Link
+                        key={u.uid}
+                        href={`/cuenta?pov=${encodeURIComponent(u.uid)}`}
+                        className="block py-2 px-2 hover:bg-[#f9d8e6]/30 text-xs"
+                      >
+                        <p className="font-extrabold text-[#141414]">{u.name || u.email}</p>
+                        <p className="text-[10px] text-[#777777]">{u.joinerCode}</p>
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {feedback && (
+            <div className="bg-[#d7f3ea] border border-[#68b89e] text-[#1c5946] px-4 py-3 text-xs font-bold flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4" />
+              <span>{feedback}</span>
             </div>
           )}
-        </div>
+
+          {activeTab === "overview" && (
+            <AdminOverview
+              gos={gos}
+              shopItems={shopItems}
+              claims={claims}
+              payments={payments}
+              shipments={shipments}
+              users={users}
+              onNavigateTab={(t) => setActiveTab(t)}
+              onOpenJoiner={openJoinerCard}
+            />
+          )}
+
+          {activeTab === "payments" && (
+            <AdminPaymentVerifier
+              payments={payments}
+              claims={claims}
+              users={users}
+              onDecision={handlePaymentDecision}
+              onOpenJoiner={openJoinerCard}
+            />
+          )}
+
+          {activeTab === "gos" && (
+            <AdminGosManager
+              gos={gos}
+              claims={claims}
+              onRefresh={refreshAllData}
+              onOpenJoiner={openJoinerCard}
+            />
+          )}
+
+          {activeTab === "shop" && (
+            <AdminShopManager
+              shopItems={shopItems}
+              claims={claims}
+              onRefresh={refreshAllData}
+              onOpenJoiner={openJoinerCard}
+            />
+          )}
+
+          {activeTab === "shipments" && (
+            <AdminShipmentsManager
+              shipments={shipments}
+              claims={claims}
+              users={users}
+              onRefresh={refreshAllData}
+              onOpenJoiner={openJoinerCard}
+            />
+          )}
+
+          {activeTab === "joiners" && (
+            <AdminJoinerCRM
+              users={users}
+              claims={claims}
+              payments={payments}
+              shipments={shipments}
+              selectedUserId={selectedJoinerId}
+              onSelectUser={setSelectedJoinerId}
+              onAddLateFee={handleAddLateFee}
+            />
+          )}
+        </main>
       </div>
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-        <button
-          type="button"
-          onClick={() => setActiveTab("payments")}
-          className="border border-[#eaeaea] bg-[#f9d8e6]/35 hover:border-[#e89bb9] p-4 text-left transition-all"
-        >
-          <p className="text-2xl font-black text-[#7a2648]">{pendingPaymentsCount}</p>
-          <p className="text-xs font-bold text-[#444444] mt-0.5">Pagos pendientes</p>
-          <p className="text-[10px] text-[#7a2648] font-semibold mt-0.5">Por verificar</p>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setSelectedJoinerId(null);
-            setActiveTab("joiners");
-          }}
-          className="border border-[#eaeaea] bg-[#d7f3ea]/40 hover:border-[#68b89e] p-4 text-left transition-all"
-        >
-          <p className="text-2xl font-black text-[#1c5946]">{users.length}</p>
-          <p className="text-xs font-bold text-[#444444] mt-0.5">Joiners</p>
-          <p className="text-[10px] text-[#1c5946] font-semibold mt-0.5">Registrados</p>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab("shop")}
-          className="border border-[#eaeaea] bg-[#fff8e6] hover:border-[#e6b84c] p-4 text-left transition-all"
-        >
-          <p className="text-2xl font-black text-[#8a5a00]">{shopItems.length}</p>
-          <p className="text-xs font-bold text-[#444444] mt-0.5">Tienda (Shop)</p>
-          <p className="text-[10px] text-[#8a5a00] font-semibold mt-0.5">En catálogo</p>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab("shipments")}
-          className="border border-[#eaeaea] bg-[#d8ecfa]/45 hover:border-[#6ba5d6] p-4 text-left transition-all"
-        >
-          <p className="text-2xl font-black text-[#1e4e79]">{pendingShipmentsCount}</p>
-          <p className="text-xs font-bold text-[#444444] mt-0.5">Envíos</p>
-          <p className="text-[10px] text-[#1e4e79] font-semibold mt-0.5">Por gestionar</p>
-        </button>
-      </div>
-
-      <div className="flex flex-wrap gap-2 border-b border-[#eaeaea] pb-4">
-        {[
-          { id: "payments", label: `Comprobar Pagos (${pendingPaymentsCount})`, icon: Receipt },
-          { id: "gos", label: `Group Orders (${gos.length})`, icon: Package },
-          { id: "shop", label: `Tienda Shop (${shopItems.length})`, icon: Store },
-          { id: "shipments", label: `Envíos (${shipments.length})`, icon: Truck },
-          { id: "joiners", label: `Joiners & CRM (${users.length})`, icon: Users },
-        ].map((tab) => {
-          const Icon = tab.icon;
-          const active = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => {
-                if (tab.id === "joiners") setSelectedJoinerId(null);
-                setActiveTab(tab.id as AdminTab);
-              }}
-              className={`px-4 py-2.5 text-xs font-bold uppercase tracking-wider flex items-center gap-2 border transition-colors ${
-                active
-                  ? "bg-[#f9d8e6] text-[#7a2648] border-[#e89bb9]"
-                  : "bg-white text-[#555555] border-[#eaeaea] hover:border-[#141414]"
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5" />
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {feedback && (
-        <div className="bg-[#d7f3ea] border border-[#68b89e] text-[#1c5946] px-4 py-3 text-xs font-bold flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4" />
-          <span>{feedback}</span>
-        </div>
-      )}
-
-      {activeTab === "payments" && (
-        <AdminPaymentVerifier
-          payments={payments}
-          claims={claims}
-          users={users}
-          onDecision={handlePaymentDecision}
-          onOpenJoiner={openJoinerCard}
-        />
-      )}
-
-      {activeTab === "gos" && (
-        <AdminGosManager
-          gos={gos}
-          claims={claims}
-          onRefresh={refreshAllData}
-          onOpenJoiner={openJoinerCard}
-        />
-      )}
-
-      {activeTab === "shop" && (
-        <AdminShopManager
-          shopItems={shopItems}
-          claims={claims}
-          onRefresh={refreshAllData}
-          onOpenJoiner={openJoinerCard}
-        />
-      )}
-
-      {activeTab === "shipments" && (
-        <AdminShipmentsManager
-          shipments={shipments}
-          claims={claims}
-          users={users}
-          onRefresh={refreshAllData}
-          onOpenJoiner={openJoinerCard}
-        />
-      )}
-
-      {activeTab === "joiners" && (
-        <AdminJoinerCRM
-          users={users}
-          claims={claims}
-          payments={payments}
-          shipments={shipments}
-          selectedUserId={selectedJoinerId}
-          onSelectUser={setSelectedJoinerId}
-          onAddLateFee={handleAddLateFee}
-        />
-      )}
     </div>
   );
 }
