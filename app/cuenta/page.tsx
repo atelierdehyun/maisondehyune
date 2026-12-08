@@ -2,7 +2,6 @@
 
 import React, { useEffect, useState } from "react";
 import JoinerClaimsGrouped from "@/components/JoinerClaimsGrouped";
-import JoinerPaymentModal from "@/components/JoinerPaymentModal";
 import PhotoUploader from "@/components/PhotoUploader";
 import JoinerPaymentModal from "@/components/JoinerPaymentModal";
 import Link from "next/link";
