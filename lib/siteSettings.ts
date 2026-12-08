@@ -1,5 +1,4 @@
-import { doc, getDoc, setDoc } from "firebase/firestore";
-import { firebaseDb } from "@/lib/firebaseClient";
+import { firebaseAuth } from "@/lib/firebaseClient";
 
 export interface HeroSlideConfig {
   tag: string;
@@ -27,8 +26,9 @@ export interface SiteSettings {
   proxyBannerCta: string;
   gosSectionTitle: string;
   shopSectionTitle: string;
+  featuredGoIds: string[];
+  featuredShopIds: string[];
   bankAccounts: BankAccountConfig[];
-  // Campos editables de /info
   infoPageTitle: string;
   infoPageSubtitle: string;
   infoBankNote: string;
@@ -76,6 +76,8 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   proxyBannerCta: "Solicitar Cotización",
   gosSectionTitle: "Group Orders Abiertos ♡",
   shopSectionTitle: "Photocards y Merch en Stock ♡",
+  featuredGoIds: [],
+  featuredShopIds: [],
   bankAccounts: [
     {
       bankName: "Banco Pichincha",
@@ -110,9 +112,9 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
 
 export async function fetchSiteSettings(): Promise<SiteSettings> {
   try {
-    const snap = await getDoc(doc(firebaseDb, "settings", "site"));
-    if (!snap.exists()) return DEFAULT_SITE_SETTINGS;
-    const data = snap.data() as Partial<SiteSettings>;
+    const res = await fetch("/api/site-settings", { cache: "no-store" });
+    if (!res.ok) return DEFAULT_SITE_SETTINGS;
+    const data = await res.json();
     return {
       ...DEFAULT_SITE_SETTINGS,
       ...data,
@@ -128,12 +130,25 @@ export async function fetchSiteSettings(): Promise<SiteSettings> {
         Array.isArray(data.infoRulesList) && data.infoRulesList.length > 0
           ? data.infoRulesList
           : DEFAULT_SITE_SETTINGS.infoRulesList,
+      featuredGoIds: Array.isArray(data.featuredGoIds) ? data.featuredGoIds : [],
+      featuredShopIds: Array.isArray(data.featuredShopIds) ? data.featuredShopIds : [],
     };
   } catch {
     return DEFAULT_SITE_SETTINGS;
   }
 }
 
-export async function saveSiteSettings(settings: SiteSettings): Promise<void> {
-  await setDoc(doc(firebaseDb, "settings", "site"), settings, { merge: true });
+export async function saveSiteSettings(settings: SiteSettings): Promise<boolean> {
+  const user = firebaseAuth.currentUser;
+  if (!user) return false;
+  const token = await user.getIdToken();
+  const res = await fetch("/api/site-settings", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(settings),
+  });
+  return res.ok;
 }
