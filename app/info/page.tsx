@@ -3,9 +3,9 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
-  BankAccountConfig,
   DEFAULT_SITE_SETTINGS,
   fetchSiteSettings,
+  SiteSettings,
 } from "@/lib/siteSettings";
 import {
   ShieldCheck,
@@ -21,17 +21,11 @@ import {
 const BADGE_CYCLE = ["badge-sky", "badge-mint", "badge-pink"];
 
 export default function InfoPage() {
-  const [accounts, setAccounts] = useState<BankAccountConfig[]>(
-    DEFAULT_SITE_SETTINGS.bankAccounts
-  );
+  const [cfg, setCfg] = useState<SiteSettings>(DEFAULT_SITE_SETTINGS);
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
 
   useEffect(() => {
-    fetchSiteSettings().then((cfg) => {
-      if (cfg.bankAccounts && cfg.bankAccounts.length > 0) {
-        setAccounts(cfg.bankAccounts);
-      }
-    });
+    fetchSiteSettings().then((data) => setCfg(data));
   }, []);
 
   const handleCopy = (text: string, index: number) => {
@@ -47,12 +41,10 @@ export default function InfoPage() {
           GUÍA OFICIAL · HYUNEATELIER
         </span>
         <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight mt-3">
-          Reglas, Envíos y Cuentas Bancarias ♡
+          {cfg.infoPageTitle}
         </h1>
         <p className="text-sm text-[#666666] mt-2 max-w-2xl">
-          Lee atentamente nuestras condiciones antes de unirte a un Group Order (GO) o
-          realizar un pedido en tienda. Al hacer un claim, aceptas automáticamente estas
-          reglas.
+          {cfg.infoPageSubtitle}
         </p>
       </div>
 
@@ -63,7 +55,7 @@ export default function InfoPage() {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          {accounts.map((acc, idx) => (
+          {cfg.bankAccounts.map((acc, idx) => (
             <div
               key={idx}
               className="border border-[#eaeaea] bg-[#fafafa] p-6 space-y-3 relative"
@@ -113,12 +105,7 @@ export default function InfoPage() {
 
         <div className="bg-[#f9d8e6]/30 border border-[#f9d8e6] p-4 text-xs text-[#7a2648] flex items-start gap-2.5">
           <ShieldCheck className="w-4 h-4 flex-shrink-0 mt-0.5" />
-          <p>
-            <strong>Regla de Comprobantes Únicos:</strong> Todos los pagos deben
-            registrarse desde tu <em>Joiner Desk</em> ingresando el{" "}
-            <strong>número exacto de comprobante</strong> y la foto legible. El sistema
-            rechazará automáticamente comprobantes duplicados o alterados.
-          </p>
+          <p>{cfg.infoBankNote}</p>
         </div>
       </section>
 
@@ -129,25 +116,11 @@ export default function InfoPage() {
         </div>
 
         <ul className="border border-[#eaeaea] divide-y divide-[#eaeaea] text-xs sm:text-sm text-[#333333]">
-          <li className="p-4">
-            <strong>• Claims sin cancelación:</strong> Una vez reclamado un ítem en un GO
-            o en tienda, no se aceptan cancelaciones ni devoluciones de dinero.
-          </li>
-          <li className="p-4">
-            <strong>• Abonos y plazos:</strong> Puedes realizar abonos parciales desde tu
-            perfil, pero el saldo total debe cubrirse antes de la fecha límite indicada en
-            cada GO. Los pagos tardíos generan recargo acumulado.
-          </li>
-          <li className="p-4">
-            <strong>• Cesión de ítems (Transfers):</strong> Si ya no deseas un ítem,
-            puedes cederlo a otra <em>joiner</em> registrada desde tu perfil. La cesión
-            solo se hace efectiva cuando la otra persona la acepta en su cuenta.
-          </li>
-          <li className="p-4">
-            <strong>• Sala privada del GO:</strong> Al unirte a un GO tendrás acceso a su
-            sala privada con actualizaciones en tiempo real, pruebas de compra en Corea
-            (<em>proofs</em>) y llegadas.
-          </li>
+          {cfg.infoRulesList.map((rule, idx) => (
+            <li key={idx} className="p-4">
+              • {rule}
+            </li>
+          ))}
         </ul>
       </section>
 
@@ -162,37 +135,31 @@ export default function InfoPage() {
             <span className="badge-mint text-[10px] font-bold uppercase px-2 py-0.5">
               QUITO
             </span>
-            <p className="text-2xl font-extrabold mt-2">$3.50</p>
-            <p className="text-xs text-[#666666] mt-1">Entrega local / courier Quito</p>
+            <p className="text-2xl font-extrabold mt-2">{cfg.infoQuitoPrice}</p>
+            <p className="text-xs text-[#666666] mt-1">{cfg.infoQuitoDesc}</p>
           </div>
           <div className="border border-[#eaeaea] p-5 text-center">
             <span className="badge-sky text-[10px] font-bold uppercase px-2 py-0.5">
               PROVINCIA
             </span>
-            <p className="text-2xl font-extrabold mt-2">$6.50</p>
-            <p className="text-xs text-[#666666] mt-1">Servientrega / Courier nacional</p>
+            <p className="text-2xl font-extrabold mt-2">{cfg.infoProvinciaPrice}</p>
+            <p className="text-xs text-[#666666] mt-1">{cfg.infoProvinciaDesc}</p>
           </div>
           <div className="border border-[#eaeaea] p-5 text-center">
             <span className="badge-pink text-[10px] font-bold uppercase px-2 py-0.5">
               SELVA / ORIENTE
             </span>
-            <p className="text-2xl font-extrabold mt-2">$7.50</p>
-            <p className="text-xs text-[#666666] mt-1">Destinos amazónicos y especiales</p>
+            <p className="text-2xl font-extrabold mt-2">{cfg.infoSelvaPrice}</p>
+            <p className="text-xs text-[#666666] mt-1">{cfg.infoSelvaDesc}</p>
           </div>
         </div>
 
         <div className="bg-[#fafafa] border border-[#eaeaea] p-5 space-y-2 text-xs sm:text-sm">
           <div className="flex items-center gap-2 font-bold text-[#141414]">
             <AlertTriangle className="w-4 h-4 text-[#e89bb9]" />
-            <span>Regla estricta de Bodega (Máximo 30 días)</span>
+            <span>{cfg.infoWarehouseRuleTitle}</span>
           </div>
-          <p className="text-[#555555] leading-relaxed">
-            Puedes esperar a que lleguen todos tus pedidos para consolidarlos en un solo
-            paquete (o solicitar <strong>envío compartido</strong> con otra joiner). Sin
-            embargo, si un ítem permanece en bodega <strong>más de 1 mes (30 días)</strong>{" "}
-            desde su llegada sin solicitud de envío, pasará automáticamente a estado{" "}
-            <strong>Abandonado</strong> y perderás el derecho de reclamo sin reembolso.
-          </p>
+          <p className="text-[#555555] leading-relaxed">{cfg.infoWarehouseRuleText}</p>
         </div>
       </section>
 
