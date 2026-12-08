@@ -148,18 +148,88 @@ export default function HomePage() {
 
   const slides = settings.heroSlides;
 
-  const nextSlide = () => {
-    setActiveSlide((prev) => (prev + 1) % slides.length);
-  };
-
-  const prevSlide = () => {
-    setActiveSlide((prev) => (prev - 1 + slides.length) % slides.length);
-  };
+  useEffect(() => {
+    if (!slides || slides.length <= 1) return;
+    const timer = setInterval(() => {
+      setActiveSlide((prev) => (prev + 1) % slides.length);
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [slides]);
   return (
     <div className="bg-white text-[#141414]">
-      {/* 1. HERO LOOKBOOK DE 3 COLUMNAS CON FOTOS REALES (EDITABLE EN ADMIN) */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-8 pt-6 pb-12 relative">
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+      <section className="max-w-7xl mx-auto px-3 sm:px-8 pt-3 sm:pt-6 pb-8 sm:pb-12 relative">
+        <div className="md:hidden relative overflow-hidden">
+          <div
+            className="flex transition-transform duration-700 ease-out"
+            style={{ transform: `translateX(-${activeSlide * 100}%)` }}
+          >
+            {slides.map((card, idx) => {
+              const badgeClass = TAG_STYLES[idx % TAG_STYLES.length];
+              const fallbackImg =
+                previewGos[idx]?._img ||
+                previewGos[0]?._img ||
+                previewShop[0]?._img ||
+                "";
+              const imgSrc =
+                card.image && card.image.trim() !== "" && !card.image.includes("postimg.cc")
+                  ? card.image
+                  : fallbackImg;
+
+              return (
+                <Link
+                  key={idx}
+                  href={card.href || "/gos"}
+                  className="w-full flex-shrink-0 relative overflow-hidden bg-gradient-to-br from-[#f9d8e6]/45 via-[#f6f6f6] to-[#d8ecfa]/45 border border-[#eaeaea] aspect-[4/5] block"
+                >
+                  {imgSrc && (
+                    <img
+                      src={imgSrc}
+                      alt={card.title}
+                      className="w-full h-full object-cover object-center"
+                    />
+                  )}
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-transparent" />
+
+                  <div className="absolute top-3 left-3">
+                    <span
+                      className={`${badgeClass} text-[9px] font-bold uppercase tracking-widest px-2.5 py-1 shadow-sm`}
+                    >
+                      {card.tag}
+                    </span>
+                  </div>
+
+                  <div className="absolute top-3 right-3 bg-white/95 text-[#141414] text-[10px] font-extrabold px-2.5 py-1 rounded-full shadow-sm">
+                    0{idx + 1} / 0{slides.length}
+                  </div>
+
+                  <div className="absolute bottom-0 left-0 right-0 p-5 text-white">
+                    <h2 className="text-lg font-extrabold uppercase leading-tight mb-1">
+                      {card.title}
+                    </h2>
+                    <p className="text-[11px] text-white/90 uppercase tracking-wide line-clamp-2">
+                      {card.subtitle}
+                    </p>
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center justify-center gap-1.5 mt-3">
+            {slides.map((_, idx) => (
+              <button
+                key={idx}
+                type="button"
+                onClick={() => setActiveSlide(idx)}
+                aria-label={`Slide ${idx + 1}`}
+                className={`h-[3px] rounded-full transition-all duration-300 ${
+                  idx === activeSlide ? "w-8 bg-[#6ba5d6]" : "w-5 bg-[#e2e2e2]"
+                }`}
+              />
+            ))}
+          </div>
+        </div>
+        <div className="hidden md:grid md:grid-cols-3 gap-5">
           {slides.map((card, idx) => {
             const badgeClass = TAG_STYLES[idx % TAG_STYLES.length];
             const fallbackImg =
@@ -176,9 +246,7 @@ export default function HomePage() {
               <Link
                 key={idx}
                 href={card.href || "/gos"}
-                className={`group relative overflow-hidden bg-gradient-to-br from-[#f9d8e6]/45 via-[#f6f6f6] to-[#d8ecfa]/45 border border-[#eaeaea] aspect-[4/5] block ${
-                  idx !== activeSlide ? "hidden md:block" : "block"
-                }`}
+                className="group relative overflow-hidden bg-gradient-to-br from-[#f9d8e6]/45 via-[#f6f6f6] to-[#d8ecfa]/45 border border-[#eaeaea] aspect-[4/5] block"
               >
                 {imgSrc && (
                   <img
@@ -198,7 +266,7 @@ export default function HomePage() {
                 </div>
 
                 <div className="absolute bottom-0 left-0 right-0 p-6 text-white">
-                  <h2 className="text-lg sm:text-xl font-bold leading-snug mb-1.5 group-hover:underline">
+                  <h2 className="text-xl font-bold leading-snug mb-1.5 group-hover:underline">
                     {card.title}
                   </h2>
                   <p className="text-xs text-white/85 line-clamp-2">{card.subtitle}</p>
@@ -207,42 +275,21 @@ export default function HomePage() {
             );
           })}
         </div>
-
-        <div className="flex md:hidden items-center justify-between mt-4">
-          <button
-            onClick={prevSlide}
-            className="p-2 border border-[#eaeaea] rounded-full hover:bg-[#fafafa]"
-            aria-label="Anterior"
-          >
-            <ChevronLeft className="w-4 h-4" />
-          </button>
-          <span className="text-xs text-[#666666] font-medium">
-            0{activeSlide + 1} / 0{slides.length}
-          </span>
-          <button
-            onClick={nextSlide}
-            className="p-2 border border-[#eaeaea] rounded-full hover:bg-[#fafafa]"
-            aria-label="Siguiente"
-          >
-            <ChevronRight className="w-4 h-4" />
-          </button>
-        </div>
       </section>
 
-      {/* 2. FLUJO DE 4 PASOS (COREA -> BODEGA ECUADOR -> TU PUERTA) */}
-      <section className="border-y border-[#eaeaea] bg-[#fafafa]/60 py-12">
+      <section className="border-y border-[#eaeaea] bg-white py-8 sm:py-12">
         <div className="max-w-7xl mx-auto px-4 sm:px-8">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between mb-10 gap-3">
+          <div className="flex items-start sm:items-end justify-between mb-8 gap-3">
             <div>
-              <p className="text-[11px] uppercase tracking-[0.18em] text-[#6ba5d6] font-bold mb-1">
+              <p className="text-[10px] sm:text-[11px] uppercase tracking-[0.16em] text-[#888888] font-bold mb-1">
                 COMPRAS SEGURAS DESDE COREA
               </p>
-              <h2 className="text-2xl font-bold tracking-tight">
+              <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight leading-tight">
                 Tu Proxy y tienda K-pop en Ecuador
               </h2>
             </div>
 
-            <div className="inline-flex items-center gap-2 bg-white border border-[#eaeaea] px-3.5 py-1.5 text-xs font-medium">
+            <div className="inline-flex items-center gap-1.5 bg-[#fafafa] border border-[#eaeaea] rounded-full px-3 py-1.5 text-[10px] sm:text-xs font-bold flex-shrink-0">
               <span>🇰🇷 COREA</span>
               <span className="text-[#888888]">→</span>
               <span>📦 BODEGA</span>
@@ -251,79 +298,93 @@ export default function HomePage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-6 text-center">
-            <div className="bg-white border border-[#eaeaea] p-6 flex flex-col items-center">
-              <div className="w-11 h-11 rounded-full bg-[#f9d8e6]/60 flex items-center justify-center mb-3 text-[#7a2648]">
-                <ShoppingBag className="w-5 h-5" />
+          <div className="relative grid grid-cols-4 gap-2 sm:gap-6 text-center">
+            <div className="absolute top-6 left-[12%] right-[12%] h-[1px] bg-[#eaeaea] z-0" />
+
+            <div className="relative z-10 flex flex-col items-center">
+              <div className="w-12 h-12 rounded-full bg-[#f9d8e6]/60 border border-white flex items-center justify-center mb-2.5 text-[#7a2648]">
+                <ShoppingBag className="w-4 h-4 sm:w-5 sm:h-5" />
               </div>
-              <span className="text-[10px] font-bold tracking-widest text-[#888888] mb-1">
-                PASO 01
+              <span className="text-[9px] sm:text-[10px] font-bold tracking-widest text-[#888888] mb-0.5">
+                STEP 01
               </span>
-              <h3 className="text-sm font-bold mb-1">Elige tu ítem o GO</h3>
-              <p className="text-xs text-[#666666]">
+              <h3 className="text-[11px] sm:text-sm font-bold leading-snug">
+                Elige tu ítem o GO
+              </h3>
+              <p className="hidden sm:block text-xs text-[#666666] mt-1">
                 Reclama al instante en GOs abiertos o compra stock disponible.
               </p>
             </div>
 
-            <div className="bg-white border border-[#eaeaea] p-6 flex flex-col items-center">
-              <div className="w-11 h-11 rounded-full bg-[#d8ecfa]/70 flex items-center justify-center mb-3 text-[#1e4e79]">
-                <Plane className="w-5 h-5" />
+            <div className="relative z-10 flex flex-col items-center">
+              <div className="w-12 h-12 rounded-full bg-[#d8ecfa]/70 border border-white flex items-center justify-center mb-2.5 text-[#1e4e79]">
+                <Plane className="w-4 h-4 sm:w-5 sm:h-5" />
               </div>
-              <span className="text-[10px] font-bold tracking-widest text-[#888888] mb-1">
-                PASO 02
+              <span className="text-[9px] sm:text-[10px] font-bold tracking-widest text-[#888888] mb-0.5">
+                STEP 02
               </span>
-              <h3 className="text-sm font-bold mb-1">Compramos en Corea</h3>
-              <p className="text-xs text-[#666666]">
-                Subimos pruebas reales (proofs) de cada compra y llegada a dirección KR.
+              <h3 className="text-[11px] sm:text-sm font-bold leading-snug">
+                Compramos en Corea
+              </h3>
+              <p className="hidden sm:block text-xs text-[#666666] mt-1">
+                Subimos pruebas reales (proofs) de cada compra y llegada KR.
               </p>
             </div>
 
-            <div className="bg-white border border-[#eaeaea] p-6 flex flex-col items-center">
-              <div className="w-11 h-11 rounded-full bg-[#d7f3ea]/70 flex items-center justify-center mb-3 text-[#1c5946]">
-                <Warehouse className="w-5 h-5" />
+            <div className="relative z-10 flex flex-col items-center">
+              <div className="w-12 h-12 rounded-full bg-[#d7f3ea]/70 border border-white flex items-center justify-center mb-2.5 text-[#1c5946]">
+                <Warehouse className="w-4 h-4 sm:w-5 sm:h-5" />
               </div>
-              <span className="text-[10px] font-bold tracking-widest text-[#888888] mb-1">
-                PASO 03
+              <span className="text-[9px] sm:text-[10px] font-bold tracking-widest text-[#888888] mb-0.5">
+                STEP 03
               </span>
-              <h3 className="text-sm font-bold mb-1">Llega a Bodega Ecuador</h3>
-              <p className="text-xs text-[#666666]">
-                Puedes acumular tus pedidos hasta por 30 días sin costo extra.
+              <h3 className="text-[11px] sm:text-sm font-bold leading-snug">
+                Llega a Bodega EC
+              </h3>
+              <p className="hidden sm:block text-xs text-[#666666] mt-1">
+                Acumula tus pedidos hasta por 30 días sin costo extra.
               </p>
             </div>
 
-            <div className="bg-white border border-[#eaeaea] p-6 flex flex-col items-center">
-              <div className="w-11 h-11 rounded-full bg-[#f9d8e6]/60 flex items-center justify-center mb-3 text-[#7a2648]">
-                <PackageCheck className="w-5 h-5" />
+            <div className="relative z-10 flex flex-col items-center">
+              <div className="w-12 h-12 rounded-full bg-[#f9d8e6]/60 border border-white flex items-center justify-center mb-2.5 text-[#7a2648]">
+                <PackageCheck className="w-4 h-4 sm:w-5 sm:h-5" />
               </div>
-              <span className="text-[10px] font-bold tracking-widest text-[#888888] mb-1">
-                PASO 04
+              <span className="text-[9px] sm:text-[10px] font-bold tracking-widest text-[#888888] mb-0.5">
+                STEP 04
               </span>
-              <h3 className="text-sm font-bold mb-1">Envío a tu puerta</h3>
-              <p className="text-xs text-[#666666]">
-                Solicita tu despacho individual o compartido desde tu Joiner Desk.
+              <h3 className="text-[11px] sm:text-sm font-bold leading-snug">
+                Envío a tu puerta
+              </h3>
+              <p className="hidden sm:block text-xs text-[#666666] mt-1">
+                Solicita despacho individual o compartido desde tu Joiner Desk.
               </p>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-8">
+          <div className="mt-6 bg-[#f7f8fa] rounded-xl py-3 px-4 text-center text-xs text-[#555555]">
+            Acumula tus compras en bodega Ecuador hasta por{" "}
+            <strong className="text-[#141414]">30 días sin costo extra</strong>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 mt-4">
             <Link
               href="/info"
-              className="bg-white border border-[#eaeaea] hover:border-[#141414] px-6 py-4 flex items-center justify-between text-xs font-bold uppercase tracking-wider transition-colors"
+              className="bg-white border border-[#eaeaea] hover:border-[#141414] rounded-xl px-4 py-3.5 flex items-center justify-between text-xs font-bold transition-colors"
             >
-              <span>Reglas, tiempos de bodega y cuentas bancarias</span>
-              <ArrowRight className="w-4 h-4" />
+              <span>Reglas y Cuentas</span>
+              <ArrowRight className="w-4 h-4 flex-shrink-0" />
             </Link>
             <Link
               href="/cuenta"
-              className="bg-white border border-[#eaeaea] hover:border-[#141414] px-6 py-4 flex items-center justify-between text-xs font-bold uppercase tracking-wider transition-colors"
+              className="bg-white border border-[#eaeaea] hover:border-[#141414] rounded-xl px-4 py-3.5 flex items-center justify-between text-xs font-bold transition-colors"
             >
-              <span>Ingresar a mi Joiner Desk (Ver mis pedidos y pagos)</span>
-              <ArrowRight className="w-4 h-4" />
+              <span>Joiner Desk</span>
+              <ArrowRight className="w-4 h-4 flex-shrink-0" />
             </Link>
           </div>
         </div>
       </section>
-      {/* 3. BANNER DE COTIZACIÓN RÁPIDA PROXY (EDITABLE EN ADMIN) */}
       <section className="max-w-7xl mx-auto px-4 sm:px-8 py-12">
         <div className="border border-[#eaeaea] bg-gradient-to-r from-[#fafafa] via-[#d8ecfa]/25 to-[#f9d8e6]/25 p-7 sm:p-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
           <div className="space-y-2 max-w-xl">
@@ -350,7 +411,6 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* 4. VITRINA REAL: HASTA 5 GROUP ORDERS CON FOTO */}
       <section className="max-w-7xl mx-auto px-4 sm:px-8 py-8 space-y-16">
         <div>
           <div className="flex items-end justify-between mb-6 border-b border-[#eaeaea] pb-4">
@@ -436,7 +496,7 @@ export default function HomePage() {
             </div>
           )}
         </div>
-        {/* 5. VITRINA REAL: HASTA 5 PRODUCTOS EN STOCK CON FOTO */}
+
         <div>
           <div className="flex items-end justify-between mb-6 border-b border-[#eaeaea] pb-4">
             <div>
@@ -527,7 +587,6 @@ export default function HomePage() {
           )}
         </div>
 
-        {/* 6. PROPUESTAS DE NUEVOS GOs REDISEÑADAS */}
         <JoinerGoProposals />
       </section>
     </div>
