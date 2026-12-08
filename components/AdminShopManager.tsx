@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { firebaseAuth } from "@/lib/firebaseClient";
 import type { ShopItem, ClaimRecord } from "@/lib/types";
+import PhotoUploader from "@/components/PhotoUploader";
 import {
   Plus,
   Trash2,
@@ -43,7 +44,7 @@ export default function AdminShopManager({
   const [title, setTitle] = useState("");
   const [price, setPrice] = useState("");
   const [stock, setStock] = useState("1");
-const [imgUrl, setImgUrl] = useState("");
+  const [imgUrl, setImgUrl] = useState("");
 
   const [isMultiSet, setIsMultiSet] = useState(false);
   const [setOptions, setSetOptions] = useState([
@@ -52,20 +53,20 @@ const [imgUrl, setImgUrl] = useState("");
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState("");
 
-
   useEffect(() => {
     loadAvatars();
   }, []);
 
   const loadAvatars = async () => {
-    const res = await fetch("/api/avatars", { cache: "no-store" });
-    if (res.ok) {
-      const data = await res.json();
-      setAvatars({ groups: data.groups || {}, members: data.members || {} });
-    }
+    try {
+      const res = await fetch("/api/avatars", { cache: "no-store" });
+      if (res.ok) {
+        const data = await res.json();
+        setAvatars({ groups: data.groups || {}, members: data.members || {} });
+      }
+    } catch {}
   };
 
-  // Detectar todos los grupos e integrantes únicos (dividiendo por coma)
   const detectedGroups = Array.from(
     new Set(shopItems.map((i) => (i.group || "").trim().toUpperCase()).filter(Boolean))
   );
@@ -122,7 +123,7 @@ const [imgUrl, setImgUrl] = useState("");
               title: `${title.trim()} — ${o.label.trim()}`,
               price: Number(o.price || price),
               stock: Number(o.stock || 1),
-              image: o.image.trim() || image.trim(),
+              image: o.image.trim() || imgUrl.trim(),
             }))
         : [
             {
@@ -133,7 +134,7 @@ const [imgUrl, setImgUrl] = useState("");
               title: title.trim(),
               price: Number(price),
               stock: Number(stock),
-              image: image.trim(),
+              image: imgUrl.trim(),
             },
           ];
 
@@ -148,7 +149,7 @@ const [imgUrl, setImgUrl] = useState("");
 
       setTitle("");
       setPrice("");
-      setImage("");
+      setImgUrl("");
       setSetOptions([{ label: "", price: "", stock: "1", image: "" }]);
       setMsg("Publicado en Tienda correctamente ♡");
       await onRefresh();
@@ -158,103 +159,51 @@ const [imgUrl, setImgUrl] = useState("");
   };
 
   const shopClaims = claims.filter((c) => c.source === "shop");
-  const totalSold = shopClaims.reduce((acc, c) => acc + c.totalPrice, 0);
-    const pendingCollect = shopClaims.reduce(
-    (acc, c) => acc + Math.max(0, c.totalPrice - c.amountPaid),
+  const totalSold = shopClaims.reduce((acc, c) => acc + Number(c.totalPrice || 0), 0);
+  const collectedShop = shopClaims.reduce((acc, c) => acc + Number(c.amountPaid || 0), 0);
+  const pendingCollect = shopClaims.reduce(
+    (acc, c) => acc + Math.max(0, Number(c.totalPrice || 0) - Number(c.amountPaid || 0)),
     0
   );
-
-  // Calcular ventas por día de la semana para el gráfico
-
-  const weekDays = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
-  const dailyTotals = new Array(7).fill(0);
-  shopClaims.forEach((c) => {
-    const d = new Date(c.createdAt);
-    if (!isNaN(d.getTime())) {
-      dailyTotals[d.getDay()] += c.totalPrice;
-    }
-  });
-  const maxDaily = Math.max(...dailyTotals, 1);
-  const collectedShop = shopClaims.reduce((acc, c) => acc + c.amountPaid, 0);
-
   return (
     <div className="space-y-8">
-      {/* 4 TARJETAS DE REPORTES Y GANANCIAS DE SHOP (Igual a image_aCU5tC.png) */}
-      <div className="border border-[#eaeaea] bg-white p-5 sm:p-6 space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#f0f0f0] pb-3">
-          <div>
-            <h2 className="text-lg font-extrabold">Mis ganancias (Shop)</h2>
-            <p className="text-xs text-[#777777]">Ingresos reales y cobranza de hyuneatelier ♡</p>
-          </div>
-          <span className="badge-pink text-[11px] font-bold px-3 py-1 rounded-full">
-            {shopClaims.length} ventas registradas
-          </span>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div className="border border-[#eaeaea] bg-[#f9d8e6]/25 p-4">
+          <p className="text-[10px] font-extrabold uppercase text-[#7a2648]">
+            Ingresos Totales (Shop)
+          </p>
+          <p className="text-2xl font-black mt-1">${totalSold.toFixed(2)}</p>
+          <p className="text-[11px] text-[#666666] mt-0.5">{shopClaims.length} ventas</p>
         </div>
 
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-          <div className="border border-[#eaeaea] bg-[#f9d8e6]/25 p-4">
-            <p className="text-[10px] font-extrabold uppercase text-[#7a2648]">
-              Ingresos Totales (Shop)
-            </p>
-            <p className="text-2xl font-black mt-1">${totalSold.toFixed(2)}</p>
-            <p className="text-[11px] text-[#666666] mt-0.5">{shopClaims.length} ventas</p>
-          </div>
-
-          <div className="border border-[#eaeaea] bg-[#d7f3ea]/30 p-4">
-            <p className="text-[10px] font-extrabold uppercase text-[#1c5946]">
-              Recaudado Confirmado
-            </p>
-            <p className="text-2xl font-black text-[#1c5946] mt-1">
-              ${collectedShop.toFixed(2)}
-            </p>
-            <p className="text-[11px] text-[#666666] mt-0.5">Pagos verificados</p>
-          </div>
-
-          <div className="border border-[#eaeaea] bg-[#fff8e6] p-4">
-            <p className="text-[10px] font-extrabold uppercase text-[#8a5a00]">
-              Falta por Cobrar
-            </p>
-            <p className="text-2xl font-black text-[#8a5a00] mt-1">
-              ${pendingCollect.toFixed(2)}
-            </p>
-            <p className="text-[11px] text-[#666666] mt-0.5">Saldo pendiente</p>
-          </div>
-
-          <div className="border border-[#eaeaea] bg-[#d8ecfa]/30 p-4">
-            <p className="text-[10px] font-extrabold uppercase text-[#1e4e79]">
-              Artículos en Catálogo
-            </p>
-            <p className="text-2xl font-black text-[#1e4e79] mt-1">{shopItems.length}</p>
-            <p className="text-[11px] text-[#666666] mt-0.5">En stock y publicados</p>
-          </div>
+        <div className="border border-[#eaeaea] bg-[#d7f3ea]/30 p-4">
+          <p className="text-[10px] font-extrabold uppercase text-[#1c5946]">
+            Recaudado Confirmado
+          </p>
+          <p className="text-2xl font-black text-[#1c5946] mt-1">
+            ${collectedShop.toFixed(2)}
+          </p>
+          <p className="text-[11px] text-[#666666] mt-0.5">Pagos verificados</p>
         </div>
 
-        {/* Gráfico de barras semanal (Igual a image__-jp41.png) */}
-        <div className="border border-[#f0f0f0] bg-[#fafafa] p-4">
-          <p className="text-xs font-extrabold mb-3">Actividad de ventas por día</p>
-          <div className="grid grid-cols-7 gap-2 items-end h-28 pt-2">
-            {[1, 2, 3, 4, 5, 6, 0].map((dayIdx) => {
-              const val = dailyTotals[dayIdx];
-              const heightPct = Math.max(12, Math.round((val / maxDaily) * 100));
-              return (
-                <div key={dayIdx} className="flex flex-col items-center gap-1 h-full justify-end">
-                  <span className="text-[9px] font-bold text-[#666666]">
-                    ${val.toFixed(0)}
-                  </span>
-                  <div
-                    className="w-full max-w-[34px] bg-[#e89bb9] hover:bg-[#d97ea2] transition-all rounded-t"
-                    style={{ height: `${heightPct}%` }}
-                  />
-                  <span className="text-[10px] font-bold text-[#444444]">
-                    {weekDays[dayIdx]}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
+        <div className="border border-[#eaeaea] bg-[#fff8e6] p-4">
+          <p className="text-[10px] font-extrabold uppercase text-[#8a5a00]">
+            Falta por Cobrar
+          </p>
+          <p className="text-2xl font-black text-[#8a5a00] mt-1">
+            ${pendingCollect.toFixed(2)}
+          </p>
+          <p className="text-[11px] text-[#666666] mt-0.5">Saldo pendiente</p>
+        </div>
+
+        <div className="border border-[#eaeaea] bg-[#d8ecfa]/30 p-4">
+          <p className="text-[10px] font-extrabold uppercase text-[#1e4e79]">
+            Artículos en Catálogo
+          </p>
+          <p className="text-2xl font-black text-[#1e4e79] mt-1">{shopItems.length}</p>
+          <p className="text-[11px] text-[#666666] mt-0.5">En stock y publicados</p>
         </div>
       </div>
-
 
       {msg && (
         <div className="bg-[#d7f3ea] border border-[#68b89e] text-[#1c5946] p-3 text-xs font-bold flex items-center gap-2">
@@ -264,16 +213,14 @@ const [imgUrl, setImgUrl] = useState("");
       )}
 
       <div className="border border-[#eaeaea] bg-[#fafafa] p-5 space-y-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <h3 className="text-sm font-extrabold uppercase tracking-wider flex items-center gap-1.5">
-              <Camera className="w-4 h-4 text-[#e89bb9]" />
-              <span>Avatares Circulares de Grupos e Idols (Buscador Pocamarket)</span>
-            </h3>
-            <p className="text-[11px] text-[#666666] mt-0.5">
-              Toca cualquier círculo para asignar o cambiar su foto de perfil en la tienda.
-            </p>
-          </div>
+        <div>
+          <h3 className="text-sm font-extrabold uppercase tracking-wider flex items-center gap-1.5">
+            <Camera className="w-4 h-4 text-[#e89bb9]" />
+            <span>Avatares Circulares de Grupos e Idols (Buscador Pocamarket)</span>
+          </h3>
+          <p className="text-[11px] text-[#666666] mt-0.5">
+            Toca cualquier círculo para asignar o subir su foto de perfil en la tienda.
+          </p>
         </div>
 
         <div className="space-y-1.5">
@@ -335,9 +282,9 @@ const [imgUrl, setImgUrl] = useState("");
         {editingAvatar && (
           <form
             onSubmit={handleSaveAvatar}
-            className="bg-white border border-[#e89bb9] p-3.5 flex flex-col sm:flex-row items-center gap-3 text-xs"
+            className="bg-white border border-[#e89bb9] p-3.5 flex flex-wrap items-center gap-3 text-xs"
           >
-            <span className="font-extrabold text-[#7a2648] whitespace-nowrap">
+            <span className="font-extrabold text-[#7a2648]">
               Avatar para {editingAvatar.name}:
             </span>
             <input
@@ -345,24 +292,23 @@ const [imgUrl, setImgUrl] = useState("");
               required
               value={editingAvatar.url}
               onChange={(e) => setEditingAvatar({ ...editingAvatar, url: e.target.value })}
-              placeholder="Pega aquí la URL de la foto redonda..."
-              className="flex-1 w-full border border-[#dcdcdc] px-3 py-1.5"
+              placeholder="URL o sube de galería..."
+              className="flex-1 min-w-[180px] border border-[#dcdcdc] px-3 py-1.5"
             />
-            <div className="flex gap-2">
-              <button
-                type="submit"
-                className="bg-[#141414] text-white font-bold uppercase px-4 py-1.5"
-              >
-                Guardar Avatar
-              </button>
-              <button
-                type="button"
-                onClick={() => setEditingAvatar(null)}
-                className="border border-[#dcdcdc] px-3 py-1.5"
-              >
-                Cancelar
-              </button>
-            </div>
+            <PhotoUploader
+              label="Subir foto"
+              onUploaded={(url) => setEditingAvatar({ ...editingAvatar, url })}
+            />
+            <button type="submit" className="bg-[#141414] text-white font-bold uppercase px-4 py-1.5">
+              Guardar
+            </button>
+            <button
+              type="button"
+              onClick={() => setEditingAvatar(null)}
+              className="border border-[#dcdcdc] px-3 py-1.5"
+            >
+              Cancelar
+            </button>
           </form>
         )}
       </div>
@@ -407,7 +353,7 @@ const [imgUrl, setImgUrl] = useState("");
             />
             <input
               type="text"
-              placeholder="Idol(s) separados por coma (ej: Jake, Jungwon)"
+              placeholder="Idol(s) (ej: Jake, Jungwon)"
               value={member}
               onChange={(e) => setMember(e.target.value)}
               className="bg-white border border-[#dcdcdc] px-3 py-2"
@@ -453,14 +399,20 @@ const [imgUrl, setImgUrl] = useState("");
             className="w-full bg-white border border-[#dcdcdc] px-3 py-2"
           />
 
-          <input
-            type="url"
-            required
-            placeholder="Foto principal URL"
-            value={image}
-            onChange={(e) => setImage(e.target.value)}
-            className="w-full bg-white border border-[#dcdcdc] px-3 py-2"
-          />
+          <div className="space-y-2">
+            <input
+              type="url"
+              required
+              placeholder="Foto principal URL o sube de galería"
+              value={imgUrl}
+              onChange={(e) => setImgUrl(e.target.value)}
+              className="w-full bg-white border border-[#dcdcdc] px-3 py-2"
+            />
+            <PhotoUploader
+              label="Subir foto del producto de mi galería"
+              onUploaded={(url) => setImgUrl(url)}
+            />
+          </div>
 
           <label className="flex items-center gap-2 pt-1 font-bold text-[#1e4e79]">
             <input
@@ -468,7 +420,7 @@ const [imgUrl, setImgUrl] = useState("");
               checked={isMultiSet}
               onChange={(e) => setIsMultiSet(e.target.checked)}
             />
-            <span>Este producto es un Set con múltiples variantes / integrantes</span>
+            <span>Este producto es un Set con múltiples variantes</span>
           </label>
 
           {isMultiSet && (
@@ -543,10 +495,10 @@ const [imgUrl, setImgUrl] = useState("");
         <div className="lg:col-span-7 space-y-3">
           <h3 className="text-sm font-extrabold uppercase flex items-center gap-1.5">
             <Users className="w-4 h-4 text-[#68b89e]" />
-            <span>Orden Cronológico de Pedidos ({claims.length})</span>
+            <span>Orden Cronológico de Pedidos ({shopClaims.length})</span>
           </h3>
           <div className="border border-[#eaeaea] divide-y divide-[#eaeaea] bg-white max-h-[65vh] overflow-y-auto">
-            {claims.map((c) => (
+            {shopClaims.map((c) => (
               <div
                 key={c.id}
                 className="p-3.5 text-xs flex items-center justify-between gap-3"
@@ -571,7 +523,7 @@ const [imgUrl, setImgUrl] = useState("");
                     </p>
                   </div>
                 </div>
-                <span className="font-extrabold">${c.totalPrice.toFixed(2)}</span>
+                <span className="font-extrabold">${Number(c.totalPrice || 0).toFixed(2)}</span>
               </div>
             ))}
           </div>
