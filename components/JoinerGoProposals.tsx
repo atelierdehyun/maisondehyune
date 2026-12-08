@@ -156,7 +156,7 @@ export default function JoinerGoProposals({
           <span>{submitting ? "Publicando..." : "Proponer GO"}</span>
         </button>
       </form>
-// --- FIN BLOQUE 1 ---
+
       {authNotice && (
         <div className="bg-[#f9d8e6]/50 border border-[#e89bb9] px-4 py-3 rounded-xl flex flex-wrap items-center justify-between gap-2 text-xs text-[#7a2648]">
           <span>
