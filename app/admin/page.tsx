@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-const [povPickerOpen, setPovPickerOpen] = useState(false);
 import Link from "next/link";
 import { onAuthStateChanged, User } from "firebase/auth";
 import { doc, updateDoc, increment } from "firebase/firestore";
@@ -48,6 +47,7 @@ export default function AdminDashboardPage() {
   const [selectedJoinerId, setSelectedJoinerId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState("");
   const [povPickerOpen, setPovPickerOpen] = useState(false);
+
   useEffect(() => {
     const unsub = onAuthStateChanged(firebaseAuth, async (user) => {
       setAuthUser(user);
@@ -158,7 +158,6 @@ export default function AdminDashboardPage() {
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-8 py-8 space-y-6">
-      {/* Encabezado limpio estilo editorial pastel */}
       <div className="border-b border-[#eaeaea] pb-5 flex flex-wrap items-center justify-between gap-4">
         <div>
           <span className="badge-pink text-[10px] font-extrabold uppercase tracking-widest px-2.5 py-0.5">
@@ -207,8 +206,7 @@ export default function AdminDashboardPage() {
             </div>
           )}
         </div>
-
-      {/* 4 Tarjetas resumen pastel arriba */}
+      </div>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
         <button
           type="button"
@@ -254,7 +252,6 @@ export default function AdminDashboardPage() {
         </button>
       </div>
 
-      {/* Pestañas principales del Admin */}
       <div className="flex flex-wrap gap-2 border-b border-[#eaeaea] pb-4">
         {[
           { id: "payments", label: `Comprobar Pagos (${pendingPaymentsCount})`, icon: Receipt },
