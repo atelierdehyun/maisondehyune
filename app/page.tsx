@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import JoinerGoProposals from "@/components/JoinerGoProposals";
 import Link from "next/link";
 import {
   ChevronLeft,
@@ -313,6 +314,10 @@ export default function HomePage() {
               <ArrowRight className="w-4 h-4" />
             </Link>
           </div>
+             <section className="max-w-7xl mx-auto px-4 sm:px-8 py-12 border-t border-[#eaeaea]">
+     <JoinerGoProposals joinerName="Joiner" joinerCode="HYU" />
+   </section>
+
 
           <div className="bg-[#fafafa] border border-[#eaeaea] p-8 text-center space-y-3">
             <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#7a2648] bg-[#f9d8e6] px-3 py-1 rounded-full">
