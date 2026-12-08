@@ -42,7 +42,7 @@ import {
 } from "lucide-react";
 import AdminSiteEditor from "@/components/AdminSiteEditor";
 
-const ADMIN_EMAILS = ["heily280610@gmail.com"];
+const ADMIN_EMAILS = ["liahwang1852@gmail.com"];
 
 type AdminTab = "pagos" | "claims" | "envios" | "gos" | "tienda" | "propuestas" | "sitio";
 
