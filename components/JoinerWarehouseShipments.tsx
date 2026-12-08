@@ -67,10 +67,13 @@ export default function JoinerWarehouseShipments({
     );
   };
 
-  const handleRequestShipment = async (e: React.FormEvent) => {
+    const handleRequestShipment = async (e: React.FormEvent) => {
     e.preventDefault();
     const user = firebaseAuth.currentUser;
-    if (!user) return;
+    if (!user) {
+      setFeedback("Debes iniciar sesión para solicitar el envío.");
+      return;
+    }
 
     if (selectedIds.length === 0 && !externalItemsDesc.trim()) {
       setFeedback("Selecciona al menos un artículo de tu bodega o detalla tus ítems externos.");
@@ -109,20 +112,30 @@ export default function JoinerWarehouseShipments({
         }),
       });
 
-      const data = await res.json();
+      const rawText = await res.text();
+      let data: any = {};
+      try {
+        data = rawText ? JSON.parse(rawText) : {};
+      } catch {}
+
       if (!res.ok) {
-        setFeedback(data.error || "No se pudo crear la solicitud de envío.");
+        setFeedback(data.error || `Error al enviar (${res.status}). Intenta de nuevo.`);
       } else {
         setFeedback("¡Solicitud de envío registrada! Ya aparece en la bandeja de Admin ♡");
         setStep(1);
         setSelectedIds([]);
         setExternalItemsDesc("");
-        await onSuccess();
+        try {
+          await onSuccess();
+        } catch {}
       }
+    } catch (err: any) {
+      setFeedback(err?.message || "Error de conexión al confirmar envío.");
     } finally {
       setSubmitting(false);
     }
   };
+
   return (
     <div className="space-y-6">
       <div className="border border-[#eaeaea] bg-white p-5 flex flex-wrap items-center justify-between gap-4">
