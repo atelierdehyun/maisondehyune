@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import JoinerGoProposals from "@/components/JoinerGoProposals";
 import Link from "next/link";
 import {
@@ -15,36 +15,6 @@ import {
   Clock,
   Heart,
 } from "lucide-react";
-
-const EDITORIAL_CARDS = [
-  {
-    id: 1,
-    tag: "GO ABIERTO · CIERRA PRONTO",
-    tagStyle: "badge-pink",
-    title: "Stray Kids — SKZOO Magic School & Merch Oficial ♡",
-    subtitle: "Preorden directa desde JYP Shop Corea · Cupos limitados por integrante",
-    image: "https://postimg.cc",
-    href: "/gos",
-  },
-  {
-    id: 2,
-    tag: "EN STOCK ECUADOR · ENTREGA INMEDIATA",
-    tagStyle: "badge-mint",
-    title: "Photocards POBs y Lucky Draws listos para envío ♡",
-    subtitle: "Disponibles hoy mismo en bodega Quito · Despacho en 24-48h",
-    image: "https://postimg.cc",
-    href: "/tienda",
-  },
-  {
-    id: 3,
-    tag: "PROXY EN COREA · PEDIDOS A MEDIDA",
-    tagStyle: "badge-sky",
-    title: "¿Buscas algo en Weverse, Bunjang o Musinsa? Lo traemos por ti",
-    subtitle: "Cotización personalizada sin complicaciones · Consolidación en Corea",
-    image: "https://postimg.cc",
-    href: "/proxy",
-  },
-];
 
 const FEATURED_GROUPS = [
   { code: "SKZ", name: "Stray Kids", accent: "hover:border-[#e89bb9]" },
@@ -63,6 +33,59 @@ const FEATURED_GROUPS = [
 
 export default function HomePage() {
   const [activeSlide, setActiveSlide] = useState(0);
+  const [liveGoImage, setLiveGoImage] = useState("");
+  const [liveShopImage, setLiveShopImage] = useState("");
+
+  useEffect(() => {
+    fetch("/api/gos", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        const firstGo = (d?.gos || []).find((g: any) => g.coverImage);
+        if (firstGo?.coverImage) setLiveGoImage(firstGo.coverImage);
+      })
+      .catch(() => {});
+
+    fetch("/api/shop", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        const firstShop = (d?.items || []).find((i: any) => i.image);
+        if (firstShop?.image) setLiveShopImage(firstShop.image);
+      })
+      .catch(() => {});
+  }, []);
+
+  const EDITORIAL_CARDS = [
+    {
+      id: 1,
+      tag: "GO ABIERTO · CIERRA PRONTO",
+      tagStyle: "badge-pink",
+      title: "Group Orders Oficiales & Preórdenes Corea ♡",
+      subtitle: "Preorden directa desde Weverse, JYP Shop y Makestar · Cupos limitados",
+      image: liveGoImage,
+      fallbackBg: "from-[#f9d8e6] via-[#fcebf2] to-[#e89bb9]/60",
+      href: "/gos",
+    },
+    {
+      id: 2,
+      tag: "EN STOCK ECUADOR · ENTREGA INMEDIATA",
+      tagStyle: "badge-mint",
+      title: "Photocards POBs y Lucky Draws listos para envío ♡",
+      subtitle: "Disponibles hoy mismo en bodega Ecuador · Despacho rápido",
+      image: liveShopImage,
+      fallbackBg: "from-[#d7f3ea] via-[#ebf9f4] to-[#68b89e]/50",
+      href: "/tienda",
+    },
+    {
+      id: 3,
+      tag: "PROXY EN COREA · PEDIDOS A MEDIDA",
+      tagStyle: "badge-sky",
+      title: "¿Buscas algo en Weverse, Bunjang o Musinsa? Lo traemos por ti",
+      subtitle: "Cotización personalizada sin complicaciones · Consolidación en Corea",
+      image: "",
+      fallbackBg: "from-[#d8ecfa] via-[#eef6fc] to-[#6ba5d6]/55",
+      href: "/proxy",
+    },
+  ];
 
   const nextSlide = () => {
     setActiveSlide((prev) => (prev + 1) % EDITORIAL_CARDS.length);
@@ -74,25 +97,36 @@ export default function HomePage() {
 
   return (
     <div className="bg-white text-[#141414]">
-      {/* 1. CARRUSEL EDITORIAL DE 3 COLUMNAS (ESTILO KRAZZY) */}
+      {/* 1. CARRUSEL EDITORIAL DE 3 COLUMNAS */}
       <section className="max-w-7xl mx-auto px-4 sm:px-8 pt-6 pb-12 relative">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
           {EDITORIAL_CARDS.map((card, idx) => (
             <Link
               key={card.id}
               href={card.href}
-              className={`group relative overflow-hidden border border-[#eaeaea] bg-[#fafafa] aspect-[4/5] flex flex-col justify-end ${
+              className={`group relative overflow-hidden border border-[#eaeaea] bg-gradient-to-br ${card.fallbackBg} aspect-[4/5] flex flex-col justify-end ${
                 idx !== activeSlide ? "hidden md:flex" : "flex"
               }`}
             >
-              <img
-                src={card.image}
-                alt={card.title}
-                className="absolute inset-0 w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500"
+              {card.image && (
+                <img
+                  src={card.image}
+                  alt={card.title}
+                  onError={(e) => {
+                    (e.currentTarget as HTMLImageElement).style.display = "none";
+                  }}
+                  className="absolute inset-0 w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500"
+                />
+              )}
+              <div
+                className={`absolute inset-0 ${
+                  card.image
+                    ? "bg-gradient-to-t from-black/75 via-black/25 to-transparent"
+                    : "bg-gradient-to-t from-[#141414]/70 via-transparent to-transparent"
+                }`}
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent" />
 
-              <div className="absolute top-4 left-4">
+              <div className="absolute top-4 left-4 z-10">
                 <span
                   className={`${card.tagStyle} text-[10px] font-bold uppercase tracking-widest px-2.5 py-1`}
                 >
@@ -104,7 +138,7 @@ export default function HomePage() {
                 <h2 className="text-lg sm:text-xl font-bold leading-snug mb-1.5 group-hover:underline">
                   {card.title}
                 </h2>
-                <p className="text-xs text-white/85 line-clamp-2">{card.subtitle}</p>
+                <p className="text-xs text-white/90 line-clamp-2">{card.subtitle}</p>
               </div>
             </Link>
           ))}
@@ -130,8 +164,6 @@ export default function HomePage() {
           </button>
         </div>
       </section>
-
-      {/* 2. FLUJO DE 4 PASOS (COREA -> BODEGA ECUADOR -> TU PUERTA) */}
       <section className="border-y border-[#eaeaea] bg-[#fafafa]/60 py-12">
         <div className="max-w-7xl mx-auto px-4 sm:px-8">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between mb-10 gap-3">
@@ -226,7 +258,6 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* 3. BANNER DE COTIZACIÓN RÁPIDA PROXY (ESTILO KRAZZY QUICK QUOTE) */}
       <section className="max-w-7xl mx-auto px-4 sm:px-8 py-12">
         <div className="border border-[#eaeaea] bg-gradient-to-r from-[#fafafa] via-[#d8ecfa]/25 to-[#f9d8e6]/25 p-7 sm:p-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
           <div className="space-y-2 max-w-xl">
@@ -257,8 +288,6 @@ export default function HomePage() {
           </Link>
         </div>
       </section>
-
-      {/* 4. EXPLORAR POR GRUPO (ESTILO BEST BRANDS DE KRAZZY) */}
       <section className="max-w-7xl mx-auto px-4 sm:px-8 py-6">
         <div className="flex items-end justify-between mb-6">
           <div>
@@ -294,7 +323,10 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* 5. VITRINA PREVIEW: GOs ABIERTOS Y STOCK EN ECUADOR */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-8 py-12 border-t border-[#eaeaea]">
+        <JoinerGoProposals joinerName="Joiner" joinerCode="HYU" />
+      </section>
+
       <section className="max-w-7xl mx-auto px-4 sm:px-8 py-14 space-y-14">
         <div>
           <div className="flex items-end justify-between mb-6 border-b border-[#eaeaea] pb-4">
@@ -314,10 +346,6 @@ export default function HomePage() {
               <ArrowRight className="w-4 h-4" />
             </Link>
           </div>
-             <section className="max-w-7xl mx-auto px-4 sm:px-8 py-12 border-t border-[#eaeaea]">
-     <JoinerGoProposals joinerName="Joiner" joinerCode="HYU" />
-   </section>
-
 
           <div className="bg-[#fafafa] border border-[#eaeaea] p-8 text-center space-y-3">
             <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#7a2648] bg-[#f9d8e6] px-3 py-1 rounded-full">
@@ -368,7 +396,7 @@ export default function HomePage() {
               Todo lo disponible aquí ya se encuentra en Ecuador listo para enviarse o
               guardarse en tu bodega. Guarda tus favoritas en tu Wishlist.
             </p>
-            <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
+            <div className="pt-2 flex flex-wrap justify-center gap-3">
               <Link
                 href="/tienda"
                 className="inline-flex items-center gap-2 bg-[#141414] text-white text-xs font-bold uppercase tracking-widest px-6 py-3 hover:bg-[#333333] transition-colors"
