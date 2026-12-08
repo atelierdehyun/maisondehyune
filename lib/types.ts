@@ -143,13 +143,14 @@ export function getWarehouseDaysLeft(arrivedAt?: string): {
   };
 }
 
-/** Genera enlace directo de WhatsApp para Ecuador */
-export function buildWhatsAppUrl(phone: string, message: string): string {
-  const digits = phone.replace(/\D/g, '');
-  const normalized = digits.startsWith('0')
-    ? `593${digits.slice(1)}`
-    : digits.startsWith('593')
-    ? digits
-    : `593${digits}`;
-  return `https://wa.me{normalized}?text=${encodeURIComponent(message)}`;
+export function buildWhatsAppUrl(phone: string, text?: string): string {
+  let digits = String(phone || "").replace(/\D/g, "");
+  if (digits.startsWith("09") && digits.length === 10) {
+    digits = "593" + digits.slice(1);
+  } else if (digits.startsWith("9") && digits.length === 9) {
+    digits = "593" + digits;
+  }
+  const base = digits ? `https://wa.me{digits}` : "https://wa.me";
+  return text ? `${base}?text=${encodeURIComponent(text)}` : base;
 }
+
