@@ -51,7 +51,8 @@ export default function HomePage() {
         const [siteCfg, resGos, resShop] = await Promise.all([
           fetchSiteSettings(),
           fetch("/api/public/gos", { cache: "no-store" }),
-          fetch("/api/public/shop", { cache: "no-store" }),
+          fetch("/api/datos-reales", { cache: "no-store" }),
+
         ]);
 
         if (!mounted) return;
