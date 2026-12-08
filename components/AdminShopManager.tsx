@@ -40,7 +40,7 @@ export default function AdminShopManager({
   const [lineType, setLineType] = useState<"original" | "fanmade">("original");
   const [group, setGroup] = useState("Stray Kids");
   const [member, setMember] = useState("");
-  const [category, setCategory] = useState<"Photocard" | "Set" | "Merch" | "Álbum">("Photocard");
+  const [category, setCategory] = useState<"Photocard" | "Set" | "Merch" | "Álbum">("Set");
   const [title, setTitle] = useState("");
   const [price, setPrice] = useState("");
   const [stock, setStock] = useState("1");
@@ -315,10 +315,15 @@ export default function AdminShopManager({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         <form
           onSubmit={handleCreateProduct}
-          className="lg:col-span-5 border border-[#eaeaea] bg-[#fafafa] p-6 space-y-3 text-xs"
+          className="lg:col-span-6 border border-[#eaeaea] bg-[#fafafa] p-6 space-y-4 text-xs"
         >
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-extrabold uppercase">Publicar en Tienda</h3>
+          <div className="flex items-center justify-between border-b border-[#eaeaea] pb-3">
+            <div>
+              <h3 className="text-sm font-extrabold uppercase">Publicar en Tienda (Shop)</h3>
+              <p className="text-[11px] text-[#666666]">
+                Sube una unidad suelta o un Set con múltiples opciones (PC, llavero, combo...).
+              </p>
+            </div>
             <div className="flex gap-1">
               <button
                 type="button"
@@ -343,141 +348,201 @@ export default function AdminShopManager({
           </div>
 
           <div className="grid grid-cols-2 gap-3">
-            <input
-              type="text"
-              required
-              placeholder="Grupo (ej: ENHYPEN)"
-              value={group}
-              onChange={(e) => setGroup(e.target.value)}
-              className="bg-white border border-[#dcdcdc] px-3 py-2"
-            />
-            <input
-              type="text"
-              placeholder="Idol(s) (ej: Jake, Jungwon)"
-              value={member}
-              onChange={(e) => setMember(e.target.value)}
-              className="bg-white border border-[#dcdcdc] px-3 py-2"
-            />
+            <div>
+              <label className="block font-bold mb-1">Grupo</label>
+              <input
+                type="text"
+                required
+                placeholder="Ej: ENHYPEN"
+                value={group}
+                onChange={(e) => setGroup(e.target.value)}
+                className="w-full bg-white border border-[#dcdcdc] px-3 py-2"
+              />
+            </div>
+            <div>
+              <label className="block font-bold mb-1">Idol(s) (separados por coma)</label>
+              <input
+                type="text"
+                placeholder="Ej: Sunghoon o Jake, Jungwon"
+                value={member}
+                onChange={(e) => setMember(e.target.value)}
+                className="w-full bg-white border border-[#dcdcdc] px-3 py-2"
+              />
+            </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-3">
-            <select
-              value={category}
-              onChange={(e) => setCategory(e.target.value as any)}
-              className="bg-white border border-[#dcdcdc] px-2 py-2"
-            >
-              <option value="Photocard">Photocard</option>
-              <option value="Set">Set</option>
-              <option value="Merch">Merch</option>
-              <option value="Álbum">Álbum</option>
-            </select>
-            <input
-              type="number"
-              step="0.01"
-              required
-              placeholder="Precio $"
-              value={price}
-              onChange={(e) => setPrice(e.target.value)}
-              className="bg-white border border-[#dcdcdc] px-3 py-2"
-            />
-            <input
-              type="number"
-              required
-              placeholder="Stock"
-              value={stock}
-              onChange={(e) => setStock(e.target.value)}
-              className="bg-white border border-[#dcdcdc] px-3 py-2"
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block font-bold mb-1">Tipo</label>
+              <select
+                value={category}
+                onChange={(e) => setCategory(e.target.value as any)}
+                className="w-full bg-white border border-[#dcdcdc] px-2 py-2"
+              >
+                <option value="Set">Set (PCs / Items)</option>
+                <option value="Photocard">Photocard</option>
+                <option value="Merch">Merch / Llavero</option>
+                <option value="Álbum">Álbum</option>
+              </select>
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block font-bold mb-1">Nombre general del Set o Ítem</label>
+              <input
+                type="text"
+                required
+                placeholder="Ej: Set Sunghoon Romance: Untold"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                className="w-full bg-white border border-[#dcdcdc] px-3 py-2"
+              />
+            </div>
           </div>
 
-          <input
-            type="text"
-            required
-            placeholder="Título (ej: Romance: Untold POB Set)"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            className="w-full bg-white border border-[#dcdcdc] px-3 py-2"
-          />
-
-          <div className="space-y-2">
-            <input
-              type="url"
-              required
-              placeholder="Foto principal URL o sube de galería"
-              value={imgUrl}
-              onChange={(e) => setImgUrl(e.target.value)}
-              className="w-full bg-white border border-[#dcdcdc] px-3 py-2"
-            />
-            <PhotoUploader
-              label="Subir foto del producto de mi galería"
-              onUploaded={(url) => setImgUrl(url)}
-            />
+          <div className="space-y-2 border-t border-[#eaeaea] pt-3">
+            <label className="block font-bold">Foto principal de portada</label>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="url"
+                required
+                placeholder="URL o sube de galería..."
+                value={imgUrl}
+                onChange={(e) => setImgUrl(e.target.value)}
+                className="flex-1 min-w-[180px] bg-white border border-[#dcdcdc] px-3 py-2"
+              />
+              <PhotoUploader
+                label="Subir foto portada"
+                onUploaded={(url) => setImgUrl(url)}
+              />
+            </div>
           </div>
 
-          <label className="flex items-center gap-2 pt-1 font-bold text-[#1e4e79]">
+          <label className="flex items-center gap-2 pt-1 font-extrabold text-[#7a2648] cursor-pointer">
             <input
               type="checkbox"
               checked={isMultiSet}
               onChange={(e) => setIsMultiSet(e.target.checked)}
+              className="w-4 h-4 accent-[#e89bb9]"
             />
-            <span>Este producto es un Set con múltiples variantes</span>
+            <span>Publicar varias opciones dentro de este Set (ej: 1 PC, 1 Llavero, PC + Llavero)</span>
           </label>
-
-          {isMultiSet && (
-            <div className="space-y-2 border-t border-[#eaeaea] pt-2">
+          {!isMultiSet ? (
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block font-bold mb-1">Precio ($ USD)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  required
+                  placeholder="Ej: 8.00"
+                  value={price}
+                  onChange={(e) => setPrice(e.target.value)}
+                  className="w-full bg-white border border-[#dcdcdc] px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="block font-bold mb-1">Stock disponible</label>
+                <input
+                  type="number"
+                  required
+                  placeholder="1"
+                  value={stock}
+                  onChange={(e) => setStock(e.target.value)}
+                  className="w-full bg-white border border-[#dcdcdc] px-3 py-2"
+                />
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-3 border-t border-[#eaeaea] pt-3">
               {setOptions.map((opt, idx) => (
-                <div key={idx} className="grid grid-cols-12 gap-1.5 bg-white p-2 border border-[#eaeaea]">
-                  <input
-                    type="text"
-                    placeholder="Integrante / Opción"
-                    value={opt.label}
-                    onChange={(e) => {
-                      const copy = [...setOptions];
-                      copy[idx].label = e.target.value;
-                      setSetOptions(copy);
-                    }}
-                    className="col-span-5 border border-[#dcdcdc] px-2 py-1"
-                  />
-                  <input
-                    type="number"
-                    step="0.01"
-                    placeholder="Precio"
-                    value={opt.price}
-                    onChange={(e) => {
-                      const copy = [...setOptions];
-                      copy[idx].price = e.target.value;
-                      setSetOptions(copy);
-                    }}
-                    className="col-span-3 border border-[#dcdcdc] px-2 py-1"
-                  />
-                  <input
-                    type="number"
-                    placeholder="Stock"
-                    value={opt.stock}
-                    onChange={(e) => {
-                      const copy = [...setOptions];
-                      copy[idx].stock = e.target.value;
-                      setSetOptions(copy);
-                    }}
-                    className="col-span-2 border border-[#dcdcdc] px-2 py-1"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setSetOptions(setOptions.filter((_, i) => i !== idx))}
-                    className="col-span-2 text-red-500 flex justify-center items-center"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                <div key={idx} className="bg-white p-3 border border-[#eaeaea] space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-extrabold text-[#7a2648]">
+                      Opción #{idx + 1} del Set
+                    </span>
+                    {setOptions.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => setSetOptions(setOptions.filter((_, i) => i !== idx))}
+                        className="text-red-500 text-[11px] font-bold flex items-center gap-1"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Quitar</span>
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-12 gap-2">
+                    <input
+                      type="text"
+                      required
+                      placeholder="Nombre (ej: 1 PC / 1 Llavero / PC + Llavero)"
+                      value={opt.label}
+                      onChange={(e) => {
+                        const copy = [...setOptions];
+                        copy[idx].label = e.target.value;
+                        setSetOptions(copy);
+                      }}
+                      className="col-span-6 border border-[#dcdcdc] px-2.5 py-1.5"
+                    />
+                    <input
+                      type="number"
+                      step="0.01"
+                      required
+                      placeholder="Precio $"
+                      value={opt.price}
+                      onChange={(e) => {
+                        const copy = [...setOptions];
+                        copy[idx].price = e.target.value;
+                        setSetOptions(copy);
+                      }}
+                      className="col-span-3 border border-[#dcdcdc] px-2.5 py-1.5"
+                    />
+                    <input
+                      type="number"
+                      required
+                      placeholder="Stock"
+                      value={opt.stock}
+                      onChange={(e) => {
+                        const copy = [...setOptions];
+                        copy[idx].stock = e.target.value;
+                        setSetOptions(copy);
+                      }}
+                      className="col-span-3 border border-[#dcdcdc] px-2.5 py-1.5"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="url"
+                      placeholder="Foto individual opcional (si no, usa la portada)"
+                      value={opt.image}
+                      onChange={(e) => {
+                        const copy = [...setOptions];
+                        copy[idx].image = e.target.value;
+                        setSetOptions(copy);
+                      }}
+                      className="flex-1 min-w-[150px] border border-[#dcdcdc] px-2.5 py-1.5"
+                    />
+                    <PhotoUploader
+                      label="Foto opción"
+                      onUploaded={(url) => {
+                        const copy = [...setOptions];
+                        copy[idx].image = url;
+                        setSetOptions(copy);
+                      }}
+                    />
+                  </div>
                 </div>
               ))}
+
               <button
                 type="button"
                 onClick={() =>
                   setSetOptions([...setOptions, { label: "", price: "", stock: "1", image: "" }])
                 }
-                className="text-[11px] font-bold underline flex items-center gap-1"
+                className="bg-white border border-[#141414] px-3 py-1.5 text-[11px] font-bold flex items-center gap-1"
               >
-                <Plus className="w-3 h-3" />
+                <Plus className="w-3.5 h-3.5" />
                 <span>Añadir otra opción al Set</span>
               </button>
             </div>
@@ -488,44 +553,53 @@ export default function AdminShopManager({
             disabled={saving}
             className="w-full bg-[#141414] text-white font-bold uppercase py-3"
           >
-            {saving ? "Guardando..." : "Publicar en Tienda"}
+            {saving ? "Guardando..." : "Publicar en Tienda ♡"}
           </button>
         </form>
 
-        <div className="lg:col-span-7 space-y-3">
+        <div className="lg:col-span-6 space-y-3">
           <h3 className="text-sm font-extrabold uppercase flex items-center gap-1.5">
             <Users className="w-4 h-4 text-[#68b89e]" />
             <span>Orden Cronológico de Pedidos ({shopClaims.length})</span>
           </h3>
-          <div className="border border-[#eaeaea] divide-y divide-[#eaeaea] bg-white max-h-[65vh] overflow-y-auto">
-            {shopClaims.map((c) => (
-              <div
-                key={c.id}
-                className="p-3.5 text-xs flex items-center justify-between gap-3"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <img
-                    src={c.itemImage}
-                    alt={c.itemTitle}
-                    className="w-10 h-12 object-contain border border-[#eaeaea] bg-[#fafafa]"
-                  />
-                  <div className="min-w-0">
-                    <button
-                      type="button"
-                      onClick={() => onOpenJoiner(c.userId)}
-                      className="font-extrabold text-[#1e4e79] hover:underline"
-                    >
-                      {c.joinerCode} · {c.joinerName}
-                    </button>
-                    <p className="truncate text-[#333333]">{c.itemTitle}</p>
-                    <p className="text-[10px] text-[#888888]">
-                      {new Date(c.createdAt).toLocaleString("es-EC")}
-                    </p>
+          <div className="border border-[#eaeaea] divide-y divide-[#eaeaea] bg-white max-h-[72vh] overflow-y-auto">
+            {shopClaims.map((c) => {
+              const parsedDate = new Date(c.createdAt);
+              const dateLabel = isNaN(parsedDate.getTime())
+                ? "Pedido registrado"
+                : parsedDate.toLocaleDateString("es-EC", {
+                    day: "2-digit",
+                    month: "short",
+                    year: "numeric",
+                  });
+
+              return (
+                <div
+                  key={c.id}
+                  className="p-3.5 text-xs flex items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <img
+                      src={c.itemImage}
+                      alt={c.itemTitle}
+                      className="w-10 h-12 object-contain border border-[#eaeaea] bg-[#fafafa]"
+                    />
+                    <div className="min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => onOpenJoiner(c.userId)}
+                        className="font-extrabold text-[#1e4e79] hover:underline"
+                      >
+                        {c.joinerCode} · {c.joinerName}
+                      </button>
+                      <p className="truncate text-[#333333]">{c.itemTitle}</p>
+                      <p className="text-[10px] text-[#888888]">{dateLabel}</p>
+                    </div>
                   </div>
+                  <span className="font-extrabold">${Number(c.totalPrice || 0).toFixed(2)}</span>
                 </div>
-                <span className="font-extrabold">${Number(c.totalPrice || 0).toFixed(2)}</span>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       </div>
