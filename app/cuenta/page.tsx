@@ -1,889 +1,569 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import JoinerClaimsGrouped from "@/components/JoinerClaimsGrouped";
-import PhotoUploader from "@/components/PhotoUploader";
-import JoinerPaymentModal from "@/components/JoinerPaymentModal";
 import Link from "next/link";
+import { onAuthStateChanged, signInWithPopup, signOut, User } from "firebase/auth";
+import { firebaseAuth, googleProvider } from "@/lib/firebaseClient";
+import type { JoinerProfile, ClaimRecord, ShipmentRequest } from "@/lib/types";
+import JoinerClaimsGrouped from "@/components/JoinerClaimsGrouped";
+import JoinerPaymentModal from "@/components/JoinerPaymentModal";
+import JoinerWarehouseShipments from "@/components/JoinerWarehouseShipments";
+import JoinerGoProposals from "@/components/JoinerGoProposals";
 import {
-  onAuthStateChanged,
-  signInWithEmailAndPassword,
-  createUserWithEmailAndPassword,
-  GoogleAuthProvider,
-  signInWithPopup,
-  signOut,
-  User,
-} from "firebase/auth";
-import { collection, query, where, getDocs } from "firebase/firestore";
-import { firebaseAuth, firebaseDb } from "@/lib/firebaseClient";
-import {
-  JoinerProfile,
-  ClaimRecord,
-  SHIPPING_RATES,
-  ShippingZone,
-  getWarehouseDaysLeft,
-} from "@/lib/types";
-import {
+  LayoutGrid,
   ShoppingBag,
+  Package,
+  Sparkles,
+  User as UserIcon,
+  Receipt,
+  Repeat,
+  LogOut,
   Copy,
   Check,
-  Shield,
-  CreditCard,
-  Truck,
   AlertCircle,
-  Send,
-  ArrowRightLeft,
-  LogOut,
-  Sparkles,
-  CheckCircle2,
-  Clock,
+  Eye,
 } from "lucide-react";
 
-export default function CuentaPage() {
+type JoinerTab = "inicio" | "compras" | "bodega" | "propuestas" | "datos";
+
+export default function JoinerDeskPage() {
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<JoinerProfile | null>(null);
   const [claims, setClaims] = useState<ClaimRecord[]>([]);
+  const [shipments, setShipments] = useState<ShipmentRequest[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const [isRegisterMode, setIsRegisterMode] = useState(false);
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [name, setName] = useState("");
-  const [whatsapp, setWhatsapp] = useState("");
-  const [authError, setAuthError] = useState("");
+  const [activeTab, setActiveTab] = useState<JoinerTab>("inicio");
+  const [povUid, setPovUid] = useState<string | null>(null);
 
-  const [showBanks, setShowBanks] = useState(false);
-  const [activeModal, setActiveModal] = useState<"payment" | "shipment" | "transfer" | null>(null);
-  const [selectedClaimIds, setSelectedClaimIds] = useState<string[]>([]);
+  // Registro inicial si es joiner nueva
+  const [regName, setRegName] = useState("");
+  const [regWhatsapp, setRegWhatsapp] = useState("");
+  const [savingProfile, setSavingProfile] = useState(false);
 
-  const [receiptNumber, setReceiptNumber] = useState("");
-  const [payerName, setPayerName] = useState("");
-  const [paymentAmount, setPaymentAmount] = useState("");
-  const [isInstallment, setIsInstallment] = useState(false);
-  const [receiptImageUrl, setReceiptImageUrl] = useState("");
-  const [actionMessage, setActionMessage] = useState("");
+  // Modales
+  const [showPayModal, setShowPayModal] = useState(false);
+  const [transferClaimId, setTransferClaimId] = useState<string | null>(null);
+  const [targetJoinerCode, setTargetJoinerCode] = useState("");
+  const [transferring, setTransferring] = useState(false);
 
-  const [shipZone, setShipZone] = useState<ShippingZone>("Quito");
-  const [waitForAll, setWaitForAll] = useState(false);
-  const [sharedWithCode, setSharedWithCode] = useState("");
-  const [recipientName, setRecipientName] = useState("");
-  const [cedula, setCedula] = useState("");
-  const [shipPhone, setShipPhone] = useState("");
-  const [shipAddress, setShipAddress] = useState("");
-  const [shipNotes, setShipNotes] = useState("");
+  const [copiedCode, setCopiedCode] = useState(false);
+  const [bannerMsg, setBannerMsg] = useState("");
 
-  const [transferClaimId, setTransferClaimId] = useState("");
-  const [transferTargetCode, setTransferTargetCode] = useState("");
+  useEffect(() => {
+    const paramPov =
+      typeof window !== "undefined"
+        ? new URLSearchParams(window.location.search).get("pov")
+        : null;
+    setPovUid(paramPov);
 
-      useEffect(() => {
     const unsub = onAuthStateChanged(firebaseAuth, async (user) => {
       setAuthUser(user);
       if (user) {
-        await loadJoinerData(user);
+        setRegName(user.displayName || "");
+        await loadJoinerData(user, paramPov);
       } else {
         setProfile(null);
         setClaims([]);
+        setShipments([]);
       }
       setLoading(false);
     });
     return () => unsub();
   }, []);
 
-  const loadJoinerData = async (user: User) => {
+  const loadJoinerData = async (user: User, customPov?: string | null) => {
     const token = await user.getIdToken();
-          const povParam =
-        typeof window !== "undefined"
-          ? new URLSearchParams(window.location.search).get("pov")
-          : null;
-      const res = await fetch(
-        povParam ? `/api/joiner?povUid=${encodeURIComponent(povParam)}` : "/api/joiner",
-        {
-          headers: { Authorization: `Bearer ${token}` },
-          cache: "no-store",
-        }
-      );
+    const url = customPov
+      ? `/api/joiner?povUid=${encodeURIComponent(customPov)}`
+      : "/api/joiner";
 
-    const data = await res.json();
-    if (data.profile) {
-      setProfile(data.profile);
+    const [resJoiner, resShip] = await Promise.all([
+      fetch(url, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" }),
+      fetch("/api/shipments", {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: "no-store",
+      }),
+    ]);
+
+    if (resJoiner.ok) {
+      const data = await resJoiner.json();
+      setProfile(data.profile || null);
+      setClaims(data.claims || []);
     }
-    if (Array.isArray(data.claims)) {
-      setClaims(data.claims);
+    if (resShip.ok) {
+      const sData = await resShip.json();
+      setShipments(sData.shipments || []);
     }
   };
 
-
-  const handleEmailAuth = async (e: React.FormEvent) => {
+  const handleCompleteProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    setAuthError("");
+    if (!authUser) return;
+    setSavingProfile(true);
     try {
-      if (isRegisterMode) {
-        if (!name.trim() || !whatsapp.trim()) {
-          setAuthError("Ingresa tu nombre completo y tu WhatsApp.");
-          return;
-        }
-        const cred = await createUserWithEmailAndPassword(firebaseAuth, email, password);
-        const token = await cred.user.getIdToken();
-        await fetch("/api/joiner", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({ name, whatsapp }),
-        });
-        await loadJoinerData(cred.user);
-      } else {
-        await signInWithEmailAndPassword(firebaseAuth, email, password);
+      const token = await authUser.getIdToken();
+      const res = await fetch("/api/joiner", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ name: regName.trim(), whatsapp: regWhatsapp.trim() }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setProfile(data.profile);
       }
-    } catch (err: any) {
-      setAuthError(err?.message || "No se pudo iniciar sesión. Revisa tus datos.");
+    } finally {
+      setSavingProfile(false);
     }
   };
 
-  const handleGoogleLogin = async () => {
-    setAuthError("");
-    try {
-      const provider = new GoogleAuthProvider();
-      await signInWithPopup(firebaseAuth, provider);
-    } catch (err: any) {
-      setAuthError("Error al conectar con Google.");
-    }
-  };
-
-  const handleCompleteGoogleProfile = async (e: React.FormEvent) => {
+  const handleTransferClaim = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!authUser || !name.trim() || !whatsapp.trim()) return;
-    const token = await authUser.getIdToken();
-    await fetch("/api/joiner", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({ name, whatsapp }),
-    });
-    await loadJoinerData(authUser);
+    if (!authUser || !transferClaimId || !targetJoinerCode.trim()) return;
+    setTransferring(true);
+    try {
+      const token = await authUser.getIdToken();
+      const res = await fetch("/api/claims/transfer", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          claimId: transferClaimId,
+          targetJoinerCode: targetJoinerCode.trim().toUpperCase(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setBannerMsg(data.error || "No se pudo transferir el ítem.");
+      } else {
+        setBannerMsg("¡Ítem cedido correctamente! ♡");
+        setTransferClaimId(null);
+        setTargetJoinerCode("");
+        await loadJoinerData(authUser, povUid);
+      }
+    } finally {
+      setTransferring(false);
+    }
   };
-
-  const shopDebt = claims
-    .filter((c) => c.source === "shop" && c.status !== "Abandonado")
-    .reduce((acc, c) => acc + Math.max(0, c.totalPrice - c.amountPaid), 0);
-
-  const goDebt = claims
-    .filter((c) => c.source === "go" && c.status !== "Abandonado")
-    .reduce((acc, c) => acc + Math.max(0, c.totalPrice - c.amountPaid), 0);
-
-  const urgentItems = claims.filter(
-    (c) =>
-      (c.status === "Pendiente de pago" || c.status === "Pagado parcial") &&
-      c.totalPrice > c.amountPaid
-  );
-
   if (loading) {
     return (
-      <div className="min-h-[60vh] flex items-center justify-center text-xs uppercase tracking-widest text-[#888888]">
-        Cargando tu espacio en hyuneatelier...
+      <div className="max-w-6xl mx-auto px-6 py-24 text-center text-xs uppercase tracking-widest text-[#888888]">
+        Cargando tu Joiner Desk...
       </div>
     );
   }
+
   if (!authUser) {
     return (
-      <div className="max-w-md mx-auto px-4 py-16">
-        <div className="border border-[#eaeaea] bg-white p-8 space-y-6">
-          <div className="text-center space-y-1.5">
-            <span className="badge-pink text-[10px] font-bold uppercase tracking-widest px-2.5 py-0.5">
-              JOINER DESK · ECUADOR
-            </span>
-                  {typeof window !== "undefined" &&
-        new URLSearchParams(window.location.search).get("pov") && (
-          <div className="bg-[#141414] text-white px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+      <div className="max-w-md mx-auto px-6 py-24 text-center space-y-5">
+        <span className="badge-pink text-[10px] font-extrabold uppercase px-3 py-1">
+          JOINER DESK · HYUNEATELIER
+        </span>
+        <h1 className="text-3xl font-extrabold tracking-tight">Tu cuenta de Joiner ♡</h1>
+        <p className="text-xs text-[#666666] leading-relaxed">
+          Inicia sesión con Google para revisar tus Group Orders, compras en Tienda, registrar
+          comprobantes y consolidar tus envíos en bodega.
+        </p>
+        <button
+          type="button"
+          onClick={() => signInWithPopup(firebaseAuth, googleProvider)}
+          className="w-full bg-[#141414] hover:bg-[#333333] text-white text-xs font-extrabold uppercase tracking-wider py-3.5"
+        >
+          Continuar con Google
+        </button>
+      </div>
+    );
+  }
+
+  if (!profile && !povUid) {
+    return (
+      <div className="max-w-md mx-auto px-6 py-16 space-y-5">
+        <div className="border border-[#eaeaea] bg-white p-6 space-y-4">
+          <span className="badge-mint text-[10px] font-extrabold uppercase px-2.5 py-0.5">
+            PASO ÚNICO DE BIENVENIDA
+          </span>
+          <h1 className="text-2xl font-extrabold">Activa tu código HYU ♡</h1>
+          <p className="text-xs text-[#666666]">
+            Registra tu nombre y WhatsApp para generar tu código único de joiner y vincular tus
+            pedidos.
+          </p>
+          <form onSubmit={handleCompleteProfile} className="space-y-3 text-xs">
+            <div>
+              <label className="block font-bold mb-1">Tu nombre completo</label>
+              <input
+                type="text"
+                required
+                value={regName}
+                onChange={(e) => setRegName(e.target.value)}
+                className="w-full border border-[#dcdcdc] px-3 py-2.5"
+              />
+            </div>
+            <div>
+              <label className="block font-bold mb-1">Número de WhatsApp</label>
+              <input
+                type="tel"
+                required
+                placeholder="Ej: 0991234567"
+                value={regWhatsapp}
+                onChange={(e) => setRegWhatsapp(e.target.value)}
+                className="w-full border border-[#dcdcdc] px-3 py-2.5"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={savingProfile}
+              className="w-full bg-[#141414] text-white font-extrabold uppercase py-3"
+            >
+              {savingProfile ? "Creando código..." : "Generar mi código HYU ♡"}
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
+  const totalPending = claims.reduce(
+    (acc, c) => acc + Math.max(0, c.totalPrice - c.amountPaid),
+    0
+  );
+  const warehouseCount = claims.filter(
+    (c) =>
+      c.status !== "Enviado" &&
+      (c.amountPaid >= c.totalPrice || c.status.toLowerCase() === "pagado")
+  ).length;
+  const urgentItems = claims.filter((c) => c.totalPrice - c.amountPaid > 0);
+  const transferItem = claims.find((c) => c.id === transferClaimId) || null;
+
+  const navItems: Array<{ id: JoinerTab; label: string; icon: any; badge?: number }> = [
+    { id: "inicio", label: "Inicio", icon: LayoutGrid },
+    { id: "compras", label: "Mis Compras y GOs", icon: ShoppingBag, badge: claims.length },
+    { id: "bodega", label: "Bodega & Envíos", icon: Package, badge: warehouseCount },
+    { id: "propuestas", label: "Propuestas de GO", icon: Sparkles },
+    { id: "datos", label: "Mis Datos", icon: UserIcon },
+  ];
+  return (
+    <div className="max-w-[1400px] mx-auto px-4 sm:px-6 py-6 space-y-5">
+      {povUid && (
+        <div className="bg-[#141414] text-white px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="flex items-center gap-2">
+            <Eye className="w-4 h-4 text-[#f9d8e6]" />
             <span>
-              <strong>MODO POV ADMIN:</strong> Estás viendo exactamente la cuenta de{" "}
-              <strong className="text-[#f9d8e6]">{profile?.name || "esta joiner"}</strong>.
+              <strong>MODO POV ADMIN:</strong> Viendo el Joiner Desk de{" "}
+              <strong className="text-[#f9d8e6]">{profile?.name || povUid}</strong>
             </span>
-            <Link href="/admin" className="bg-[#f9d8e6] text-[#7a2648] font-extrabold px-3 py-1">
-              ← Volver a Admin
-            </Link>
-          </div>
-        )}
+          </span>
+          <Link href="/admin" className="bg-[#f9d8e6] text-[#7a2648] font-extrabold px-3 py-1">
+            ← Volver a mi Panel Admin
+          </Link>
+        </div>
+      )}
 
-            <h1 className="text-2xl font-extrabold tracking-tight pt-1">
-              {isRegisterMode ? "Crear Cuenta de Joiner ♡" : "Iniciar Sesión ♡"}
-            </h1>
-            <p className="text-xs text-[#666666]">
-              {isRegisterMode
-                ? "Recibirás tu código único HYU-XXX al instante."
-                : "Accede a tus GOs, pagos, bodega y envíos."}
-            </p>
+      {bannerMsg && (
+        <div className="bg-[#d7f3ea] border border-[#68b89e] text-[#1c5946] px-4 py-3 text-xs font-bold">
+          {bannerMsg}
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <aside className="lg:col-span-3 border border-[#eaeaea] bg-[#fafafa] p-5 space-y-5">
+          <div className="flex items-center gap-3 border-b border-[#eaeaea] pb-4">
+            <div className="w-12 h-12 rounded-full bg-[#f9d8e6] border border-[#e89bb9] text-[#7a2648] font-black text-lg flex items-center justify-center flex-shrink-0">
+              {(profile?.name || authUser.email || "J").charAt(0).toUpperCase()}
+            </div>
+            <div className="min-w-0">
+              <p className="text-sm font-extrabold truncate">
+                {profile?.name || authUser.displayName || "Joiner"} ♡
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard.writeText(profile?.joinerCode || "");
+                  setCopiedCode(true);
+                  setTimeout(() => setCopiedCode(false), 1800);
+                }}
+                className="text-[11px] font-bold text-[#7a2648] flex items-center gap-1 mt-0.5"
+              >
+                <span>{profile?.joinerCode || "HYU"}</span>
+                {copiedCode ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+              </button>
+            </div>
           </div>
 
-          {authError && (
-            <div className="bg-[#f9d8e6]/50 text-[#7a2648] text-xs p-3 border border-[#f9d8e6]">
-              {authError}
+          <nav className="space-y-1 text-xs">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveTab(item.id)}
+                  className={`w-full px-3 py-2.5 flex items-center justify-between transition-colors ${
+                    active
+                      ? "bg-[#f9d8e6] text-[#7a2648] font-extrabold"
+                      : "text-[#444444] hover:bg-white font-semibold"
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Icon className="w-4 h-4" />
+                    <span>{item.label}</span>
+                  </span>
+                  {typeof item.badge === "number" && item.badge > 0 && (
+                    <span className="bg-white border border-[#eaeaea] text-[10px] font-extrabold px-2 py-0.5 rounded-full">
+                      {item.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+
+          <div className="border-t border-[#eaeaea] pt-3 space-y-2 text-xs">
+            <button
+              type="button"
+              onClick={() => setShowPayModal(true)}
+              className="w-full bg-[#141414] hover:bg-[#333333] text-white font-extrabold uppercase py-2.5 flex items-center justify-center gap-1.5"
+            >
+              <Receipt className="w-3.5 h-3.5" />
+              <span>Registrar Pago</span>
+            </button>
+
+            {!povUid && (
+              <button
+                type="button"
+                onClick={() => signOut(firebaseAuth)}
+                className="w-full text-[#777777] hover:text-[#141414] py-2 font-bold flex items-center justify-center gap-1.5"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Cerrar sesión</span>
+              </button>
+            )}
+          </div>
+        </aside>
+
+        <main className="lg:col-span-9 space-y-6">
+          {activeTab === "inicio" && (
+            <div className="space-y-6">
+              <div className="border border-[#eaeaea] bg-white p-6 flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <span className="badge-pink text-[10px] font-extrabold uppercase px-2.5 py-0.5">
+                    JOINER DESK · HYUNEATELIER
+                  </span>
+                  <h1 className="text-2xl font-extrabold mt-1">
+                    ¡Hola, {profile?.name || "Joiner"}! ♡
+                  </h1>
+                  <p className="text-xs text-[#666666]">
+                    Aquí tienes el resumen de tus artículos, saldo pendiente y bodega lista para
+                    enviar.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setShowPayModal(true)}
+                  className="bg-[#e89bb9] hover:bg-[#dc83a6] text-white text-xs font-extrabold uppercase px-5 py-3 flex items-center gap-2"
+                >
+                  <Receipt className="w-4 h-4" />
+                  <span>Registrar Pago / Abono</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+                <div className="border border-[#eaeaea] bg-[#f9d8e6]/30 p-4">
+                  <p className="text-[11px] font-bold text-[#7a2648]">Saldo pendiente</p>
+                  <p className="text-2xl font-black text-[#7a2648] mt-1">
+                    ${totalPending.toFixed(2)}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("compras")}
+                  className="border border-[#eaeaea] bg-white p-4 text-left hover:border-[#141414]"
+                >
+                  <p className="text-[11px] font-bold text-[#555555]">Artículos totales</p>
+                  <p className="text-2xl font-black mt-1">{claims.length}</p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("bodega")}
+                  className="border border-[#eaeaea] bg-[#d7f3ea]/35 p-4 text-left hover:border-[#68b89e]"
+                >
+                  <p className="text-[11px] font-bold text-[#1c5946]">Listos en Bodega</p>
+                  <p className="text-2xl font-black text-[#1c5946] mt-1">{warehouseCount}</p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("bodega")}
+                  className="border border-[#eaeaea] bg-[#d8ecfa]/35 p-4 text-left hover:border-[#6ba5d6]"
+                >
+                  <p className="text-[11px] font-bold text-[#1e4e79]">Envíos solicitados</p>
+                  <p className="text-2xl font-black text-[#1e4e79] mt-1">{shipments.length}</p>
+                </button>
+              </div>
+
+              {urgentItems.length > 0 && (
+                <div className="border border-[#f9d8e6] bg-[#f9d8e6]/20 p-5 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-extrabold uppercase text-[#7a2648] flex items-center gap-1.5">
+                      <AlertCircle className="w-4 h-4" />
+                      <span>Tienes {urgentItems.length} ítem(s) con saldo pendiente</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowPayModal(true)}
+                      className="text-xs font-extrabold underline text-[#7a2648]"
+                    >
+                      Pagar ahora →
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <JoinerClaimsGrouped
+                claims={claims}
+                onOpenTransfer={(id) => setTransferClaimId(id)}
+                onOpenPayment={() => setShowPayModal(true)}
+              />
+            </div>
+          )}
+          {activeTab === "compras" && (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between border-b border-[#eaeaea] pb-3">
+                <h2 className="text-xl font-extrabold">
+                  Mis Compras y Group Orders ({claims.length})
+                </h2>
+                <div className="flex gap-3 text-xs font-bold">
+                  <Link href="/gos" className="text-[#7a2648] hover:underline">
+                    + Unirme a un GO
+                  </Link>
+                  <Link href="/tienda" className="text-[#1c5946] hover:underline">
+                    + Ir a Tienda
+                  </Link>
+                </div>
+              </div>
+
+              <JoinerClaimsGrouped
+                claims={claims}
+                onOpenTransfer={(id) => setTransferClaimId(id)}
+                onOpenPayment={() => setShowPayModal(true)}
+              />
             </div>
           )}
 
-          <form onSubmit={handleEmailAuth} className="space-y-4">
-            {isRegisterMode && (
-              <>
-                <div>
-                  <label className="block text-[11px] font-bold uppercase tracking-wider mb-1">
-                    Nombre y Apellido
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="Ej: Camila Pérez"
-                    className="w-full border border-[#dcdcdc] px-3.5 py-2.5 text-sm focus:outline-none focus:border-[#6ba5d6]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-bold uppercase tracking-wider mb-1">
-                    Teléfono WhatsApp (Ecuador)
-                  </label>
-                  <input
-                    type="tel"
-                    required
-                    value={whatsapp}
-                    onChange={(e) => setWhatsapp(e.target.value)}
-                    placeholder="Ej: 0991234567"
-                    className="w-full border border-[#dcdcdc] px-3.5 py-2.5 text-sm focus:outline-none focus:border-[#6ba5d6]"
-                  />
-                </div>
-              </>
-            )}
-
-            <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider mb-1">
-                Correo Electrónico
-              </label>
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="tucorreo@ejemplo.com"
-                className="w-full border border-[#dcdcdc] px-3.5 py-2.5 text-sm focus:outline-none focus:border-[#6ba5d6]"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider mb-1">
-                Contraseña
-              </label>
-              <input
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                className="w-full border border-[#dcdcdc] px-3.5 py-2.5 text-sm focus:outline-none focus:border-[#6ba5d6]"
-              />
-            </div>
-
-            <button
-              type="submit"
-              className="w-full bg-[#f9d8e6] hover:bg-[#f2c4d8] text-[#7a2648] font-bold text-xs uppercase tracking-widest py-3.5 transition-colors"
-            >
-              {isRegisterMode ? "Registrarme y obtener mi código" : "Ingresar"}
-            </button>
-          </form>
-
-          <div className="relative flex py-1 items-center">
-            <div className="flex-grow border-t border-[#eaeaea]" />
-            <span className="flex-shrink mx-3 text-[10px] uppercase text-[#999999]">o</span>
-            <div className="flex-grow border-t border-[#eaeaea]" />
-          </div>
-
-          <button
-            type="button"
-            onClick={handleGoogleLogin}
-            className="w-full border border-[#dcdcdc] hover:border-[#141414] bg-white py-3 text-xs font-bold uppercase tracking-wider transition-colors"
-          >
-            Continuar con Google
-          </button>
-
-          <p className="text-center text-xs text-[#666666]">
-            {isRegisterMode ? "¿Ya tienes cuenta?" : "¿Aún no tienes código de joiner?"}{" "}
-            <button
-              type="button"
-              onClick={() => setIsRegisterMode(!isRegisterMode)}
-              className="font-bold text-[#141414] underline"
-            >
-              {isRegisterMode ? "Inicia sesión" : "Regístrate aquí"}
-            </button>
-          </p>
-        </div>
-      </div>
-    );
-  }
-  if (!profile) {
-    return (
-      <div className="max-w-md mx-auto px-4 py-16">
-        <form
-          onSubmit={handleCompleteGoogleProfile}
-          className="border border-[#eaeaea] bg-white p-8 space-y-4"
-        >
-          <span className="badge-mint text-[10px] font-bold uppercase px-2 py-0.5">
-            ÚLTIMO PASO
-          </span>
-          <h1 className="text-xl font-extrabold">Activa tu Código de Joiner ♡</h1>
-          <p className="text-xs text-[#666666]">
-            Necesitamos tu nombre y WhatsApp para asignarte tu código único HYU-XXX y
-            enviarte avisos de tus pedidos.
-          </p>
-          <div>
-            <label className="block text-[11px] font-bold uppercase mb-1">
-              Nombre Completo
-            </label>
-            <input
-              type="text"
-              required
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="w-full border border-[#dcdcdc] px-3 py-2 text-sm"
+          {activeTab === "bodega" && (
+            <JoinerWarehouseShipments
+              claims={claims}
+              shipments={shipments}
+              onSuccess={async () => {
+                if (authUser) await loadJoinerData(authUser, povUid);
+              }}
             />
-          </div>
-          <div>
-            <label className="block text-[11px] font-bold uppercase mb-1">
-              WhatsApp (Ecuador)
-            </label>
-            <input
-              type="tel"
-              required
-              value={whatsapp}
-              onChange={(e) => setWhatsapp(e.target.value)}
-              placeholder="0991234567"
-              className="w-full border border-[#dcdcdc] px-3 py-2 text-sm"
+          )}
+
+          {activeTab === "propuestas" && (
+            <JoinerGoProposals
+              joinerName={profile?.name || "Joiner"}
+              joinerCode={profile?.joinerCode || "HYU"}
             />
-          </div>
-          <button
-            type="submit"
-            className="w-full bg-[#141414] text-white text-xs font-bold uppercase tracking-widest py-3.5"
-          >
-            Generar mi código HYU
-          </button>
-        </form>
-      </div>
-    );
-  }
+          )}
 
-  return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-8 py-10 space-y-10">
-      <div className="border border-[#eaeaea] bg-[#fafafa] p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-        <div className="space-y-1.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="bg-[#141414] text-white text-xs font-extrabold px-3 py-1 tracking-wider">
-              {profile.joinerCode}
-            </span>
-            <span className="badge-mint text-[10px] font-bold uppercase px-2.5 py-1">
-              JOINER VERIFICADA
-            </span>
-            {profile.role === "admin" && (
-              <Link
-                href="/admin"
-                className="bg-[#f9d8e6] text-[#7a2648] text-[10px] font-extrabold uppercase px-3 py-1 flex items-center gap-1 hover:opacity-85"
-              >
-                <Shield className="w-3.5 h-3.5" />
-                <span>ABRIR PANEL DE ADMIN</span>
-              </Link>
-            )}
-          </div>
-
-          <h1 className="text-2xl sm:text-3xl font-extrabold pt-1">
-            Hola, {profile.name} ♡
-          </h1>
-          <p className="text-xs text-[#666666]">
-            {profile.email} · WhatsApp: <strong>{profile.whatsapp}</strong>
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            onClick={() => setShowBanks(!showBanks)}
-            className="border border-[#eaeaea] bg-white hover:border-[#141414] px-4 py-2.5 text-xs font-bold uppercase tracking-wider flex items-center gap-1.5"
-          >
-            <CreditCard className="w-4 h-4 text-[#6ba5d6]" />
-            <span>Datos Bancarios</span>
-          </button>
-
-          <button
-            onClick={() => {
-              setSelectedClaimIds(urgentItems.map((i) => i.id));
-              setActiveModal("payment");
-            }}
-            className="bg-[#f9d8e6] hover:bg-[#f2c4d8] text-[#7a2648] px-4 py-2.5 text-xs font-bold uppercase tracking-wider flex items-center gap-1.5"
-          >
-            <Sparkles className="w-4 h-4" />
-            <span>Registrar Pago</span>
-          </button>
-
-          <button
-            onClick={() => setActiveModal("shipment")}
-            className="bg-[#d7f3ea] hover:bg-[#c3eadc] text-[#1c5946] px-4 py-2.5 text-xs font-bold uppercase tracking-wider flex items-center gap-1.5"
-          >
-            <Truck className="w-4 h-4" />
-            <span>Solicitar Envío</span>
-          </button>
-
-          <button
-            onClick={() => signOut(firebaseAuth)}
-            className="p-2.5 border border-[#eaeaea] bg-white text-[#777777] hover:text-[#141414]"
-            title="Cerrar sesión"
-          >
-            <LogOut className="w-4 h-4" />
-          </button>
-        </div>
+          {activeTab === "datos" && (
+            <div className="border border-[#eaeaea] bg-white p-6 space-y-3 text-xs">
+              <h2 className="text-lg font-extrabold">Mis Datos de Joiner</h2>
+              <p><strong>Nombre:</strong> {profile?.name}</p>
+              <p><strong>Código único:</strong> {profile?.joinerCode}</p>
+              <p><strong>Correo:</strong> {profile?.email || authUser.email}</p>
+              <p><strong>WhatsApp:</strong> {profile?.whatsapp || "No registrado"}</p>
+            </div>
+          )}
+        </main>
       </div>
 
-      {showBanks && (
-        <div className="border border-[#d8ecfa] bg-[#d8ecfa]/20 p-6 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-          <div>
-            <p className="font-extrabold text-sm text-[#1e4e79]">Banco Pichincha · Ahorros</p>
-            <p className="mt-1">Cuenta: 0000000000 · Titular: Hyuneatelier</p>
-          </div>
-          <div>
-            <p className="font-extrabold text-sm text-[#1c5946]">
-              Banco Guayaquil / Produbanco · Ahorros
-            </p>
-            <p className="mt-1">Cuenta: 0000000000 · Titular: Hyuneatelier</p>
-          </div>
-        </div>
-      )}
-
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="border border-[#eaeaea] p-6">
-          <span className="badge-pink text-[10px] font-bold uppercase px-2 py-0.5">
-            SALDO PENDIENTE EN GOs
-          </span>
-          <p className="text-3xl font-extrabold mt-2">${goDebt.toFixed(2)}</p>
-          <p className="text-[11px] text-[#777777] mt-1">
-            Preórdenes y compras grupales en curso
-          </p>
-        </div>
-
-        <div className="border border-[#eaeaea] p-6">
-          <span className="badge-mint text-[10px] font-bold uppercase px-2 py-0.5">
-            SALDO PENDIENTE EN SHOP
-          </span>
-          <p className="text-3xl font-extrabold mt-2">${shopDebt.toFixed(2)}</p>
-          <p className="text-[11px] text-[#777777] mt-1">
-            Photocards y merch en stock Ecuador
-          </p>
-        </div>
-
-        <div className="border border-[#eaeaea] p-6">
-          <span className="badge-sky text-[10px] font-bold uppercase px-2 py-0.5">
-            RECARGOS / MULTAS ATRASO
-          </span>
-          <p className="text-3xl font-extrabold mt-2">
-            ${(profile.lateFees || 0).toFixed(2)}
-          </p>
-          <p className="text-[11px] text-[#777777] mt-1">
-            Acumulado por pagos fuera de fecha límite
-          </p>
-        </div>
-      </div>
-
-      {urgentItems.length > 0 && (
-        <div className="border border-[#f9d8e6] bg-[#f9d8e6]/20 p-5 space-y-3">
-          <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-[#7a2648]">
-            <AlertCircle className="w-4 h-4" />
-            <span>Tienes {urgentItems.length} ítem(s) con saldo pendiente por cubrir</span>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {urgentItems.map((item) => (
-              <div
-                key={item.id}
-                className="bg-white border border-[#eaeaea] p-3 flex items-center gap-3"
-              >
-                <img
-                  src={item.itemImage}
-                  alt={item.itemTitle}
-                  className="w-12 h-12 object-cover border border-[#eaeaea]"
-                />
-                <div className="min-w-0 flex-1">
-                  <p className="text-xs font-bold truncate">{item.itemTitle}</p>
-                  <p className="text-[11px] text-[#7a2648] font-semibold">
-                    Falta: ${(item.totalPrice - item.amountPaid).toFixed(2)}
-                  </p>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-            <div className="space-y-4">
-        <div className="flex items-center justify-between border-b border-[#eaeaea] pb-3">
-          <h2 className="text-xl font-bold flex items-center gap-2">
-            <ShoppingBag className="w-5 h-5 text-[#6ba5d6]" />
-            <span>Mis Compras y Group Orders ({claims.length})</span>
-          </h2>
-          <div className="flex gap-3 text-xs font-bold">
-            <Link href="/gos" className="text-[#6ba5d6] hover:underline">
-              + Unirme a un GO
-            </Link>
-            <Link href="/tienda" className="text-[#68b89e] hover:underline">
-              + Ir a la Tienda
-            </Link>
-          </div>
-        </div>
-
-        <JoinerClaimsGrouped
+      {showPayModal && (
+        <JoinerPaymentModal
           claims={claims}
-          onOpenTransfer={(id) => {
-            setTransferClaimId(id);
-            setActiveModal("transfer");
+          onClose={() => setShowPayModal(false)}
+          onSuccess={async () => {
+            if (authUser) await loadJoinerData(authUser, povUid);
           }}
-          onOpenPayment={() => setActiveModal("pay")}
         />
-      </div>
-   {activeModal === "pay" && (
-     <JoinerPaymentModal
-       claims={claims}
-       onClose={() => setActiveModal(null)}
-       onSuccess={async () => {
-         if (authUser) await loadJoinerData(authUser);
-       }}
-     />
-   )}
+      )}
 
-            {(activeModal === "pay" || activeModal === "payment") && (
-     <JoinerPaymentModal
-       claims={claims}
-       onClose={() => setActiveModal(null)}
-       onSuccess={async () => {
-         if (authUser) await loadJoinerData(authUser);
-       }}
-     />
-   )}
-
-      {(activeModal === "shipment" || activeModal === "transfer") && (
+      {transferItem && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-white border border-[#eaeaea] max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 space-y-4">
+          <div className="bg-white border border-[#eaeaea] max-w-md w-full p-6 space-y-4 text-xs">
             <div className="flex items-center justify-between border-b border-[#eaeaea] pb-3">
-              <h3 className="text-base font-extrabold uppercase tracking-wider">
-                {activeModal === "shipment" && "Solicitar Envío Ecuador"}
-                {activeModal === "transfer" && "Ceder Ítem a otra Joiner"}
+              <h3 className="text-sm font-extrabold uppercase flex items-center gap-1.5">
+                <Repeat className="w-4 h-4 text-[#e89bb9]" />
+                <span>Ceder Ítem a otra Joiner</span>
               </h3>
               <button
-                onClick={() => {
-                  setActiveModal(null);
-                  setActionMessage("");
-                }}
-                className="text-xs font-bold text-[#888888] hover:text-[#141414]"
+                type="button"
+                onClick={() => setTransferClaimId(null)}
+                className="font-bold text-[#888888]"
               >
-                CERRAR ✕
+                ✕
               </button>
             </div>
 
-            {actionMessage && (
-              <div className="bg-[#d7f3ea] text-[#1c5946] p-3 text-xs font-semibold flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4" />
-                <span>{actionMessage}</span>
+            <div className="bg-[#fafafa] border border-[#eaeaea] p-3 flex items-center justify-between text-center">
+              <div>
+                <p className="font-extrabold">{profile?.name}</p>
+                <p className="text-[10px] text-[#777777]">Cedente</p>
               </div>
-            )}
-
-            {activeModal === "payment" && (
-              <form
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  if (!authUser) return;
-                  const token = await authUser.getIdToken();
-                  const res = await fetch("/api/payments", {
-                    method: "POST",
-                    headers: {
-                      "Content-Type": "application/json",
-                      Authorization: `Bearer ${token}`,
-                    },
-                    body: JSON.stringify({
-                      receiptNumber,
-                      payerName,
-                      amount: Number(paymentAmount),
-                      isInstallment,
-                      claimIds: selectedClaimIds,
-                      receiptImage: receiptImageUrl,
-                    }),
-                  });
-                  const data = await res.json();
-                  if (!res.ok) {
-                    setActionMessage(`Error: ${data.error}`);
-                  } else {
-                    setActionMessage(
-                      "Comprobante enviado correctamente. Queda pendiente de aprobación."
-                    );
-                  }
-                }}
-                className="space-y-3 text-xs"
-              >
-                <div>
-                  <label className="font-bold block mb-1">
-                    Selecciona los ítems que cubre este pago:
-                  </label>
-                  <div className="max-h-32 overflow-y-auto border border-[#eaeaea] p-2 space-y-1.5">
-                    {urgentItems.map((it) => (
-                      <label key={it.id} className="flex items-center gap-2">
-                        <input
-                          type="checkbox"
-                          checked={selectedClaimIds.includes(it.id)}
-                          onChange={(e) => {
-                            if (e.target.checked) {
-                              setSelectedClaimIds([...selectedClaimIds, it.id]);
-                            } else {
-                              setSelectedClaimIds(
-                                selectedClaimIds.filter((id) => id !== it.id)
-                              );
-                            }
-                          }}
-                        />
-                        <span>
-                          {it.itemTitle} (Falta $
-                          {(it.totalPrice - it.amountPaid).toFixed(2)})
-                        </span>
-                      </label>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="font-bold block mb-1">
-                      N° de Comprobante (Único)
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={receiptNumber}
-                      onChange={(e) => setReceiptNumber(e.target.value)}
-                      placeholder="Ej: 09482716"
-                      className="w-full border border-[#dcdcdc] px-3 py-2"
-                    />
-                  </div>
-                  <div>
-                    <label className="font-bold block mb-1">Monto Transferido ($)</label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      required
-                      value={paymentAmount}
-                      onChange={(e) => setPaymentAmount(e.target.value)}
-                      placeholder="15.00"
-                      className="w-full border border-[#dcdcdc] px-3 py-2"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="font-bold block mb-1">
-                    Nombre de quien realizó la transferencia
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={payerName}
-                    onChange={(e) => setPayerName(e.target.value)}
-                    placeholder="Titular de la cuenta bancaria"
-                    className="w-full border border-[#dcdcdc] px-3 py-2"
-                  />
-                </div>
-
-                <div>
-                  <label className="font-bold block mb-1">
-                    Enlace o foto del comprobante
-                  </label>
-                  <input
-                    type="url"
-                    required
-                    value={receiptImageUrl}
-                    onChange={(e) => setReceiptImageUrl(e.target.value)}
-                    placeholder="https://..."
-                    className="w-full border border-[#dcdcdc] px-3 py-2"
-                  />
-                </div>
-
-                <label className="flex items-center gap-2 pt-1">
-                  <input
-                    type="checkbox"
-                    checked={isInstallment}
-                    onChange={(e) => setIsInstallment(e.target.checked)}
-                  />
-                  <span>Este pago corresponde a un abono parcial</span>
-                </label>
-
-                <button
-                  type="submit"
-                  className="w-full bg-[#141414] text-white font-bold uppercase tracking-widest py-3 flex items-center justify-center gap-2"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  <span>Enviar Comprobante</span>
-                </button>
-              </form>
-            )}
-            {activeModal === "shipment" && (
-              <form
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  if (!authUser) return;
-                  const token = await authUser.getIdToken();
-                  const res = await fetch("/api/shipments", {
-                    method: "POST",
-                    headers: {
-                      "Content-Type": "application/json",
-                      Authorization: `Bearer ${token}`,
-                    },
-                    body: JSON.stringify({
-                      claimIds: selectedClaimIds,
-                      waitForAll,
-                      zone: shipZone,
-                      shippingCost: SHIPPING_RATES[shipZone],
-                      sharedWithCode,
-                      recipientName,
-                      cedula,
-                      phone: shipPhone,
-                      address: shipAddress,
-                      notes: shipNotes,
-                    }),
-                  });
-                  if (res.ok) {
-                    setActionMessage("Solicitud de envío registrada correctamente.");
-                  }
-                }}
-                className="space-y-3 text-xs"
-              >
-                <div>
-                  <label className="font-bold block mb-1">Zona y Tarifa de Envío:</label>
-                  <select
-                    value={shipZone}
-                    onChange={(e) => setShipZone(e.target.value as ShippingZone)}
-                    className="w-full border border-[#dcdcdc] px-3 py-2"
-                  >
-                    <option value="Quito">Quito — $3.50</option>
-                    <option value="Provincia">Provincia — $6.50</option>
-                    <option value="Selva">Selva / Oriente — $7.50</option>
-                  </select>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <input
-                    type="text"
-                    required
-                    placeholder="Nombre completo quien retira"
-                    value={recipientName}
-                    onChange={(e) => setRecipientName(e.target.value)}
-                    className="border border-[#dcdcdc] px-3 py-2"
-                  />
-                  <input
-                    type="text"
-                    required
-                    placeholder="Cédula de identidad"
-                    value={cedula}
-                    onChange={(e) => setCedula(e.target.value)}
-                    className="border border-[#dcdcdc] px-3 py-2"
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <input
-                    type="tel"
-                    required
-                    placeholder="Teléfono de contacto"
-                    value={shipPhone}
-                    onChange={(e) => setShipPhone(e.target.value)}
-                    className="border border-[#dcdcdc] px-3 py-2"
-                  />
-                  <input
-                    type="text"
-                    placeholder="Código envío compartido (ej: HYU-012)"
-                    value={sharedWithCode}
-                    onChange={(e) => setSharedWithCode(e.target.value)}
-                    className="border border-[#dcdcdc] px-3 py-2"
-                  />
-                </div>
-
-                <input
-                  type="text"
-                  required
-                  placeholder="Dirección exacta (Ciudad, sector, calles, referencia)"
-                  value={shipAddress}
-                  onChange={(e) => setShipAddress(e.target.value)}
-                  className="w-full border border-[#dcdcdc] px-3 py-2"
-                />
-
-                <input
-                  type="text"
-                  placeholder="Notas especiales (opcional)"
-                  value={shipNotes}
-                  onChange={(e) => setShipNotes(e.target.value)}
-                  className="w-full border border-[#dcdcdc] px-3 py-2"
-                />
-
-                <label className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={waitForAll}
-                    onChange={(e) => setWaitForAll(e.target.checked)}
-                  />
-                  <span>Esperar a que lleguen todos mis ítems pendientes</span>
-                </label>
-
-                <button
-                  type="submit"
-                  className="w-full bg-[#141414] text-white font-bold uppercase tracking-widest py-3"
-                >
-                  Confirmar Solicitud de Envío (${SHIPPING_RATES[shipZone].toFixed(2)})
-                </button>
-              </form>
-            )}
-
-            {activeModal === "transfer" && (
-              <form
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  if (!authUser) return;
-                  const token = await authUser.getIdToken();
-                  const res = await fetch("/api/claims/transfer", {
-                    method: "POST",
-                    headers: {
-                      "Content-Type": "application/json",
-                      Authorization: `Bearer ${token}`,
-                    },
-                    body: JSON.stringify({
-                      claimId: transferClaimId,
-                      targetJoinerCode: transferTargetCode.trim().toUpperCase(),
-                    }),
-                  });
-                  const data = await res.json();
-                  setActionMessage(
-                    res.ok
-                      ? "Solicitud de cesión enviada. La otra joiner debe aceptarla."
-                      : `Error: ${data.error}`
-                  );
-                }}
-                className="space-y-3 text-xs"
-              >
-                <p className="text-[#666666]">
-                  Ingresa el código único de la joiner a quien cederás este ítem. El cambio
-                  se aplicará cuando ella lo acepte.
+              <span className="text-base font-black text-[#e89bb9]">⇄</span>
+              <div>
+                <p className="font-extrabold text-[#7a2648]">
+                  {targetJoinerCode || "Receptora"}
                 </p>
+                <p className="text-[10px] text-[#777777]">Código HYU</p>
+              </div>
+            </div>
+
+            <div className="border border-[#eaeaea] p-3 flex items-center gap-3">
+              <img
+                src={transferItem.itemImage}
+                alt={transferItem.itemTitle}
+                className="w-10 h-12 object-contain"
+              />
+              <div>
+                <p className="font-bold">{transferItem.itemTitle}</p>
+                <p className="text-[#7a2648] font-extrabold">
+                  ${transferItem.totalPrice.toFixed(2)} USD
+                </p>
+              </div>
+            </div>
+
+            <form onSubmit={handleTransferClaim} className="space-y-3">
+              <div>
+                <label className="block font-bold mb-1">
+                  Código HYU de la joiner que recibe este ítem:
+                </label>
                 <input
                   type="text"
                   required
-                  placeholder="Código de la joiner (Ej: HYU-005)"
-                  value={transferTargetCode}
-                  onChange={(e) => setTransferTargetCode(e.target.value)}
-                  className="w-full border border-[#dcdcdc] px-3 py-2 uppercase"
+                  placeholder="Ej: HYU-012"
+                  value={targetJoinerCode}
+                  onChange={(e) => setTargetJoinerCode(e.target.value)}
+                  className="w-full border border-[#dcdcdc] px-3 py-2 uppercase font-bold"
                 />
-                <button
-                  type="submit"
-                  className="w-full bg-[#141414] text-white font-bold uppercase tracking-widest py-3"
-                >
-                  Enviar Solicitud de Cesión
-                </button>
-              </form>
-            )}
+              </div>
+              <button
+                type="submit"
+                disabled={transferring}
+                className="w-full bg-[#141414] text-white font-extrabold uppercase py-3"
+              >
+                {transferring ? "Transfiriendo..." : "Confirmar cesión ♡"}
+              </button>
+            </form>
           </div>
         </div>
       )}
