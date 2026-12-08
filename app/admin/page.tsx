@@ -151,7 +151,7 @@ export default function AdminDashboardPage() {
     );
     setProposals(propSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })));
   };
-// --- FIN BLOQUE 1 ---
+
   const handleApprovePayment = async (pay: PaymentRecord) => {
     await updateDoc(doc(firebaseDb, "payments", pay.id), { status: "Aprobado" });
     await updateDoc(doc(firebaseDb, "users", pay.userId), {
@@ -306,7 +306,7 @@ export default function AdminDashboardPage() {
   }
 
   const pendingPayments = payments.filter((p) => p.status === "Pendiente");
-// --- FIN BLOQUE 2 ---
+
   return (
     <div className="bg-white text-[#141414] max-w-7xl mx-auto px-4 sm:px-8 py-10">
       <div className="border-b border-[#eaeaea] pb-6 mb-8 flex flex-wrap items-center justify-between gap-4">
@@ -510,7 +510,7 @@ export default function AdminDashboardPage() {
               </div>
             </div>
           )}
-// --- FIN BLOQUE 3A ---
+
           {activeTab === "envios" && (
             <div className="space-y-4">
               <h2 className="text-lg font-bold">Solicitudes de Despacho Nacional</h2>
@@ -696,7 +696,7 @@ export default function AdminDashboardPage() {
                   Publicar GO Ahora
                 </button>
               </form>
-// --- FIN BLOQUE 3B-1 ---
+
               <div className="space-y-4">
                 <h3 className="text-base font-bold">
                   GOs Activos y Sala Privada de Proofs
