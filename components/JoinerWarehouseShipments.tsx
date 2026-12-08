@@ -466,6 +466,12 @@ export default function JoinerWarehouseShipments({
               disabled={submitting}
               className="bg-[#141414] text-white font-extrabold uppercase px-6 py-3"
             >
+                        {feedback && (
+            <div className="bg-[#f9d8e6] border border-[#e89bb9] text-[#7a2648] px-4 py-2.5 text-xs font-bold">
+              {feedback}
+            </div>
+          )}
+
               {submitting ? "Enviando solicitud..." : "Confirmar solicitud de envío ♡"}
             </button>
           </div>
