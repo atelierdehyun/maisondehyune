@@ -61,9 +61,28 @@ export default function Navbar() {
 
   return (
     <header className="sticky top-0 z-50 bg-white/95 backdrop-blur-md border-b border-[#eaeaea]">
-      <div className="bg-[#f9d8e6] text-[#141414] text-[11px] sm:text-xs font-medium tracking-wide py-1.5 px-4 text-center overflow-hidden">
-        <p className="truncate">{topBarText}</p>
-      </div>
+         <div className="bg-[#f9d8e6] text-[#141414] text-[11px] sm:text-xs font-medium tracking-wide py-1.5 overflow-hidden">
+     <style>{`
+       @keyframes hyuneMarquee {
+         0% { transform: translateX(100%); }
+         100% { transform: translateX(-100%); }
+       }
+       .animate-hyune-marquee {
+         display: inline-block;
+         white-space: nowrap;
+         animation: hyuneMarquee 22s linear infinite;
+       }
+       .animate-hyune-marquee:hover {
+         animation-play-state: paused;
+       }
+     `}</style>
+     <div className="w-full overflow-hidden">
+       <p className="animate-hyune-marquee px-4">
+         {topBarText} &nbsp;&nbsp;&nbsp;✦&nbsp;&nbsp;&nbsp; {topBarText}
+       </p>
+     </div>
+   </div>
+
 
       <div className="max-w-7xl mx-auto px-4 sm:px-8 h-16 sm:h-20 flex items-center justify-between gap-4">
         <div className="flex items-center gap-3">
