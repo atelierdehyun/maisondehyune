@@ -9,6 +9,7 @@ import {
   saveSiteSettings,
   SiteSettings,
 } from "@/lib/siteSettings";
+import PhotoUploader from "@/components/PhotoUploader";
 import {
   Save,
   Plus,
@@ -18,17 +19,64 @@ import {
   Landmark,
   Type,
   FileText,
+  Star,
 } from "lucide-react";
+
+function resolveImage(obj: any): string {
+  if (!obj) return "";
+  return (
+    obj.coverImage ||
+    obj.imagen ||
+    obj.image ||
+    obj.imageUrl ||
+    obj.image_url ||
+    obj.foto ||
+    (Array.isArray(obj.images) ? obj.images[0] : "") ||
+    ""
+  );
+}
 
 export default function AdminSiteEditor() {
   const [form, setForm] = useState<SiteSettings>(DEFAULT_SITE_SETTINGS);
+  const [allGos, setAllGos] = useState<any[]>([]);
+  const [allShop, setAllShop] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [savedMsg, setSavedMsg] = useState(false);
+  const [savedMsg, setSavedMsg] = useState("");
 
   useEffect(() => {
-    fetchSiteSettings().then((data) => {
-      setForm(data);
+    Promise.all([
+      fetchSiteSettings(),
+      fetch("/api/public/gos", { cache: "no-store" }).then((r) => (r.ok ? r.json() : {})),
+      fetch("/api/public/shop", { cache: "no-store" }).then((r) => (r.ok ? r.json() : {})),
+    ]).then(([cfg, gData, sData]) => {
+      setForm(cfg);
+
+      const rawGos = Array.isArray(gData) ? gData : gData.gos || [];
+      const rawProds = Array.isArray(gData?.productos) ? gData.productos : [];
+      const enrichedGos = rawGos.map((g: any) => {
+        const directImg = resolveImage(g);
+        const childProd = rawProds.find((p: any) => String(p.go_id) === String(g.id));
+        return {
+          ...g,
+          _resolvedImg: directImg || resolveImage(childProd),
+          _resolvedTitle: g.title || g.nombre || "GO sin título",
+          _resolvedGroup: g.group || g.grupo || "",
+        };
+      });
+      setAllGos(enrichedGos);
+
+      const rawShop = Array.isArray(sData)
+        ? sData
+        : sData.items || sData.shopItems || sData.productos || [];
+      const enrichedShop = rawShop.map((it: any) => ({
+        ...it,
+        _resolvedImg: resolveImage(it),
+        _resolvedTitle: it.title || it.nombre || "Producto",
+        _resolvedGroup: it.group || it.grupo || "",
+      }));
+      setAllShop(enrichedShop);
+
       setLoading(false);
     });
   }, []);
@@ -37,6 +85,24 @@ export default function AdminSiteEditor() {
     const updated = [...form.heroSlides];
     updated[index] = { ...updated[index], [field]: value };
     setForm({ ...form, heroSlides: updated });
+  };
+
+  const toggleFeaturedGo = (id: string) => {
+    const current = form.featuredGoIds || [];
+    if (current.includes(id)) {
+      setForm({ ...form, featuredGoIds: current.filter((x) => x !== id) });
+    } else if (current.length < 5) {
+      setForm({ ...form, featuredGoIds: [...current, id] });
+    }
+  };
+
+  const toggleFeaturedShop = (id: string) => {
+    const current = form.featuredShopIds || [];
+    if (current.includes(id)) {
+      setForm({ ...form, featuredShopIds: current.filter((x) => x !== id) });
+    } else if (current.length < 5) {
+      setForm({ ...form, featuredShopIds: [...current, id] });
+    }
   };
 
   const updateBank = (index: number, field: keyof BankAccountConfig, value: string) => {
@@ -63,8 +129,10 @@ export default function AdminSiteEditor() {
   };
 
   const removeBankAccount = (index: number) => {
-    const updated = form.bankAccounts.filter((_, i) => i !== index);
-    setForm({ ...form, bankAccounts: updated });
+    setForm({
+      ...form,
+      bankAccounts: form.bankAccounts.filter((_, i) => i !== index),
+    });
   };
 
   const updateRule = (index: number, value: string) => {
@@ -81,18 +149,24 @@ export default function AdminSiteEditor() {
   };
 
   const removeRule = (index: number) => {
-    const updated = form.infoRulesList.filter((_, i) => i !== index);
-    setForm({ ...form, infoRulesList: updated });
+    setForm({
+      ...form,
+      infoRulesList: form.infoRulesList.filter((_, i) => i !== index),
+    });
   };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
-    setSavedMsg(false);
+    setSavedMsg("");
     try {
-      await saveSiteSettings(form);
-      setSavedMsg(true);
-      setTimeout(() => setSavedMsg(false), 4000);
+      const ok = await saveSiteSettings(form);
+      if (ok) {
+        setSavedMsg("¡Cambios guardados y publicados en toda la web! ♡");
+      } else {
+        setSavedMsg("Error al guardar. Verifica tu sesión de Admin.");
+      }
+      setTimeout(() => setSavedMsg(""), 5000);
     } finally {
       setSaving(false);
     }
@@ -104,7 +178,6 @@ export default function AdminSiteEditor() {
 
   return (
     <form onSubmit={handleSave} className="space-y-8 text-xs">
-      {/* 1. BANNERS HERO DE LA PORTADA */}
       <div className="border border-[#eaeaea] bg-white p-6 space-y-5">
         <div className="flex items-center gap-2 border-b border-[#eaeaea] pb-3">
           <ImageIcon className="w-4 h-4 text-[#e89bb9]" />
@@ -120,26 +193,11 @@ export default function AdminSiteEditor() {
                 Banner #{idx + 1}
               </p>
 
-              {slide.image && (
-                <div className="aspect-[16/9] w-full overflow-hidden border border-[#eaeaea] bg-white">
-                  <img
-                    src={slide.image}
-                    alt={`Preview ${idx + 1}`}
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-              )}
-
-              <div>
-                <label className="block font-bold mb-1">URL de la Foto (Link directo)</label>
-                <input
-                  type="text"
-                  value={slide.image}
-                  onChange={(e) => updateSlide(idx, "image", e.target.value)}
-                  placeholder="https://imgur.com..."
-                  className="w-full border border-[#dcdcdc] bg-white px-3 py-2"
-                />
-              </div>
+              <PhotoUploader
+                label={`Foto Banner #${idx + 1} (Galería o Link)`}
+                value={slide.image}
+                onChange={(url) => updateSlide(idx, "image", url)}
+              />
 
               <div>
                 <label className="block font-bold mb-1">Etiqueta superior (Tag)</label>
@@ -174,13 +232,98 @@ export default function AdminSiteEditor() {
           ))}
         </div>
       </div>
+      <div className="border border-[#eaeaea] bg-white p-6 space-y-6">
+        <div className="flex items-center gap-2 border-b border-[#eaeaea] pb-3">
+          <Star className="w-4 h-4 text-[#e89bb9]" />
+          <h3 className="text-sm font-extrabold uppercase tracking-wider">
+            2. Elegir qué GOs y qué Productos salen en la Portada (Máx. 5 cada uno)
+          </h3>
+        </div>
 
-      {/* 2. TEXTOS DE PORTADA Y BANNER PROXY */}
+        <div className="space-y-3">
+          <p className="font-bold text-[#7a2648]">
+            Group Orders destacados ({(form.featuredGoIds || []).length} / 5 seleccionados):
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-64 overflow-y-auto border border-[#eaeaea] p-3 bg-[#fafafa]">
+            {allGos.map((g) => {
+              const idStr = String(g.id);
+              const checked = (form.featuredGoIds || []).includes(idStr);
+              return (
+                <label
+                  key={idStr}
+                  className={`flex items-center gap-2.5 p-2 border bg-white cursor-pointer ${
+                    checked ? "border-[#e89bb9] bg-[#f9d8e6]/20" : "border-[#eaeaea]"
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => toggleFeaturedGo(idStr)}
+                  />
+                  {g._resolvedImg && (
+                    <img
+                      src={g._resolvedImg}
+                      alt=""
+                      className="w-9 h-9 object-cover flex-shrink-0 border border-[#eaeaea]"
+                    />
+                  )}
+                  <div className="min-w-0">
+                    <p className="font-bold truncate">{g._resolvedTitle}</p>
+                    <p className="text-[10px] text-[#777777] uppercase">
+                      {g._resolvedGroup} · {g.status}
+                    </p>
+                  </div>
+                </label>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="space-y-3">
+          <p className="font-bold text-[#1c5946]">
+            Productos de Tienda destacados ({(form.featuredShopIds || []).length} / 5 seleccionados):
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-64 overflow-y-auto border border-[#eaeaea] p-3 bg-[#fafafa]">
+            {allShop.map((it) => {
+              const idStr = String(it.id);
+              const checked = (form.featuredShopIds || []).includes(idStr);
+              return (
+                <label
+                  key={idStr}
+                  className={`flex items-center gap-2.5 p-2 border bg-white cursor-pointer ${
+                    checked ? "border-[#68b89e] bg-[#d7f3ea]/25" : "border-[#eaeaea]"
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => toggleFeaturedShop(idStr)}
+                  />
+                  {it._resolvedImg && (
+                    <img
+                      src={it._resolvedImg}
+                      alt=""
+                      className="w-9 h-9 object-cover flex-shrink-0 border border-[#eaeaea]"
+                    />
+                  )}
+                  <div className="min-w-0">
+                    <p className="font-bold truncate">{it._resolvedTitle}</p>
+                    <p className="text-[10px] text-[#777777]">
+                      ${Number(it.price || it.precio || 0).toFixed(2)} · Stock: {it.stock ?? 0}
+                    </p>
+                  </div>
+                </label>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
       <div className="border border-[#eaeaea] bg-white p-6 space-y-4">
         <div className="flex items-center gap-2 border-b border-[#eaeaea] pb-3">
           <Type className="w-4 h-4 text-[#6ba5d6]" />
           <h3 className="text-sm font-extrabold uppercase tracking-wider">
-            2. Textos de Portada y Banner Proxy
+            3. Textos de Portada y Banner Proxy
           </h3>
         </div>
 
@@ -256,13 +399,12 @@ export default function AdminSiteEditor() {
           </div>
         </div>
       </div>
-      {/* 3. CUENTAS BANCARIAS PARA TRANSFERENCIAS */}
       <div className="border border-[#eaeaea] bg-white p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#eaeaea] pb-3">
           <div className="flex items-center gap-2">
             <Landmark className="w-4 h-4 text-[#68b89e]" />
             <h3 className="text-sm font-extrabold uppercase tracking-wider">
-              3. Cuentas Bancarias (Ecuador)
+              4. Cuentas Bancarias (Ecuador)
             </h3>
           </div>
           <button
@@ -287,7 +429,6 @@ export default function AdminSiteEditor() {
                   type="text"
                   value={bank.bankName}
                   onChange={(e) => updateBank(idx, "bankName", e.target.value)}
-                  placeholder="Ej: Banco Pichincha"
                   className="w-full border border-[#dcdcdc] bg-white px-3 py-2"
                 />
               </div>
@@ -298,7 +439,6 @@ export default function AdminSiteEditor() {
                   type="text"
                   value={bank.accountType}
                   onChange={(e) => updateBank(idx, "accountType", e.target.value)}
-                  placeholder="Ej: Ahorros / Corriente"
                   className="w-full border border-[#dcdcdc] bg-white px-3 py-2"
                 />
               </div>
@@ -309,7 +449,6 @@ export default function AdminSiteEditor() {
                   type="text"
                   value={bank.accountNumber}
                   onChange={(e) => updateBank(idx, "accountNumber", e.target.value)}
-                  placeholder="Ej: 2201234567"
                   className="w-full border border-[#dcdcdc] bg-white px-3 py-2"
                 />
               </div>
@@ -320,7 +459,6 @@ export default function AdminSiteEditor() {
                   type="text"
                   value={bank.holderName}
                   onChange={(e) => updateBank(idx, "holderName", e.target.value)}
-                  placeholder="Nombre completo"
                   className="w-full border border-[#dcdcdc] bg-white px-3 py-2"
                 />
               </div>
@@ -331,7 +469,6 @@ export default function AdminSiteEditor() {
                   type="text"
                   value={bank.holderId}
                   onChange={(e) => updateBank(idx, "holderId", e.target.value)}
-                  placeholder="Ej: 1712345678"
                   className="w-full border border-[#dcdcdc] bg-white px-3 py-2"
                 />
               </div>
@@ -343,7 +480,6 @@ export default function AdminSiteEditor() {
                     type="text"
                     value={bank.notes || ""}
                     onChange={(e) => updateBank(idx, "notes", e.target.value)}
-                    placeholder="Ej: DeUna disponible"
                     className="w-full border border-[#dcdcdc] bg-white px-3 py-2"
                   />
                 </div>
@@ -362,12 +498,12 @@ export default function AdminSiteEditor() {
           ))}
         </div>
       </div>
-      {/* 4. PÁGINA INFO, REGLAS Y ENVÍOS */}
+
       <div className="border border-[#eaeaea] bg-white p-6 space-y-5">
         <div className="flex items-center gap-2 border-b border-[#eaeaea] pb-3">
           <FileText className="w-4 h-4 text-[#e89bb9]" />
           <h3 className="text-sm font-extrabold uppercase tracking-wider">
-            4. Página Info, Reglas y Tarifas de Envío (/info)
+            5. Página Info, Reglas y Tarifas de Envío (/info)
           </h3>
         </div>
 
@@ -402,7 +538,6 @@ export default function AdminSiteEditor() {
             />
           </div>
         </div>
-
         <div className="space-y-3 pt-2">
           <div className="flex items-center justify-between">
             <label className="font-bold uppercase tracking-wider text-[#555555]">
@@ -449,7 +584,6 @@ export default function AdminSiteEditor() {
               type="text"
               value={form.infoQuitoPrice}
               onChange={(e) => setForm({ ...form, infoQuitoPrice: e.target.value })}
-              placeholder="$3.50"
               className="w-full border border-[#dcdcdc] bg-white px-3 py-1.5 font-bold"
             />
             <input
@@ -466,7 +600,6 @@ export default function AdminSiteEditor() {
               type="text"
               value={form.infoProvinciaPrice}
               onChange={(e) => setForm({ ...form, infoProvinciaPrice: e.target.value })}
-              placeholder="$6.50"
               className="w-full border border-[#dcdcdc] bg-white px-3 py-1.5 font-bold"
             />
             <input
@@ -483,7 +616,6 @@ export default function AdminSiteEditor() {
               type="text"
               value={form.infoSelvaPrice}
               onChange={(e) => setForm({ ...form, infoSelvaPrice: e.target.value })}
-              placeholder="$7.50"
               className="w-full border border-[#dcdcdc] bg-white px-3 py-1.5 font-bold"
             />
             <input
@@ -534,7 +666,7 @@ export default function AdminSiteEditor() {
         {savedMsg && (
           <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#1c5946] bg-[#d7f3ea] px-4 py-2.5 rounded-full">
             <CheckCircle2 className="w-4 h-4" />
-            <span>¡Cambios guardados y publicados en toda la web! ♡</span>
+            <span>{savedMsg}</span>
           </span>
         )}
       </div>
