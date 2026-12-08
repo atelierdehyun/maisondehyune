@@ -249,11 +249,16 @@ export default function AdminPaymentVerifier({
               <div className="relative bg-white border border-[#eaeaea] flex-1 min-h-[260px] flex items-center justify-center p-2">
                 {currentPayment.receiptImage ? (
                   <>
-                    <img
+                                       <img
                       src={currentPayment.receiptImage}
                       alt="Comprobante"
+                      onError={(e) => {
+                        (e.currentTarget as HTMLImageElement).src =
+                          "https://placehold.co";
+                      }}
                       className="max-h-72 w-auto object-contain"
                     />
+
                     <button
                       type="button"
                       onClick={() => setZoomImage(currentPayment.receiptImage)}
