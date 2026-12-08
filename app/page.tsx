@@ -242,7 +242,7 @@ export default function HomePage() {
           </div>
         </div>
       </section>
-// --- FIN PARTE 2 ---
+
       {/* 3. BANNER DE COTIZACIÓN RÁPIDA PROXY (EDITABLE EN ADMIN) */}
       <section className="max-w-7xl mx-auto px-4 sm:px-8 py-12">
         <div className="border border-[#eaeaea] bg-gradient-to-r from-[#fafafa] via-[#d8ecfa]/25 to-[#f9d8e6]/25 p-7 sm:p-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
@@ -361,7 +361,7 @@ export default function HomePage() {
             </div>
           )}
         </div>
-// --- FIN BLOQUE 3A ---
+
         {/* 5. VITRINA REAL: HASTA 5 PRODUCTOS EN STOCK CON FOTO */}
         <div>
           <div className="flex items-end justify-between mb-6 border-b border-[#eaeaea] pb-4">
