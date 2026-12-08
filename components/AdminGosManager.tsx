@@ -515,56 +515,84 @@ export default function AdminGosManager({
               ))}
             </div>
 
-            <div className="divide-y divide-[#f2f2f2] max-h-[70vh] overflow-y-auto">
-              {filteredGos.map((go) => {
-                const isSelected = currentGo?.id === go.id;
-                const count = claims.filter(
-                  (c) =>
-                    c.goId === go.id ||
-                    (c.source === "go" &&
-                      c.itemTitle.toUpperCase().includes((go.title || "").toUpperCase()))
-                ).length;
-
-                return (
-                  <button
-                    key={go.id}
-                    type="button"
-                    onClick={() => {
-                      setSelectedGoId(go.id);
-                      setAdminNote((go as any).adminNotes || "");
-                    }}
-                    className={`w-full p-3 flex items-center justify-between gap-3 text-left transition-colors ${
-                      isSelected ? "bg-[#f9d8e6]/25" : "hover:bg-[#fafafa]"
-                    }`}
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <img
-                        src={go.coverImage}
-                        alt={go.title}
-                        className="w-11 h-12 object-contain border border-[#eaeaea] bg-[#fafafa] flex-shrink-0"
-                      />
-                      <div className="min-w-0">
-                        <p className="text-xs font-extrabold text-[#141414] truncate">
-                          {go.title}
-                        </p>
-                        <p className="text-[10px] text-[#777777] truncate">{go.group}</p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2 flex-shrink-0">
-                      <span className="text-[11px] font-bold text-[#555555] flex items-center gap-1">
-                        <Users className="w-3 h-3" />
-                        <span>{count}</span>
+                        <div className="max-h-[70vh] overflow-y-auto space-y-4 pr-1">
+              {Object.entries(
+                filteredGos.reduce((acc: Record<string, GroupOrder[]>, go) => {
+                  const grp = (go.group || "OTROS GRUPOS").trim().toUpperCase();
+                  if (!acc[grp]) acc[grp] = [];
+                  acc[grp].push(go);
+                  return acc;
+                }, {})
+              )
+                .sort(([a], [b]) => a.localeCompare(b))
+                .map(([groupName, groupGos]) => (
+                  <div key={groupName} className="border border-[#eaeaea] bg-white">
+                    <div className="bg-[#fafafa] border-b border-[#eaeaea] px-3 py-2 flex items-center justify-between">
+                      <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#7a2648]">
+                        {groupName}
                       </span>
-                      <span className="badge-mint text-[9px] font-bold px-2 py-0.5 rounded-full">
-                        {go.status === "Abierto" ? "Activo" : go.status}
+                      <span className="badge-pink text-[9px] font-bold px-2 py-0.5 rounded-full">
+                        {groupGos.length} GO{groupGos.length > 1 ? "s" : ""}
                       </span>
                     </div>
-                  </button>
-                );
-              })}
+
+                    <div className="divide-y divide-[#f2f2f2]">
+                      {groupGos.map((go) => {
+                        const isSelected = currentGo?.id === go.id;
+                        const count = claims.filter(
+                          (c) =>
+                            c.goId === go.id ||
+                            (c.source === "go" &&
+                              c.itemTitle
+                                .toUpperCase()
+                                .includes((go.title || "").toUpperCase()))
+                        ).length;
+
+                        return (
+                          <button
+                            key={go.id}
+                            type="button"
+                            onClick={() => {
+                              setSelectedGoId(go.id);
+                              setAdminNote((go as any).adminNotes || "");
+                            }}
+                            className={`w-full p-3 flex items-center justify-between gap-3 text-left transition-colors ${
+                              isSelected ? "bg-[#f9d8e6]/25" : "hover:bg-[#fafafa]"
+                            }`}
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <img
+                                src={go.coverImage}
+                                alt={go.title}
+                                className="w-11 h-12 object-contain border border-[#eaeaea] bg-[#fafafa] flex-shrink-0"
+                              />
+                              <div className="min-w-0">
+                                <p className="text-xs font-extrabold text-[#141414] truncate">
+                                  {go.title}
+                                </p>
+                                <p className="text-[10px] text-[#777777] truncate">
+                                  {go.group}
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-2 flex-shrink-0">
+                              <span className="text-[11px] font-bold text-[#555555] flex items-center gap-1">
+                                <Users className="w-3 h-3" />
+                                <span>{count}</span>
+                              </span>
+                              <span className="badge-mint text-[9px] font-bold px-2 py-0.5 rounded-full">
+                                {go.status === "Abierto" ? "Activo" : go.status}
+                              </span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
             </div>
-          </div>
+
 
           {/* COLUMNA DERECHA (7 cols): CABECERA + PESTAÑAS + ESTADO GENERAL */}
           <div className="lg:col-span-7">
