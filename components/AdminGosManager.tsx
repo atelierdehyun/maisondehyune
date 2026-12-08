@@ -588,13 +588,14 @@ export default function AdminGosManager({
                           </button>
                         );
                       })}
-                    </div>
+                                       </div>
                   </div>
                 ))}
             </div>
-
+          </div>
 
           {/* COLUMNA DERECHA (7 cols): CABECERA + PESTAÑAS + ESTADO GENERAL */}
+
           <div className="lg:col-span-7">
             {!currentGo ? (
               <div className="border border-[#eaeaea] bg-white p-14 text-center text-xs text-[#888888]">
