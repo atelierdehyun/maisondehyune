@@ -48,7 +48,7 @@ export default function AdminSiteEditor() {
     Promise.all([
       fetchSiteSettings(),
       fetch("/api/public/gos", { cache: "no-store" }).then((r) => (r.ok ? r.json() : {})),
-      fetch("/api/public/shop", { cache: "no-store" }).then((r) => (r.ok ? r.json() : {})),
+      fetch("/api/datos-reales", { cache: "no-store" }).then((r) => (r.ok ? r.json() : {})),
     ]).then(([cfg, gData, sData]) => {
       setForm(cfg);
 
