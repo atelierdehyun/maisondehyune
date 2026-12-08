@@ -1,8 +1,15 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import JoinerGoProposals from "@/components/JoinerGoProposals";
 import Link from "next/link";
+import { collection, getDocs } from "firebase/firestore";
+import { firebaseDb } from "@/lib/firebaseClient";
+import { GroupOrder, ShopItem } from "@/lib/types";
+import {
+  DEFAULT_SITE_SETTINGS,
+  fetchSiteSettings,
+  SiteSettings,
+} from "@/lib/siteSettings";
 import {
   ChevronLeft,
   ChevronRight,
@@ -15,133 +22,109 @@ import {
   Clock,
   Heart,
 } from "lucide-react";
+import JoinerGoProposals from "@/components/JoinerGoProposals";
 
-const FEATURED_GROUPS = [
-  { code: "SKZ", name: "Stray Kids", accent: "hover:border-[#e89bb9]" },
-  { code: "EN-", name: "ENHYPEN", accent: "hover:border-[#6ba5d6]" },
-  { code: "TXT", name: "TXT", accent: "hover:border-[#68b89e]" },
-  { code: "SVT", name: "SEVENTEEN", accent: "hover:border-[#e89bb9]" },
-  { code: "ATEEZ", name: "ATEEZ", accent: "hover:border-[#6ba5d6]" },
-  { code: "RIIZE", name: "RIIZE", accent: "hover:border-[#68b89e]" },
-  { code: "aespa", name: "aespa", accent: "hover:border-[#e89bb9]" },
-  { code: "NJZ", name: "NewJeans", accent: "hover:border-[#6ba5d6]" },
-  { code: "IVE", name: "IVE", accent: "hover:border-[#68b89e]" },
-  { code: "LSF", name: "LE SSERAFIM", accent: "hover:border-[#e89bb9]" },
-  { code: "BND", name: "BOYNEXTDOOR", accent: "hover:border-[#6ba5d6]" },
-  { code: "TWICE", name: "TWICE", accent: "hover:border-[#68b89e]" },
-];
+const TAG_STYLES = ["badge-pink", "badge-mint", "badge-sky"];
 
 export default function HomePage() {
+  const [settings, setSettings] = useState<SiteSettings>(DEFAULT_SITE_SETTINGS);
   const [activeSlide, setActiveSlide] = useState(0);
-  const [liveGoImage, setLiveGoImage] = useState("");
-  const [liveShopImage, setLiveShopImage] = useState("");
+  const [previewGos, setPreviewGos] = useState<GroupOrder[]>([]);
+  const [previewShop, setPreviewShop] = useState<ShopItem[]>([]);
+  const [loadingCatalog, setLoadingCatalog] = useState(true);
 
   useEffect(() => {
-    fetch("/api/gos", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        const firstGo = (d?.gos || []).find((g: any) => g.coverImage);
-        if (firstGo?.coverImage) setLiveGoImage(firstGo.coverImage);
-      })
-      .catch(() => {});
+    let mounted = true;
+    const loadAll = async () => {
+      try {
+        const [siteCfg, gosSnap, shopSnap] = await Promise.all([
+          fetchSiteSettings(),
+          getDocs(collection(firebaseDb, "gos")),
+          getDocs(collection(firebaseDb, "shop_items")),
+        ]);
 
-    fetch("/api/shop", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        const firstShop = (d?.items || []).find((i: any) => i.image);
-        if (firstShop?.image) setLiveShopImage(firstShop.image);
-      })
-      .catch(() => {});
+        if (!mounted) return;
+        setSettings(siteCfg);
+
+        const gosList = gosSnap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<GroupOrder, "id">),
+        }));
+        gosList.sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
+        setPreviewGos(gosList.slice(0, 5));
+
+        const shopList = shopSnap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<ShopItem, "id">),
+        }));
+        shopList.sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
+        setPreviewShop(shopList.slice(0, 5));
+      } catch {
+      } finally {
+        if (mounted) setLoadingCatalog(false);
+      }
+    };
+
+    loadAll();
+    return () => {
+      mounted = false;
+    };
   }, []);
 
-  const EDITORIAL_CARDS = [
-    {
-      id: 1,
-      tag: "GO ABIERTO · CIERRA PRONTO",
-      tagStyle: "badge-pink",
-      title: "Group Orders Oficiales & Preórdenes Corea ♡",
-      subtitle: "Preorden directa desde Weverse, JYP Shop y Makestar · Cupos limitados",
-      image: liveGoImage,
-      fallbackBg: "from-[#f9d8e6] via-[#fcebf2] to-[#e89bb9]/60",
-      href: "/gos",
-    },
-    {
-      id: 2,
-      tag: "EN STOCK ECUADOR · ENTREGA INMEDIATA",
-      tagStyle: "badge-mint",
-      title: "Photocards POBs y Lucky Draws listos para envío ♡",
-      subtitle: "Disponibles hoy mismo en bodega Ecuador · Despacho rápido",
-      image: liveShopImage,
-      fallbackBg: "from-[#d7f3ea] via-[#ebf9f4] to-[#68b89e]/50",
-      href: "/tienda",
-    },
-    {
-      id: 3,
-      tag: "PROXY EN COREA · PEDIDOS A MEDIDA",
-      tagStyle: "badge-sky",
-      title: "¿Buscas algo en Weverse, Bunjang o Musinsa? Lo traemos por ti",
-      subtitle: "Cotización personalizada sin complicaciones · Consolidación en Corea",
-      image: "",
-      fallbackBg: "from-[#d8ecfa] via-[#eef6fc] to-[#6ba5d6]/55",
-      href: "/proxy",
-    },
-  ];
+  const slides = settings.heroSlides;
 
   const nextSlide = () => {
-    setActiveSlide((prev) => (prev + 1) % EDITORIAL_CARDS.length);
+    setActiveSlide((prev) => (prev + 1) % slides.length);
   };
 
   const prevSlide = () => {
-    setActiveSlide((prev) => (prev - 1 + EDITORIAL_CARDS.length) % EDITORIAL_CARDS.length);
+    setActiveSlide((prev) => (prev - 1 + slides.length) % slides.length);
   };
-
+// --- FIN PARTE 1 ---
   return (
     <div className="bg-white text-[#141414]">
-      {/* 1. CARRUSEL EDITORIAL DE 3 COLUMNAS */}
+      {/* 1. HERO LOOKBOOK DE 3 COLUMNAS CON FOTOS REALES (EDITABLE EN ADMIN) */}
       <section className="max-w-7xl mx-auto px-4 sm:px-8 pt-6 pb-12 relative">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-          {EDITORIAL_CARDS.map((card, idx) => (
-            <Link
-              key={card.id}
-              href={card.href}
-              className={`group relative overflow-hidden border border-[#eaeaea] bg-gradient-to-br ${card.fallbackBg} aspect-[4/5] flex flex-col justify-end ${
-                idx !== activeSlide ? "hidden md:flex" : "flex"
-              }`}
-            >
-              {card.image && (
-                <img
-                  src={card.image}
-                  alt={card.title}
-                  onError={(e) => {
-                    (e.currentTarget as HTMLImageElement).style.display = "none";
-                  }}
-                  className="absolute inset-0 w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500"
-                />
-              )}
-              <div
-                className={`absolute inset-0 ${
-                  card.image
-                    ? "bg-gradient-to-t from-black/75 via-black/25 to-transparent"
-                    : "bg-gradient-to-t from-[#141414]/70 via-transparent to-transparent"
+          {slides.map((card, idx) => {
+            const badgeClass = TAG_STYLES[idx % TAG_STYLES.length];
+            const imgSrc =
+              card.image && card.image.trim() !== ""
+                ? card.image
+                : "https://postimg.cc";
+
+            return (
+              <Link
+                key={idx}
+                href={card.href || "/gos"}
+                className={`group relative overflow-hidden bg-[#f5f5f5] border border-[#eaeaea] aspect-[4/5] block ${
+                  idx !== activeSlide ? "hidden md:block" : "block"
                 }`}
-              />
+              >
+                <img
+                  src={imgSrc}
+                  alt={card.title}
+                  className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-700"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent" />
 
-              <div className="absolute top-4 left-4 z-10">
-                <span
-                  className={`${card.tagStyle} text-[10px] font-bold uppercase tracking-widest px-2.5 py-1`}
-                >
-                  {card.tag}
-                </span>
-              </div>
+                <div className="absolute top-3.5 left-3.5">
+                  <span
+                    className={`${badgeClass} text-[10px] font-bold uppercase tracking-widest px-2.5 py-1 shadow-sm`}
+                  >
+                    {card.tag}
+                  </span>
+                </div>
 
-              <div className="relative z-10 p-6 text-white">
-                <h2 className="text-lg sm:text-xl font-bold leading-snug mb-1.5 group-hover:underline">
-                  {card.title}
-                </h2>
-                <p className="text-xs text-white/90 line-clamp-2">{card.subtitle}</p>
-              </div>
-            </Link>
-          ))}
+                <div className="absolute bottom-0 left-0 right-0 p-6 text-white">
+                  <h2 className="text-lg sm:text-xl font-bold leading-snug mb-1.5 group-hover:underline">
+                    {card.title}
+                  </h2>
+                  <p className="text-xs text-white/85 line-clamp-2">{card.subtitle}</p>
+                </div>
+              </Link>
+            );
+          })}
         </div>
 
         <div className="flex md:hidden items-center justify-between mt-4">
@@ -153,7 +136,7 @@ export default function HomePage() {
             <ChevronLeft className="w-4 h-4" />
           </button>
           <span className="text-xs text-[#666666] font-medium">
-            0{activeSlide + 1} / 0{EDITORIAL_CARDS.length}
+            0{activeSlide + 1} / 0{slides.length}
           </span>
           <button
             onClick={nextSlide}
@@ -164,6 +147,8 @@ export default function HomePage() {
           </button>
         </div>
       </section>
+
+      {/* 2. FLUJO DE 4 PASOS (COREA -> BODEGA ECUADOR -> TU PUERTA) */}
       <section className="border-y border-[#eaeaea] bg-[#fafafa]/60 py-12">
         <div className="max-w-7xl mx-auto px-4 sm:px-8">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between mb-10 gap-3">
@@ -257,20 +242,16 @@ export default function HomePage() {
           </div>
         </div>
       </section>
-
+// --- FIN PARTE 2 ---
+      {/* 3. BANNER DE COTIZACIÓN RÁPIDA PROXY (EDITABLE EN ADMIN) */}
       <section className="max-w-7xl mx-auto px-4 sm:px-8 py-12">
         <div className="border border-[#eaeaea] bg-gradient-to-r from-[#fafafa] via-[#d8ecfa]/25 to-[#f9d8e6]/25 p-7 sm:p-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
           <div className="space-y-2 max-w-xl">
             <span className="badge-sky text-[10px] font-bold uppercase tracking-widest px-2.5 py-1 inline-block">
-              COTIZACIÓN RÁPIDA · PROXY COREA
+              {settings.proxyBannerBadge}
             </span>
-            <h2 className="text-xl sm:text-2xl font-bold">
-              ¿No encuentras el álbum, lightstick o merch que buscas?
-            </h2>
-            <p className="text-xs sm:text-sm text-[#666666]">
-              Pega el enlace de Weverse, Musinsa, Bunjang o sube una foto del producto. Te
-              cotizamos el precio puesto en Ecuador sin compromisos.
-            </p>
+            <h2 className="text-xl sm:text-2xl font-bold">{settings.proxyBannerTitle}</h2>
+            <p className="text-xs sm:text-sm text-[#666666]">{settings.proxyBannerSubtitle}</p>
             <div className="pt-1 flex items-center gap-2 text-[11px] font-bold tracking-wider text-[#1e4e79]">
               <span className="bg-[#d8ecfa] px-2 py-0.5">COREA</span>
               <span>→</span>
@@ -284,50 +265,13 @@ export default function HomePage() {
             href="/proxy"
             className="bg-[#141414] text-white hover:bg-[#333333] text-xs font-bold uppercase tracking-widest px-7 py-4 rounded-full transition-colors flex-shrink-0"
           >
-            Solicitar Cotización
+            {settings.proxyBannerCta}
           </Link>
         </div>
       </section>
-      <section className="max-w-7xl mx-auto px-4 sm:px-8 py-6">
-        <div className="flex items-end justify-between mb-6">
-          <div>
-            <p className="text-[10px] uppercase tracking-[0.18em] text-[#888888] font-bold">
-              COLECCIONES POR ARTISTA
-            </p>
-            <h2 className="text-xl sm:text-2xl font-bold mt-0.5">Explora por Grupo ♡</h2>
-          </div>
-          <Link
-            href="/tienda"
-            className="border border-[#eaeaea] hover:border-[#141414] rounded-full px-4 py-1.5 text-[11px] font-bold uppercase tracking-wider flex items-center gap-1.5 transition-colors"
-          >
-            <span>Ver todo</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </Link>
-        </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3">
-          {FEATURED_GROUPS.map((group) => (
-            <Link
-              key={group.name}
-              href={`/tienda?grupo=${encodeURIComponent(group.name)}`}
-              className={`border border-[#eaeaea] ${group.accent} bg-white py-5 px-3 text-center transition-all hover:shadow-sm group`}
-            >
-              <p className="text-base font-extrabold tracking-tight text-[#141414] group-hover:scale-105 transition-transform">
-                {group.code}
-              </p>
-              <p className="text-[10px] uppercase tracking-widest text-[#777777] mt-1">
-                {group.name}
-              </p>
-            </Link>
-          ))}
-        </div>
-      </section>
-
-      <section className="max-w-7xl mx-auto px-4 sm:px-8 py-12 border-t border-[#eaeaea]">
-        <JoinerGoProposals joinerName="Joiner" joinerCode="HYU" />
-      </section>
-
-      <section className="max-w-7xl mx-auto px-4 sm:px-8 py-14 space-y-14">
+      {/* 4. VITRINA REAL: HASTA 5 GROUP ORDERS CON FOTO */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-8 py-8 space-y-16">
         <div>
           <div className="flex items-end justify-between mb-6 border-b border-[#eaeaea] pb-4">
             <div>
@@ -335,7 +279,7 @@ export default function HomePage() {
                 PREÓRDENES EN CURSO
               </span>
               <h2 className="text-xl sm:text-2xl font-bold mt-1.5">
-                Group Orders Abiertos ♡
+                {settings.gosSectionTitle}
               </h2>
             </div>
             <Link
@@ -347,27 +291,78 @@ export default function HomePage() {
             </Link>
           </div>
 
-          <div className="bg-[#fafafa] border border-[#eaeaea] p-8 text-center space-y-3">
-            <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#7a2648] bg-[#f9d8e6] px-3 py-1 rounded-full">
-              <Clock className="w-3.5 h-3.5" />
-              <span>Reclama tu cupo en segundos sin esperar confirmación manual</span>
+          {loadingCatalog ? (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+              {[1, 2, 3, 4, 5].map((n) => (
+                <div
+                  key={n}
+                  className="aspect-[3/4] bg-[#fafafa] border border-[#eaeaea] animate-pulse"
+                />
+              ))}
             </div>
-            <p className="text-sm text-[#555555] max-w-lg mx-auto">
-              Explora todos los GOs activos separados por grupo, revisa fechas límite y
-              accede a la sala privada de cada pedido una vez que hagas tu claim.
-            </p>
-            <div className="pt-2">
-              <Link
-                href="/gos"
-                className="inline-flex items-center gap-2 bg-[#141414] text-white text-xs font-bold uppercase tracking-widest px-6 py-3 hover:bg-[#333333] transition-colors"
-              >
-                <span>Ir a Group Orders</span>
-                <ArrowRight className="w-4 h-4" />
-              </Link>
+          ) : previewGos.length === 0 ? (
+            <div className="bg-[#fafafa] border border-[#eaeaea] p-8 text-center space-y-3">
+              <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#7a2648] bg-[#f9d8e6] px-3 py-1 rounded-full">
+                <Clock className="w-3.5 h-3.5" />
+                <span>Aún no has publicado Group Orders desde tu panel Admin</span>
+              </div>
+              <div>
+                <Link
+                  href="/gos"
+                  className="inline-flex items-center gap-2 bg-[#141414] text-white text-xs font-bold uppercase tracking-widest px-6 py-3"
+                >
+                  <span>Ir a Group Orders</span>
+                  <ArrowRight className="w-4 h-4" />
+                </Link>
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+              {previewGos.map((go) => {
+                const minPrice =
+                  go.items && go.items.length > 0
+                    ? Math.min(...go.items.map((i) => Number(i.price) || 0))
+                    : 0;
+                return (
+                  <Link
+                    key={go.id}
+                    href="/gos"
+                    className="group border border-[#eaeaea] hover:border-[#141414] bg-white flex flex-col transition-all"
+                  >
+                    <div className="relative aspect-[4/5] bg-[#f7f7f7] overflow-hidden">
+                      <img
+                        src={
+                          go.coverImage ||
+                          "https://postimg.cc"
+                        }
+                        alt={go.title}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                      />
+                      <span className="badge-pink absolute top-2.5 left-2.5 text-[9px] font-bold uppercase tracking-wider px-2 py-0.5">
+                        {go.status || "Abierto"}
+                      </span>
+                    </div>
+                    <div className="p-3.5 flex-1 flex flex-col justify-between gap-2">
+                      <div>
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-[#888888]">
+                          {go.group}
+                        </p>
+                        <h3 className="text-xs font-bold text-[#141414] line-clamp-2 mt-0.5 group-hover:underline">
+                          {go.title}
+                        </h3>
+                      </div>
+                      <p className="text-xs font-extrabold text-[#7a2648]">
+                        {minPrice > 0 ? `Desde $${minPrice.toFixed(2)}` : "Ver cupos →"}
+                      </p>
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
+          )}
         </div>
-
+// --- FIN BLOQUE 3A ---
+        {/* 5. VITRINA REAL: HASTA 5 PRODUCTOS EN STOCK CON FOTO */}
         <div>
           <div className="flex items-end justify-between mb-6 border-b border-[#eaeaea] pb-4">
             <div>
@@ -375,7 +370,7 @@ export default function HomePage() {
                 ENTREGA INMEDIATA ECUADOR
               </span>
               <h2 className="text-xl sm:text-2xl font-bold mt-1.5">
-                Photocards y Merch en Stock ♡
+                {settings.shopSectionTitle}
               </h2>
             </div>
             <Link
@@ -387,33 +382,80 @@ export default function HomePage() {
             </Link>
           </div>
 
-          <div className="bg-[#fafafa] border border-[#eaeaea] p-8 text-center space-y-3">
-            <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1c5946] bg-[#d7f3ea] px-3 py-1 rounded-full">
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>Catálogo estilo Pocamarket con filtro por grupo e integrante</span>
+          {loadingCatalog ? (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+              {[1, 2, 3, 4, 5].map((n) => (
+                <div
+                  key={n}
+                  className="aspect-[3/4] bg-[#fafafa] border border-[#eaeaea] animate-pulse"
+                />
+              ))}
             </div>
-            <p className="text-sm text-[#555555] max-w-lg mx-auto">
-              Todo lo disponible aquí ya se encuentra en Ecuador listo para enviarse o
-              guardarse en tu bodega. Guarda tus favoritas en tu Wishlist.
-            </p>
-            <div className="pt-2 flex flex-wrap justify-center gap-3">
-              <Link
-                href="/tienda"
-                className="inline-flex items-center gap-2 bg-[#141414] text-white text-xs font-bold uppercase tracking-widest px-6 py-3 hover:bg-[#333333] transition-colors"
-              >
-                <span>Explorar Catálogo</span>
-                <ArrowRight className="w-4 h-4" />
-              </Link>
-              <Link
-                href="/tienda?vista=wishlist"
-                className="inline-flex items-center gap-2 bg-white border border-[#eaeaea] hover:border-[#141414] text-xs font-bold uppercase tracking-widest px-6 py-3 transition-colors"
-              >
-                <Heart className="w-3.5 h-3.5 text-[#e89bb9]" />
-                <span>Mi Wishlist</span>
-              </Link>
+          ) : previewShop.length === 0 ? (
+            <div className="bg-[#fafafa] border border-[#eaeaea] p-8 text-center space-y-3">
+              <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1c5946] bg-[#d7f3ea] px-3 py-1 rounded-full">
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Aún no has subido productos en Stock desde tu panel Admin</span>
+              </div>
+              <div className="pt-2 flex flex-wrap justify-center gap-3">
+                <Link
+                  href="/tienda"
+                  className="inline-flex items-center gap-2 bg-[#141414] text-white text-xs font-bold uppercase tracking-widest px-6 py-3"
+                >
+                  <span>Explorar Catálogo</span>
+                  <ArrowRight className="w-4 h-4" />
+                </Link>
+                <Link
+                  href="/tienda?vista=wishlist"
+                  className="inline-flex items-center gap-2 bg-white border border-[#eaeaea] text-xs font-bold uppercase tracking-widest px-6 py-3"
+                >
+                  <Heart className="w-3.5 h-3.5 text-[#e89bb9]" />
+                  <span>Mi Wishlist</span>
+                </Link>
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+              {previewShop.map((item) => (
+                <Link
+                  key={item.id}
+                  href="/tienda"
+                  className="group border border-[#eaeaea] hover:border-[#141414] bg-white flex flex-col transition-all"
+                >
+                  <div className="relative aspect-[4/5] bg-[#f7f7f7] overflow-hidden">
+                    <img
+                      src={
+                        item.image ||
+                        "https://postimg.cc"
+                      }
+                      alt={item.title}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                    />
+                    <span className="badge-mint absolute top-2.5 left-2.5 text-[9px] font-bold uppercase tracking-wider px-2 py-0.5">
+                      {item.category}
+                    </span>
+                  </div>
+                  <div className="p-3.5 flex-1 flex flex-col justify-between gap-2">
+                    <div>
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-[#888888]">
+                        {item.group} {item.member ? `· ${item.member}` : ""}
+                      </p>
+                      <h3 className="text-xs font-bold text-[#141414] line-clamp-2 mt-0.5 group-hover:underline">
+                        {item.title}
+                      </h3>
+                    </div>
+                    <p className="text-xs font-extrabold text-[#1c5946]">
+                      ${Number(item.price || 0).toFixed(2)}
+                    </p>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          )}
         </div>
+
+        {/* 6. PROPUESTAS DE NUEVOS GOs REDISEÑADAS */}
+        <JoinerGoProposals />
       </section>
     </div>
   );
