@@ -284,9 +284,35 @@ export async function GET(request: Request) {
     });
 
     const newPayments = newPaymentsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    const mappedOldShipments = oldSolicitudesSnap.docs.map((d) => {
+      const s = d.data();
+      const email = String(s.user_email || '').trim().toLowerCase();
+      const user = email ? usersByEmail.get(email) : null;
+      const stRaw = String(s.estado_despacho || s.estado || 'Solicitado');
+
+      return {
+        id: String(s.id || d.id),
+        userId: user?.uid || email,
+        user_email: email,
+        joinerCode: user?.joinerCode || email,
+        joinerName: String(s.nombre_completo || user?.name || email || 'Joiner'),
+        recipientName: String(s.nombre_completo || user?.name || ''),
+        recipientPhone: String(s.telefono || user?.whatsapp || ''),
+        instagram: String(s.instagram || ''),
+        zone: String(s.ciudad || s.metodo_envio || 'Ecuador'),
+        address: String(s.direccion || ''),
+        shippingCost: Number(s.costo_envio || 0),
+        detalles: String(s.articulos_incluidos || ''),
+        notes: s.instagram ? `IG: @${String(s.instagram).replace('@', '')} · ${s.metodo_envio || ''}` : String(s.metodo_envio || ''),
+        trackingCode: String(s.guia_rastreo || ''),
+        status: stRaw === 'Pendiente' ? 'Solicitado' : stRaw,
+        createdAt: String(s.created_at || '2026-11-16'),
+      };
+    });
+
     const allShipments = [
       ...newShipmentsSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
-      ...oldSolicitudesSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
+      ...mappedOldShipments,
     ];
 
     return NextResponse.json(
