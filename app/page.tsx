@@ -2,9 +2,6 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { collection, getDocs } from "firebase/firestore";
-import { firebaseDb } from "@/lib/firebaseClient";
-import { GroupOrder, ShopItem } from "@/lib/types";
 import {
   DEFAULT_SITE_SETTINGS,
   fetchSiteSettings,
@@ -26,14 +23,28 @@ import JoinerGoProposals from "@/components/JoinerGoProposals";
 
 const TAG_STYLES = ["badge-pink", "badge-mint", "badge-sky"];
 
+function resolveImage(obj: any): string {
+  if (!obj) return "";
+  return (
+    obj.coverImage ||
+    obj.imagen ||
+    obj.image ||
+    obj.imageUrl ||
+    obj.image_url ||
+    obj.foto ||
+    (Array.isArray(obj.images) ? obj.images[0] : "") ||
+    ""
+  );
+}
+
 export default function HomePage() {
   const [settings, setSettings] = useState<SiteSettings>(DEFAULT_SITE_SETTINGS);
   const [activeSlide, setActiveSlide] = useState(0);
-  const [previewGos, setPreviewGos] = useState<GroupOrder[]>([]);
-  const [previewShop, setPreviewShop] = useState<ShopItem[]>([]);
+  const [previewGos, setPreviewGos] = useState<any[]>([]);
+  const [previewShop, setPreviewShop] = useState<any[]>([]);
   const [loadingCatalog, setLoadingCatalog] = useState(true);
 
-    useEffect(() => {
+  useEffect(() => {
     let mounted = true;
     const loadAll = async () => {
       try {
@@ -48,18 +59,80 @@ export default function HomePage() {
 
         if (resGos.ok) {
           const gData = await resGos.json();
-          const gosList: GroupOrder[] = Array.isArray(gData) ? gData : gData.gos || [];
-          gosList.sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
-          setPreviewGos(gosList.slice(0, 5));
+          const rawGos = Array.isArray(gData) ? gData : gData.gos || [];
+          const rawProds = Array.isArray(gData?.productos) ? gData.productos : [];
+
+          const enrichedGos = rawGos.map((g: any) => {
+            const directImg = resolveImage(g);
+            const childProds = rawProds.filter(
+              (p: any) => String(p.go_id) === String(g.id)
+            );
+            const childImg =
+              childProds.map((p: any) => resolveImage(p)).find(Boolean) || "";
+            const prices = childProds
+              .map((p: any) => Number(p.precio || p.price || 0))
+              .filter((n: number) => n > 0);
+            const minPrice =
+              prices.length > 0
+                ? Math.min(...prices)
+                : Array.isArray(g.items) && g.items.length > 0
+                ? Math.min(...g.items.map((i: any) => Number(i.price) || 0))
+                : 0;
+
+            return {
+              ...g,
+              _img: directImg || childImg,
+              _title: g.title || g.nombre || "Group Order",
+              _group: g.group || g.grupo || "",
+              _status: g.status || "Abierto",
+              _minPrice: minPrice,
+            };
+          });
+
+          const chosenIds = siteCfg.featuredGoIds || [];
+          let selectedGos = [];
+          if (chosenIds.length > 0) {
+            selectedGos = chosenIds
+              .map((id) => enrichedGos.find((g: any) => String(g.id) === String(id)))
+              .filter(Boolean);
+          } else {
+            selectedGos = enrichedGos
+              .filter((g: any) => String(g._status).toUpperCase() !== "HIDDEN")
+              .slice(0, 5);
+          }
+          setPreviewGos(selectedGos.slice(0, 5));
         }
 
         if (resShop.ok) {
           const sData = await resShop.json();
-          const shopList: ShopItem[] = Array.isArray(sData)
+          const rawShop = Array.isArray(sData)
             ? sData
-            : sData.items || sData.shopItems || [];
-          shopList.sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
-          setPreviewShop(shopList.slice(0, 5));
+            : sData.items || sData.shopItems || sData.productos || [];
+
+          const enrichedShop = rawShop.map((it: any) => ({
+            ...it,
+            _img: resolveImage(it),
+            _title: it.title || it.nombre || "Producto",
+            _group: it.group || it.grupo || "",
+            _member: Array.isArray(it.member)
+              ? it.member.join(", ")
+              : it.member || it.integrante || "",
+            _category: it.category || it.categoria || "Stock",
+            _price: Number(it.price || it.precio || 0),
+          }));
+
+          const chosenShopIds = siteCfg.featuredShopIds || [];
+          let selectedShop = [];
+          if (chosenShopIds.length > 0) {
+            selectedShop = chosenShopIds
+              .map((id) => enrichedShop.find((it: any) => String(it.id) === String(id)))
+              .filter(Boolean);
+          } else {
+            selectedShop = enrichedShop
+              .filter((it: any) => Number(it.stock ?? 1) > 0)
+              .slice(0, 5);
+          }
+          setPreviewShop(selectedShop.slice(0, 5));
         }
       } catch {
       } finally {
@@ -73,7 +146,6 @@ export default function HomePage() {
     };
   }, []);
 
-
   const slides = settings.heroSlides;
 
   const nextSlide = () => {
@@ -83,39 +155,38 @@ export default function HomePage() {
   const prevSlide = () => {
     setActiveSlide((prev) => (prev - 1 + slides.length) % slides.length);
   };
-// --- FIN PARTE 1 ---
   return (
     <div className="bg-white text-[#141414]">
       {/* 1. HERO LOOKBOOK DE 3 COLUMNAS CON FOTOS REALES (EDITABLE EN ADMIN) */}
       <section className="max-w-7xl mx-auto px-4 sm:px-8 pt-6 pb-12 relative">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-                    {slides.map((card, idx) => {
+          {slides.map((card, idx) => {
             const badgeClass = TAG_STYLES[idx % TAG_STYLES.length];
             const fallbackImg =
-              previewGos[idx]?.coverImage ||
-              previewGos[0]?.coverImage ||
-              previewShop[0]?.image ||
+              previewGos[idx]?._img ||
+              previewGos[0]?._img ||
+              previewShop[0]?._img ||
               "";
             const imgSrc =
               card.image && card.image.trim() !== "" && !card.image.includes("postimg.cc")
                 ? card.image
                 : fallbackImg;
 
-
-
             return (
               <Link
                 key={idx}
                 href={card.href || "/gos"}
-                className={`group relative overflow-hidden bg-[#f5f5f5] border border-[#eaeaea] aspect-[4/5] block ${
+                className={`group relative overflow-hidden bg-gradient-to-br from-[#f9d8e6]/45 via-[#f6f6f6] to-[#d8ecfa]/45 border border-[#eaeaea] aspect-[4/5] block ${
                   idx !== activeSlide ? "hidden md:block" : "block"
                 }`}
               >
-                <img
-                  src={imgSrc}
-                  alt={card.title}
-                  className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-700"
-                />
+                {imgSrc && (
+                  <img
+                    src={imgSrc}
+                    alt={card.title}
+                    className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-700"
+                  />
+                )}
                 <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent" />
 
                 <div className="absolute top-3.5 left-3.5">
@@ -252,7 +323,6 @@ export default function HomePage() {
           </div>
         </div>
       </section>
-
       {/* 3. BANNER DE COTIZACIÓN RÁPIDA PROXY (EDITABLE EN ADMIN) */}
       <section className="max-w-7xl mx-auto px-4 sm:px-8 py-12">
         <div className="border border-[#eaeaea] bg-gradient-to-r from-[#fafafa] via-[#d8ecfa]/25 to-[#f9d8e6]/25 p-7 sm:p-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
@@ -314,7 +384,7 @@ export default function HomePage() {
             <div className="bg-[#fafafa] border border-[#eaeaea] p-8 text-center space-y-3">
               <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#7a2648] bg-[#f9d8e6] px-3 py-1 rounded-full">
                 <Clock className="w-3.5 h-3.5" />
-                <span>Aún no has publicado Group Orders desde tu panel Admin</span>
+                <span>Explora nuestros Group Orders disponibles</span>
               </div>
               <div>
                 <Link
@@ -328,50 +398,44 @@ export default function HomePage() {
             </div>
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
-              {previewGos.map((go) => {
-                const minPrice =
-                  go.items && go.items.length > 0
-                    ? Math.min(...go.items.map((i) => Number(i.price) || 0))
-                    : 0;
-                return (
-                  <Link
-                    key={go.id}
-                    href="/gos"
-                    className="group border border-[#eaeaea] hover:border-[#141414] bg-white flex flex-col transition-all"
-                  >
-                    <div className="relative aspect-[4/5] bg-[#f7f7f7] overflow-hidden">
+              {previewGos.map((go) => (
+                <Link
+                  key={go.id}
+                  href="/gos"
+                  className="group border border-[#eaeaea] hover:border-[#141414] bg-white flex flex-col transition-all"
+                >
+                  <div className="relative aspect-[4/5] bg-gradient-to-br from-[#f9d8e6]/30 to-[#fafafa] overflow-hidden">
+                    {go._img && (
                       <img
-                        src={
-                          go.coverImage ||
-                          "https://postimg.cc"
-                        }
-                        alt={go.title}
+                        src={go._img}
+                        alt={go._title}
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                       />
-                      <span className="badge-pink absolute top-2.5 left-2.5 text-[9px] font-bold uppercase tracking-wider px-2 py-0.5">
-                        {go.status || "Abierto"}
-                      </span>
-                    </div>
-                    <div className="p-3.5 flex-1 flex flex-col justify-between gap-2">
-                      <div>
-                        <p className="text-[10px] font-bold uppercase tracking-wider text-[#888888]">
-                          {go.group}
-                        </p>
-                        <h3 className="text-xs font-bold text-[#141414] line-clamp-2 mt-0.5 group-hover:underline">
-                          {go.title}
-                        </h3>
-                      </div>
-                      <p className="text-xs font-extrabold text-[#7a2648]">
-                        {minPrice > 0 ? `Desde $${minPrice.toFixed(2)}` : "Ver cupos →"}
+                    )}
+                    <span className="badge-pink absolute top-2.5 left-2.5 text-[9px] font-bold uppercase tracking-wider px-2 py-0.5">
+                      {go._status}
+                    </span>
+                  </div>
+                  <div className="p-3.5 flex-1 flex flex-col justify-between gap-2">
+                    <div>
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-[#888888]">
+                        {go._group}
                       </p>
+                      <h3 className="text-xs font-bold text-[#141414] line-clamp-2 mt-0.5 group-hover:underline">
+                        {go._title}
+                      </h3>
                     </div>
-                  </Link>
-                );
-              })}
+                    <p className="text-xs font-extrabold text-[#7a2648]">
+                      {go._minPrice > 0
+                        ? `Desde $${Number(go._minPrice).toFixed(2)}`
+                        : "Ver cupos →"}
+                    </p>
+                  </div>
+                </Link>
+              ))}
             </div>
           )}
         </div>
-
         {/* 5. VITRINA REAL: HASTA 5 PRODUCTOS EN STOCK CON FOTO */}
         <div>
           <div className="flex items-end justify-between mb-6 border-b border-[#eaeaea] pb-4">
@@ -405,7 +469,7 @@ export default function HomePage() {
             <div className="bg-[#fafafa] border border-[#eaeaea] p-8 text-center space-y-3">
               <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1c5946] bg-[#d7f3ea] px-3 py-1 rounded-full">
                 <Sparkles className="w-3.5 h-3.5" />
-                <span>Aún no has subido productos en Stock desde tu panel Admin</span>
+                <span>Explora nuestro catálogo disponible en Ecuador</span>
               </div>
               <div className="pt-2 flex flex-wrap justify-center gap-3">
                 <Link
@@ -432,30 +496,29 @@ export default function HomePage() {
                   href="/tienda"
                   className="group border border-[#eaeaea] hover:border-[#141414] bg-white flex flex-col transition-all"
                 >
-                  <div className="relative aspect-[4/5] bg-[#f7f7f7] overflow-hidden">
-                    <img
-                      src={
-                        item.image ||
-                        "https://postimg.cc"
-                      }
-                      alt={item.title}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                    />
+                  <div className="relative aspect-[4/5] bg-gradient-to-br from-[#d7f3ea]/30 to-[#fafafa] overflow-hidden">
+                    {item._img && (
+                      <img
+                        src={item._img}
+                        alt={item._title}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                      />
+                    )}
                     <span className="badge-mint absolute top-2.5 left-2.5 text-[9px] font-bold uppercase tracking-wider px-2 py-0.5">
-                      {item.category}
+                      {item._category}
                     </span>
                   </div>
                   <div className="p-3.5 flex-1 flex flex-col justify-between gap-2">
                     <div>
                       <p className="text-[10px] font-bold uppercase tracking-wider text-[#888888]">
-                        {item.group} {item.member ? `· ${item.member}` : ""}
+                        {item._group} {item._member ? `· ${item._member}` : ""}
                       </p>
                       <h3 className="text-xs font-bold text-[#141414] line-clamp-2 mt-0.5 group-hover:underline">
-                        {item.title}
+                        {item._title}
                       </h3>
                     </div>
                     <p className="text-xs font-extrabold text-[#1c5946]">
-                      ${Number(item.price || 0).toFixed(2)}
+                      ${item._price.toFixed(2)}
                     </p>
                   </div>
                 </Link>
