@@ -1,4 +1,5 @@
-import { firebaseAuth } from "@/lib/firebaseClient";
+import { doc, getDoc, setDoc } from "firebase/firestore";
+import { firebaseDb } from "@/lib/firebaseClient";
 
 export interface HeroSlideConfig {
   tag: string;
@@ -112,9 +113,9 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
 
 export async function fetchSiteSettings(): Promise<SiteSettings> {
   try {
-    const res = await fetch("/api/site-settings", { cache: "no-store" });
-    if (!res.ok) return DEFAULT_SITE_SETTINGS;
-    const data = await res.json();
+    const snap = await getDoc(doc(firebaseDb, "settings", "site"));
+    if (!snap.exists()) return DEFAULT_SITE_SETTINGS;
+    const data = snap.data() as Partial<SiteSettings>;
     return {
       ...DEFAULT_SITE_SETTINGS,
       ...data,
@@ -139,16 +140,11 @@ export async function fetchSiteSettings(): Promise<SiteSettings> {
 }
 
 export async function saveSiteSettings(settings: SiteSettings): Promise<boolean> {
-  const user = firebaseAuth.currentUser;
-  if (!user) return false;
-  const token = await user.getIdToken();
-  const res = await fetch("/api/site-settings", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify(settings),
-  });
-  return res.ok;
+  try {
+    await setDoc(doc(firebaseDb, "settings", "site"), settings, { merge: true });
+    return true;
+  } catch (err) {
+    console.error("Error guardando en Firestore:", err);
+    return false;
+  }
 }
