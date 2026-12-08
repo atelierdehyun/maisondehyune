@@ -159,11 +159,13 @@ const [imgUrl, setImgUrl] = useState("");
 
   const shopClaims = claims.filter((c) => c.source === "shop");
   const totalSold = shopClaims.reduce((acc, c) => acc + c.totalPrice, 0);
-  const pendingCollect = shopClaims.reduce(
+    const pendingCollect = shopClaims.reduce(
     (acc, c) => acc + Math.max(0, c.totalPrice - c.amountPaid),
     0
-    
-    // Calcular ventas por día de la semana para el gráfico
+  );
+
+  // Calcular ventas por día de la semana para el gráfico
+
   const weekDays = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
   const dailyTotals = new Array(7).fill(0);
   shopClaims.forEach((c) => {
