@@ -89,16 +89,18 @@ export default function HomePage() {
       {/* 1. HERO LOOKBOOK DE 3 COLUMNAS CON FOTOS REALES (EDITABLE EN ADMIN) */}
       <section className="max-w-7xl mx-auto px-4 sm:px-8 pt-6 pb-12 relative">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-          {slides.map((card, idx) => {
+                    {slides.map((card, idx) => {
+            const badgeClass = TAG_STYLES[idx % TAG_STYLES.length];
             const fallbackImg =
-  previewGos[idx]?.coverImage ||
-  previewGos[0]?.coverImage ||
-  previewShop[0]?.image ||
-  "";
-const imgSrc =
-  card.image && card.image.trim() !== "" && !card.image.includes("postimg.cc")
-    ? card.image
-    : fallbackImg;
+              previewGos[idx]?.coverImage ||
+              previewGos[0]?.coverImage ||
+              previewShop[0]?.image ||
+              "";
+            const imgSrc =
+              card.image && card.image.trim() !== "" && !card.image.includes("postimg.cc")
+                ? card.image
+                : fallbackImg;
+
 
 
             return (
