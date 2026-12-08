@@ -57,7 +57,7 @@ import {
 
 type JoinerTab = "inicio" | "compras" | "bodega" | "propuestas" | "datos";
 
-const ADMIN_WHATSAPP = "593999999999";
+const ADMIN_WHATSAPP = "593999530327";
 
 export default function JoinerDeskPage() {
   const [authUser, setAuthUser] = useState<User | null>(null);
