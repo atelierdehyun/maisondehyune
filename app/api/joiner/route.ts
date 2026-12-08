@@ -4,42 +4,6 @@ import type { JoinerProfile } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
 
-function mapOldPedido(d: any, fallbackUid: string, fallbackEmail: string) {
-  const p = d.data();
-  const total = Number(p.total_pagar || p.precio_total || 0);
-  const estadoPago = String(p.estado_pago || 'Pendiente de pago');
-  const paid =
-    estadoPago.toLowerCase() === 'pagado'
-      ? total
-      : Number(p.monto_abonado || p.abonado || 0);
-
-  const detalles = String(p.detalles || '');
-  const nameMatch = detalles.match(/Nombre:\s*([^|]+)/i);
-  const extractedName = nameMatch ? nameMatch[1].trim() : fallbackEmail;
-
-  return {
-    id: String(p.id || d.id),
-    userId: String(p.usuario_uid || fallbackUid),
-    joinerCode: String(p.codigo_joiner || 'JOINER'),
-    joinerName: String(p.nombre_joiner || extractedName),
-    source: String(p.tipo_servicio || '').toUpperCase() === 'GO' ? 'go' : 'shop',
-    goId: p.go_id ? String(p.go_id) : undefined,
-    itemId: String(p.producto_id || d.id),
-    itemTitle: String(p.producto_nombre || 'Ítem'),
-    itemImage: String(
-      p.imagen_producto ||
-        'https://postimg.cc'
-    ),
-    totalPrice: total,
-    amountPaid: paid,
-    status:
-      p.estado_envio && p.estado_envio !== 'Pendiente'
-        ? String(p.estado_envio)
-        : estadoPago,
-    createdAt: String(p.fecha_pago || p.created_at || '2026-11-01'),
-  };
-}
-
 export async function GET(request: Request) {
   try {
     const decoded = await requireUser(request);
@@ -55,65 +19,127 @@ export async function GET(request: Request) {
       const targetUserSnap = await db.collection('users').doc(povUid).get();
       if (targetUserSnap.exists && targetUserSnap.data()?.email) {
         email = String(targetUserSnap.data()?.email).trim().toLowerCase();
-      } else if (povUid.includes('@')) {
-        email = povUid.trim().toLowerCase();
+      } else {
+        const perfilSnap = await db.collection('perfiles_joiners').doc(povUid).get();
+        if (perfilSnap.exists) {
+          const pd = perfilSnap.data();
+          email = String(pd?.correo || pd?.email || '').trim().toLowerCase();
+        } else if (povUid.includes('@')) {
+          email = povUid.trim().toLowerCase();
+        }
       }
     }
 
     const userRef = db.collection('users').doc(targetUid);
-    const snap = await userRef.get();
-
     const [
+      snap,
       newClaimsSnap,
-      oldByUserEmailSnap,
-      oldByCorreoSnap,
-      oldByUidSnap,
+      allPedidosSnap,
       segClaimsSnap,
+      prodSnap,
+      gosSnap,
     ] = await Promise.all([
+      userRef.get(),
       db.collection('claims').where('userId', '==', targetUid).get(),
-      email
-        ? db.collection('pedidos').where('user_email', '==', email).get()
-        : Promise.resolve({ docs: [] } as any),
-      email
-        ? db.collection('pedidos').where('correo_joiner', '==', email).get()
-        : Promise.resolve({ docs: [] } as any),
-      db.collection('pedidos').where('usuario_uid', '==', targetUid).get(),
-      email
-        ? db.collection('seguimiento_claims').where('user_email', '==', email).get()
-        : Promise.resolve({ docs: [] } as any),
+      db.collection('pedidos').get(),
+      db.collection('seguimiento_claims').get(),
+      db.collection('productos').get(),
+      db.collection('gos').get(),
     ]);
 
-    const seenIds = new Set<string>();
-    const oldClaims: any[] = [];
-
-    [
-      ...oldByUserEmailSnap.docs,
-      ...oldByCorreoSnap.docs,
-      ...oldByUidSnap.docs,
-    ].forEach((d: any) => {
-      if (seenIds.has(d.id)) return;
-      seenIds.add(d.id);
-      oldClaims.push(mapOldPedido(d, targetUid, email));
+    // Mapas de fotos reales de productos y GOs
+    const prodById = new Map<string, any>();
+    prodSnap.docs.forEach((d) => {
+      const p = d.data();
+      if (p.id !== undefined) prodById.set(String(p.id), p);
     });
 
-    segClaimsSnap.docs.forEach((d: any) => {
+    const goByTitle = new Map<string, any>();
+    gosSnap.docs.forEach((d) => {
+      const g = d.data();
+      const t = String(g.title || '').trim().toUpperCase();
+      if (t) goByTitle.set(t, g);
+    });
+
+    const oldClaims: any[] = [];
+
+    // 1. Pedidos de Shop y GOs en colección 'pedidos' (comparación sin importar mayúsculas)
+    allPedidosSnap.docs.forEach((d) => {
+      const p = d.data();
+      if (String(p.estado_confirmacion || '').toLowerCase() === 'cancelado') return;
+      const pedEmail = String(p.user_email || p.correo_joiner || '').trim().toLowerCase();
+      const matchesUser =
+        (email && pedEmail === email) || String(p.usuario_uid || '') === targetUid;
+      if (!matchesUser) return;
+
+      const total = Number(p.total_pagar || p.precio_total || 0);
+      const estadoPago = String(p.estado_pago || 'Pendiente de pago');
+      const paid =
+        estadoPago.toLowerCase() === 'pagado'
+          ? total
+          : Number(p.monto_abonado || p.abonado || 0);
+
+      oldClaims.push({
+        id: String(p.id || d.id),
+        userId: targetUid,
+        joinerCode: String(p.codigo_joiner || 'JOINER'),
+        joinerName: email,
+        source: String(p.tipo_servicio || '').toUpperCase() === 'GO' ? 'go' : 'shop',
+        goId: p.go_id ? String(p.go_id) : undefined,
+        itemId: String(p.producto_id || d.id),
+        itemTitle: String(p.producto_nombre || 'Artículo'),
+        itemImage: String(
+          p.imagen_producto ||
+            'https://postimg.cc'
+        ),
+        totalPrice: total,
+        amountPaid: paid,
+        status:
+          p.estado_envio && p.estado_envio !== 'Pendiente'
+            ? String(p.estado_envio)
+            : estadoPago,
+        createdAt: String(p.fecha_pago || p.created_at || '2026-11-01'),
+      });
+    });
+
+    // 2. Claims de GOs en 'seguimiento_claims' con su foto real de producto/GO
+    segClaimsSnap.docs.forEach((d) => {
       const sc = d.data();
       if (String(sc.estado_confirmacion || '').toLowerCase() === 'cancelado') return;
+      const scEmail = String(sc.user_email || '').trim().toLowerCase();
+      if (!email || scEmail !== email) return;
+
+      const prodId = String(sc.claim_key || '').split('-')[0];
+      const prod = prodById.get(prodId);
+      const goTitleClean = String(sc.go_title || '').trim().toUpperCase();
+      const goObj = goByTitle.get(goTitleClean);
+
+      const unitPrice = Number(prod?.precio || sc.monto_abonado || 0);
+      const estadoPago = String(sc.estado_pago || 'Sin pagar');
+      const paid =
+        estadoPago.toLowerCase() === 'pagado'
+          ? unitPrice
+          : Number(sc.monto_abonado || 0);
+
+      const realImg = String(
+        prod?.imagen_producto ||
+          goObj?.imagen_general ||
+          'https://postimg.cc'
+      );
+
       oldClaims.push({
         id: `sc_${d.id}`,
         userId: targetUid,
         joinerCode: 'JOINER',
         joinerName: email,
         source: 'go',
-        itemId: String(sc.claim_key || d.id),
-        itemTitle: `${sc.go_title || ''} — ${sc.integrante || ''} (${sc.producto_nombre || ''})`,
-        itemImage: 'https://postimg.cc',
-        totalPrice: Number(sc.monto_abonado || 0),
-        amountPaid:
-          String(sc.estado_pago || '').toLowerCase() === 'pagado'
-            ? Number(sc.monto_abonado || 0)
-            : 0,
-        status: String(sc.estado_pago || 'Sin pagar'),
+        goId: goObj?.id ? String(goObj.id) : prod?.go_id ? String(prod.go_id) : undefined,
+        itemId: prodId || d.id,
+        itemTitle: `${sc.go_title || ''} — ${sc.integrante || ''} (${sc.producto_nombre || ''})`.trim(),
+        itemImage: realImg,
+        totalPrice: unitPrice,
+        amountPaid: paid,
+        status: estadoPago,
         createdAt: String(sc.created_at || '2026-11-19'),
       });
     });
