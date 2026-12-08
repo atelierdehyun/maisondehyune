@@ -301,13 +301,15 @@ export default function AdminDashboardPage() {
             />
           )}
 
-          {activeTab === "shop" && authUser && (
-            <AdminShopManager
-              authUser={authUser}
-              shopItems={shopItems}
-              onRefresh={refreshAllData}
-            />
-          )}
+                 {activeTab === "shop" && (
+         <AdminShopManager
+           shopItems={shopItems}
+           claims={claims}
+           onRefresh={refreshAllData}
+           onOpenJoiner={openJoinerCard}
+         />
+       )}
+
 
           {activeTab === "shipments" && authUser && (
             <AdminShipmentsManager
