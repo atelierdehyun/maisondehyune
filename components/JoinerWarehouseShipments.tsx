@@ -54,7 +54,6 @@ export default function JoinerWarehouseShipments({
       });
     });
   }, []);
-
   const eligibleClaims = claims.filter(
     (c) =>
       c.status === "En bodega" ||
@@ -179,129 +178,6 @@ export default function JoinerWarehouseShipments({
             <span>{feedback}</span>
           </div>
         )}
-
-        {step === 1 && (
-          <div className="space-y-4">
-            <p className="text-xs font-extrabold uppercase tracking-wider text-[#555555]">
-              Selecciona tus pedidos / ítems ({selectedIds.length} elegidos)
-            </p>
-
-            {eligibleClaims.length === 0 ? (
-              <div className="bg-[#fafafa] border border-[#eaeaea] rounded-xl p-5 text-xs text-[#666666]">
-                Aún no tienes ítems listos en bodega web, pero puedes marcar abajo si tienes pedidos previos.
-              </div>
-            ) : (
-              <div className="space-y-2">
-                {eligibleClaims.map((c) => {
-                  const checked = selectedIds.includes(c.id);
-                  return (
-                    <label
-                      key={c.id}
-                      className={`flex items-center justify-between gap-3 p-3.5 border rounded-xl cursor-pointer transition-colors ${
-                        checked
-                          ? "border-[#e89bb9] bg-[#f9d8e6]/20"
-                          : "border-[#eaeaea] bg-white hover:bg-[#fafafa]"
-                      }`}
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => toggleItem(c.id)}
-                          className="accent-[#e89bb9]"
-                        />
-                        <div className="min-w-0">
-                          <p className="text-xs font-bold truncate">{c.itemTitle}</p>
-                          <p className="text-[10px] text-[#777777]">Cant: {c.quantity}</p>
-                        </div>
-                      </div>
-                      <span className="badge-sky text-[10px] font-bold px-2.5 py-0.5 rounded-full flex-shrink-0">
-                        {c.status}
-                      </span>
-                    </label>
-                  );
-                })}
-              </div>
-            )}
-
-            <div className="bg-[#fafafa] border border-[#eaeaea] rounded-xl p-4 space-y-2.5">
-              <label className="flex items-center gap-2 text-xs font-bold cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={hasExternalItems}
-                  onChange={(e) => setHasExternalItems(e.target.checked)}
-                />
-                <span>¿Tienes pedidos anteriores fuera de la web para juntar?</span>
-              </label>
-              {hasExternalItems && (
-                <textarea
-                  rows={2}
-                  value={externalItemsDesc}
-                  onChange={(e) => setExternalItemsDesc(e.target.value)}
-                  placeholder="Ej: Photocard Hyunjin Maxident + álbum previo..."
-                  className="w-full border border-[#dcdcdc] bg-white rounded-lg px-3 py-2 text-xs"
-                />
-              )}
-            </div>
-
-            <div className="flex justify-end pt-2">
-              <button
-                type="button"
-                onClick={() => setStep(2)}
-                disabled={selectedIds.length === 0 && !externalItemsDesc.trim()}
-                className="bg-[#e89bb9] hover:bg-[#dc84a7] disabled:opacity-40 text-white rounded-xl px-6 py-3 text-xs font-extrabold uppercase tracking-wider flex items-center gap-2"
-              >
-                <span>Siguiente</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        )}
-  return (
-    <div className="space-y-6">
-      <div className="bg-white border border-[#eaeaea] rounded-2xl p-6 space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#f2f2f2] pb-4">
-          <div>
-            <h2 className="text-lg font-extrabold">Registrar envío ♡</h2>
-            <p className="text-xs text-[#666666]">
-              Informa el envío de tus pedidos o GOs acumulados en Ecuador.
-            </p>
-          </div>
-          <span className="badge-mint text-[10px] font-bold uppercase px-3 py-1 rounded-full self-start">
-            Bodega · Máx. 30 días
-          </span>
-        </div>
-
-        <div className="grid grid-cols-3 gap-2 text-center">
-          {[
-            { num: 1, label: "Selección" },
-            { num: 2, label: "Modalidad" },
-            { num: 3, label: "Dirección" },
-          ].map((s) => (
-            <div key={s.num} className="flex flex-col items-center gap-1.5">
-              <div
-                className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-extrabold transition-colors ${
-                  step === s.num
-                    ? "bg-[#e89bb9] text-white"
-                    : step > s.num
-                    ? "bg-[#d7f3ea] text-[#1c5946]"
-                    : "bg-[#f4f4f4] text-[#888888]"
-                }`}
-              >
-                {s.num}
-              </div>
-              <span className="text-[11px] font-bold text-[#444444]">{s.label}</span>
-            </div>
-          ))}
-        </div>
-
-        {feedback && (
-          <div className="bg-[#d7f3ea] border border-[#68b89e] text-[#1c5946] rounded-xl px-4 py-3 text-xs font-bold flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
-            <span>{feedback}</span>
-          </div>
-        )}
-
         {step === 1 && (
           <div className="space-y-4">
             <p className="text-xs font-extrabold uppercase tracking-wider text-[#555555]">
@@ -471,7 +347,6 @@ export default function JoinerWarehouseShipments({
             </div>
           </div>
         )}
-
         {step === 3 && (
           <form onSubmit={handleConfirm} className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
