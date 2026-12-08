@@ -19,59 +19,48 @@ export async function GET(request: Request) {
       const targetUserSnap = await db.collection('users').doc(povUid).get();
       if (targetUserSnap.exists && targetUserSnap.data()?.email) {
         email = String(targetUserSnap.data()?.email).trim().toLowerCase();
-      } else {
-        const perfilSnap = await db.collection('perfiles_joiners').doc(povUid).get();
-        if (perfilSnap.exists) {
-          const pd = perfilSnap.data();
-          email = String(pd?.correo || pd?.email || '').trim().toLowerCase();
-        } else if (povUid.includes('@')) {
-          email = povUid.trim().toLowerCase();
-        }
+      } else if (povUid.includes('@')) {
+        email = povUid.trim().toLowerCase();
       }
     }
 
     const userRef = db.collection('users').doc(targetUid);
+    const snap = await userRef.get();
+
     const [
-      snap,
       newClaimsSnap,
-      allPedidosSnap,
+      oldPedidosEmailSnap,
+      oldPedidosCorreoSnap,
       segClaimsSnap,
       prodSnap,
-      gosSnap,
+      paymentsSnap,
     ] = await Promise.all([
-      userRef.get(),
       db.collection('claims').where('userId', '==', targetUid).get(),
-      db.collection('pedidos').get(),
-      db.collection('seguimiento_claims').get(),
+      email ? db.collection('pedidos').where('user_email', '==', email).get() : Promise.resolve({ docs: [] } as any),
+      email ? db.collection('pedidos').where('correo_joiner', '==', email).get() : Promise.resolve({ docs: [] } as any),
+      email ? db.collection('seguimiento_claims').where('user_email', '==', email).get() : Promise.resolve({ docs: [] } as any),
       db.collection('productos').get(),
-      db.collection('gos').get(),
+      db.collection('payments').where('userId', '==', targetUid).get(),
     ]);
 
-    // Mapas de fotos reales de productos y GOs
-    const prodById = new Map<string, any>();
+    const prodMap = new Map<string, { price: number; image: string; title: string }>();
     prodSnap.docs.forEach((d) => {
       const p = d.data();
-      if (p.id !== undefined) prodById.set(String(p.id), p);
+      prodMap.set(String(p.id || d.id), {
+        price: Number(p.precio || 0),
+        image: String(p.imagen_producto || ''),
+        title: String(p.nombre_producto || ''),
+      });
     });
 
-    const goByTitle = new Map<string, any>();
-    gosSnap.docs.forEach((d) => {
-      const g = d.data();
-      const t = String(g.title || '').trim().toUpperCase();
-      if (t) goByTitle.set(t, g);
+    const newClaims = newClaimsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+
+    const oldPedidosMap = new Map<string, any>();
+    [...oldPedidosEmailSnap.docs, ...oldPedidosCorreoSnap.docs].forEach((d: any) => {
+      oldPedidosMap.set(d.id, d.data());
     });
 
-    const oldClaims: any[] = [];
-
-    // 1. Pedidos de Shop y GOs en colección 'pedidos' (comparación sin importar mayúsculas)
-    allPedidosSnap.docs.forEach((d) => {
-      const p = d.data();
-      if (String(p.estado_confirmacion || '').toLowerCase() === 'cancelado') return;
-      const pedEmail = String(p.user_email || p.correo_joiner || '').trim().toLowerCase();
-      const matchesUser =
-        (email && pedEmail === email) || String(p.usuario_uid || '') === targetUid;
-      if (!matchesUser) return;
-
+    const oldClaims = Array.from(oldPedidosMap.entries()).map(([docId, p]) => {
       const total = Number(p.total_pagar || p.precio_total || 0);
       const estadoPago = String(p.estado_pago || 'Pendiente de pago');
       const paid =
@@ -79,95 +68,90 @@ export async function GET(request: Request) {
           ? total
           : Number(p.monto_abonado || p.abonado || 0);
 
-      oldClaims.push({
-        id: String(p.id || d.id),
+      return {
+        id: `shop-${String(p.id || docId)}`,
         userId: targetUid,
-        joinerCode: String(p.codigo_joiner || 'JOINER'),
-        joinerName: email,
+        joinerCode: String(p.codigo_joiner || email),
+        joinerName: String(p.nombre_joiner || email),
         source: String(p.tipo_servicio || '').toUpperCase() === 'GO' ? 'go' : 'shop',
         goId: p.go_id ? String(p.go_id) : undefined,
-        itemId: String(p.producto_id || d.id),
-        itemTitle: String(p.producto_nombre || 'Artículo'),
-        itemImage: String(
-          p.imagen_producto ||
-            'https://postimg.cc'
-        ),
+        itemId: String(p.producto_id || docId),
+        itemTitle: String(p.producto_nombre || 'Ítem'),
+        itemImage:
+          String(p.imagen_producto || '') ||
+          'https://postimg.cc',
         totalPrice: total,
         amountPaid: paid,
-        status:
-          p.estado_envio && p.estado_envio !== 'Pendiente'
-            ? String(p.estado_envio)
-            : estadoPago,
-        createdAt: String(p.fecha_pago || p.created_at || '2026-11-01'),
-      });
-    });
-
-    // 2. Claims de GOs en 'seguimiento_claims' con su foto real de producto/GO
-    segClaimsSnap.docs.forEach((d) => {
-      const sc = d.data();
-      if (String(sc.estado_confirmacion || '').toLowerCase() === 'cancelado') return;
-      const scEmail = String(sc.user_email || '').trim().toLowerCase();
-      if (!email || scEmail !== email) return;
-
-      const prodId = String(sc.claim_key || '').split('-')[0];
-      const prod = prodById.get(prodId);
-      const goTitleClean = String(sc.go_title || '').trim().toUpperCase();
-      const goObj = goByTitle.get(goTitleClean);
-
-      const unitPrice = Number(prod?.precio || sc.monto_abonado || 0);
-      const estadoPago = String(sc.estado_pago || 'Sin pagar');
-      const paid =
-        estadoPago.toLowerCase() === 'pagado'
-          ? unitPrice
-          : Number(sc.monto_abonado || 0);
-
-      const realImg = String(
-        prod?.imagen_producto ||
-          goObj?.imagen_general ||
-          'https://postimg.cc'
-      );
-
-      oldClaims.push({
-        id: `sc_${d.id}`,
-        userId: targetUid,
-        joinerCode: 'JOINER',
-        joinerName: email,
-        source: 'go',
-        goId: goObj?.id ? String(goObj.id) : prod?.go_id ? String(prod.go_id) : undefined,
-        itemId: prodId || d.id,
-        itemTitle: `${sc.go_title || ''} — ${sc.integrante || ''} (${sc.producto_nombre || ''})`.trim(),
-        itemImage: realImg,
-        totalPrice: unitPrice,
-        amountPaid: paid,
         status: estadoPago,
-        createdAt: String(sc.created_at || '2026-11-19'),
-      });
+        createdAt: String(p.fecha_pago || p.created_at || '2026-11-01'),
+      };
     });
 
-    const newClaims = newClaimsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
-    const fallbackProfile =
-      !snap.exists && isAdminUser && povUid
-        ? {
-            uid: targetUid,
-            joinerCode: 'JOINER',
-            name: email || targetUid,
-            email,
-            whatsapp: '',
-            role: 'joiner',
-            totalSpent: 0,
-            lateFees: 0,
-            wishlist: [],
-            createdAt: new Date().toISOString(),
-          }
-        : null;
+    const segClaims = segClaimsSnap.docs
+      .filter((d: any) => String(d.data().estado_confirmacion || '').toLowerCase() !== 'cancelado')
+      .map((d: any) => {
+        const sc = d.data();
+        const prodId = String(sc.claim_key || '').split('-')[0];
+        const prodInfo = prodMap.get(prodId);
 
-    return NextResponse.json(
-      {
-        profile: snap.exists ? (snap.data() as JoinerProfile) : fallbackProfile,
-        claims: [...newClaims, ...oldClaims],
-      },
-      { status: 200 }
-    );
+        const goName = String(sc.go_title || sc.go_nombre || 'Group Order').trim();
+        const memberName = String(sc.integrante || '').trim();
+        const itemName = String(sc.producto_nombre || prodInfo?.title || 'Slot GO').trim();
+        const fullTitle = `${goName} — ${memberName ? `${memberName} · ` : ''}${itemName}`;
+
+        const total = Number(
+          sc.precio_total || sc.precio_unitario || prodInfo?.price || sc.monto_abonado || 0
+        );
+        const st = String(sc.estado_pago || 'Sin pagar');
+        const paid = st.toLowerCase() === 'pagado' ? total : Number(sc.monto_abonado || 0);
+
+        return {
+          id: String(sc.claim_key || d.id),
+          userId: targetUid,
+          joinerCode: String(sc.codigo_joiner || email),
+          joinerName: String(sc.nombre_joiner || email),
+          source: 'go' as const,
+          goId: sc.go_id ? String(sc.go_id) : undefined,
+          itemId: prodId,
+          itemTitle: fullTitle,
+          itemImage:
+            String(sc.imagen_producto || prodInfo?.image || '') ||
+            'https://postimg.cc',
+          totalPrice: total,
+          amountPaid: paid,
+          status: st,
+          createdAt: String(sc.created_at || '2026-11-19'),
+        };
+      });
+
+    const claims = [...newClaims, ...oldClaims, ...segClaims];
+    const payments = paymentsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+
+    let profile: JoinerProfile | null = snap.exists ? (snap.data() as JoinerProfile) : null;
+    if (!profile && email) {
+      const oldProfSnap = await db
+        .collection('perfiles_joiners')
+        .where('correo', '==', email)
+        .limit(1)
+        .get();
+      if (!oldProfSnap.empty) {
+        const op = oldProfSnap.docs[0].data();
+        profile = {
+          uid: targetUid,
+          joinerCode: String(op.codigo || 'HYU'),
+          name: String(op.nombre || email),
+          email,
+          whatsapp: String(op.telefono || op.whatsapp || ''),
+          role: 'joiner',
+          totalSpent: 0,
+          lateFees: 0,
+          wishlist: [],
+          createdAt: new Date().toISOString(),
+        };
+      }
+    }
+
+    return NextResponse.json({ profile, claims, payments }, { status: 200 });
   } catch (err: any) {
     const status = err?.message === 'UNAUTHORIZED' ? 401 : 500;
     return NextResponse.json({ error: err?.message || 'Error interno' }, { status });
@@ -177,59 +161,49 @@ export async function POST(request: Request) {
   try {
     const decoded = await requireUser(request);
     const body = await request.json();
-    const name = String(body.name || decoded.name || '').trim();
+    const name = String(body.name || '').trim();
     const whatsapp = String(body.whatsapp || '').trim();
-    const email = (decoded.email || '').trim().toLowerCase();
 
     if (!name || !whatsapp) {
       return NextResponse.json(
-        { error: 'Nombre y número de WhatsApp son obligatorios.' },
+        { error: 'Nombre y WhatsApp son obligatorios' },
         { status: 400 }
       );
     }
 
     const userRef = db.collection('users').doc(decoded.uid);
+    const existing = await userRef.get();
+    if (existing.exists) {
+      await userRef.update({ name, whatsapp });
+      const updated = await userRef.get();
+      return NextResponse.json({ profile: updated.data() }, { status: 200 });
+    }
+
     const counterRef = db.collection('counters').doc('joiners');
-
     const profile = await db.runTransaction(async (tx) => {
-      const existing = await tx.get(userRef);
-      if (existing.exists) {
-        const current = existing.data() as JoinerProfile;
-        const updated: JoinerProfile = {
-          ...current,
-          name,
-          whatsapp,
-          role: email === 'liahwang1852@gmail.com' ? 'admin' : current.role,
-        };
-        tx.set(userRef, updated, { merge: true });
-        return updated;
-      }
+      const cSnap = await tx.get(counterRef);
+      const nextNum = (cSnap.exists ? Number(cSnap.data()?.seq || 0) : 0) + 1;
+      tx.set(counterRef, { seq: nextNum }, { merge: true });
 
-      const counterSnap = await tx.get(counterRef);
-      const nextNumber = (counterSnap.exists ? counterSnap.data()?.lastNumber || 0 : 0) + 1;
-      const joinerCode = `HYU-${String(nextNumber).padStart(3, '0')}`;
-
+      const joinerCode = `HYU-${String(nextNum).padStart(3, '0')}`;
       const newProfile: JoinerProfile = {
         uid: decoded.uid,
         joinerCode,
         name,
-        email,
+        email: decoded.email || '',
         whatsapp,
-        role: email === 'liahwang1852@gmail.com' ? 'admin' : 'joiner',
+        role: decoded.email?.toLowerCase() === 'liahwang1852@gmail.com' ? 'admin' : 'joiner',
         totalSpent: 0,
         lateFees: 0,
         wishlist: [],
         createdAt: new Date().toISOString(),
       };
-
-      tx.set(counterRef, { lastNumber: nextNumber }, { merge: true });
       tx.set(userRef, newProfile);
       return newProfile;
     });
 
-    return NextResponse.json({ profile }, { status: 200 });
+    return NextResponse.json({ profile }, { status: 201 });
   } catch (err: any) {
-    const status = err?.message === 'UNAUTHORIZED' ? 401 : 500;
-    return NextResponse.json({ error: err?.message || 'Error al guardar perfil' }, { status });
+    return NextResponse.json({ error: err?.message || 'Error al registrar' }, { status: 400 });
   }
 }
