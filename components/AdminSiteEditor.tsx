@@ -147,7 +147,7 @@ export default function AdminSiteEditor() {
           ))}
         </div>
       </div>
-// --- FIN BLOQUE 1 ---
+
       {/* 2. TEXTOS DE PORTADA Y BANNER PROXY */}
       <div className="border border-[#eaeaea] bg-white p-6 space-y-4">
         <div className="flex items-center gap-2 border-b border-[#eaeaea] pb-3">
