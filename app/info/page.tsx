@@ -1,7 +1,12 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import {
+  BankAccountConfig,
+  DEFAULT_SITE_SETTINGS,
+  fetchSiteSettings,
+} from "@/lib/siteSettings";
 import {
   ShieldCheck,
   Clock,
@@ -13,27 +18,21 @@ import {
   Check,
 } from "lucide-react";
 
-const BANK_ACCOUNTS = [
-  {
-    bank: "Banco Pichincha",
-    type: "Cuenta de Ahorros",
-    number: "0000000000", // Reemplaza con tu número real
-    holder: "Nombre del Titular",
-    idNumber: "1700000000",
-    badge: "badge-sky",
-  },
-  {
-    bank: "Banco Guayaquil / Produbanco",
-    type: "Cuenta de Ahorros",
-    number: "0000000000", // Reemplaza con tu número real
-    holder: "Nombre del Titular",
-    idNumber: "1700000000",
-    badge: "badge-mint",
-  },
-];
+const BADGE_CYCLE = ["badge-sky", "badge-mint", "badge-pink"];
 
 export default function InfoPage() {
-  const [copiedIndex, setCopiedIndex] = React.useState<number | null>(null);
+  const [accounts, setAccounts] = useState<BankAccountConfig[]>(
+    DEFAULT_SITE_SETTINGS.bankAccounts
+  );
+  const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
+
+  useEffect(() => {
+    fetchSiteSettings().then((cfg) => {
+      if (cfg.bankAccounts && cfg.bankAccounts.length > 0) {
+        setAccounts(cfg.bankAccounts);
+      }
+    });
+  }, []);
 
   const handleCopy = (text: string, index: number) => {
     navigator.clipboard.writeText(text);
@@ -64,17 +63,21 @@ export default function InfoPage() {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          {BANK_ACCOUNTS.map((acc, idx) => (
+          {accounts.map((acc, idx) => (
             <div
               key={idx}
               className="border border-[#eaeaea] bg-[#fafafa] p-6 space-y-3 relative"
             >
               <div className="flex items-center justify-between">
-                <span className={`${acc.badge} text-[10px] font-bold uppercase px-2.5 py-0.5`}>
-                  {acc.type}
+                <span
+                  className={`${
+                    BADGE_CYCLE[idx % BADGE_CYCLE.length]
+                  } text-[10px] font-bold uppercase px-2.5 py-0.5`}
+                >
+                  {acc.accountType}
                 </span>
                 <button
-                  onClick={() => handleCopy(acc.number, idx)}
+                  onClick={() => handleCopy(acc.accountNumber, idx)}
                   className="text-xs font-semibold text-[#555555] hover:text-[#141414] flex items-center gap-1"
                 >
                   {copiedIndex === idx ? (
@@ -91,17 +94,18 @@ export default function InfoPage() {
                 </button>
               </div>
 
-              <h3 className="text-lg font-extrabold">{acc.bank}</h3>
+              <h3 className="text-lg font-extrabold">{acc.bankName}</h3>
               <div className="text-xs space-y-1 text-[#444444]">
                 <p>
-                  <strong>Número:</strong> {acc.number}
+                  <strong>Número:</strong> {acc.accountNumber}
                 </p>
                 <p>
-                  <strong>Titular:</strong> {acc.holder}
+                  <strong>Titular:</strong> {acc.holderName}
                 </p>
                 <p>
-                  <strong>Cédula:</strong> {acc.idNumber}
+                  <strong>Cédula:</strong> {acc.holderId}
                 </p>
+                {acc.notes && <p className="text-[#777777] pt-1">{acc.notes}</p>}
               </div>
             </div>
           ))}
@@ -117,6 +121,7 @@ export default function InfoPage() {
           </p>
         </div>
       </section>
+
       <section className="space-y-4">
         <div className="flex items-center gap-2">
           <Clock className="w-5 h-5 text-[#6ba5d6]" />
