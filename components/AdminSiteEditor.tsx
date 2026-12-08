@@ -192,6 +192,28 @@ export default function AdminSiteEditor() {
               <p className="font-extrabold text-[#7a2648] uppercase tracking-wider">
                 Banner #{idx + 1}
               </p>
+              {slide.image && (
+                <div className="aspect-[16/9] w-full overflow-hidden border border-[#eaeaea] bg-white">
+                  <img
+                    src={slide.image}
+                    alt={`Banner ${idx + 1}`}
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="block font-bold mb-1">
+                  Link directo de la foto (URL)
+                </label>
+                <input
+                  type="text"
+                  value={slide.image}
+                  onChange={(e) => updateSlide(idx, "image", e.target.value)}
+                  placeholder="https://ibb.co... o https://imgur.com..."
+                  className="w-full border border-[#dcdcdc] bg-white px-3 py-2"
+                />
+              </div>
 
               <PhotoUploader
                 label={`Foto Banner #${idx + 1} (Galería o Link)`}
