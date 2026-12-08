@@ -33,32 +33,34 @@ export default function HomePage() {
   const [previewShop, setPreviewShop] = useState<ShopItem[]>([]);
   const [loadingCatalog, setLoadingCatalog] = useState(true);
 
-  useEffect(() => {
+    useEffect(() => {
     let mounted = true;
     const loadAll = async () => {
       try {
-        const [siteCfg, gosSnap, shopSnap] = await Promise.all([
+        const [siteCfg, resGos, resShop] = await Promise.all([
           fetchSiteSettings(),
-          getDocs(collection(firebaseDb, "gos")),
-          getDocs(collection(firebaseDb, "shop_items")),
+          fetch("/api/public/gos", { cache: "no-store" }),
+          fetch("/api/public/shop", { cache: "no-store" }),
         ]);
 
         if (!mounted) return;
         setSettings(siteCfg);
 
-        const gosList = gosSnap.docs.map((d) => ({
-          id: d.id,
-          ...(d.data() as Omit<GroupOrder, "id">),
-        }));
-        gosList.sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
-        setPreviewGos(gosList.slice(0, 5));
+        if (resGos.ok) {
+          const gData = await resGos.json();
+          const gosList: GroupOrder[] = Array.isArray(gData) ? gData : gData.gos || [];
+          gosList.sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
+          setPreviewGos(gosList.slice(0, 5));
+        }
 
-        const shopList = shopSnap.docs.map((d) => ({
-          id: d.id,
-          ...(d.data() as Omit<ShopItem, "id">),
-        }));
-        shopList.sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
-        setPreviewShop(shopList.slice(0, 5));
+        if (resShop.ok) {
+          const sData = await resShop.json();
+          const shopList: ShopItem[] = Array.isArray(sData)
+            ? sData
+            : sData.items || sData.shopItems || [];
+          shopList.sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
+          setPreviewShop(shopList.slice(0, 5));
+        }
       } catch {
       } finally {
         if (mounted) setLoadingCatalog(false);
@@ -70,6 +72,7 @@ export default function HomePage() {
       mounted = false;
     };
   }, []);
+
 
   const slides = settings.heroSlides;
 
@@ -87,11 +90,16 @@ export default function HomePage() {
       <section className="max-w-7xl mx-auto px-4 sm:px-8 pt-6 pb-12 relative">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
           {slides.map((card, idx) => {
-            const badgeClass = TAG_STYLES[idx % TAG_STYLES.length];
-            const imgSrc =
-              card.image && card.image.trim() !== ""
-                ? card.image
-                : "https://postimg.cc";
+            const fallbackImg =
+  previewGos[idx]?.coverImage ||
+  previewGos[0]?.coverImage ||
+  previewShop[0]?.image ||
+  "";
+const imgSrc =
+  card.image && card.image.trim() !== "" && !card.image.includes("postimg.cc")
+    ? card.image
+    : fallbackImg;
+
 
             return (
               <Link
