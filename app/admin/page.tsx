@@ -89,27 +89,36 @@ export default function AdminDashboardPage() {
     setUsers(data.users || []);
   };
 
-  const handlePaymentDecision = async (payment: PaymentRecord, approve: boolean) => {
+    const handlePaymentDecision = async (payment: PaymentRecord, approve: boolean) => {
     if (!authUser) return;
     setFeedback("");
     const token = await authUser.getIdToken();
-    const res = await fetch("/api/payments", {
+
+    const isLegacyProof = (payment as any).sourceCollection === "comprobantes_pago";
+    const endpoint = isLegacyProof ? "/api/proofs" : "/api/payments";
+    const payload = isLegacyProof
+      ? { id: payment.id, status: approve ? "Verificado" : "Rechazado" }
+      : { paymentId: payment.id, approve };
+
+    const res = await fetch(endpoint, {
       method: "PATCH",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${token}`,
       },
-      body: JSON.stringify({ paymentId: payment.id, approve }),
+      body: JSON.stringify(payload),
     });
+
     if (res.ok) {
       setFeedback(
         approve
-          ? `Comprobante #${payment.receiptNumber} aprobado y aplicado ♡`
+          ? `Comprobante #${payment.receiptNumber} verificado y acreditado ♡`
           : `Comprobante #${payment.receiptNumber} rechazado.`
       );
       await refreshAllData();
     }
   };
+
 
   const handleAddLateFee = async (uid: string, amount: number) => {
     try {
