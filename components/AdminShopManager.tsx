@@ -162,7 +162,7 @@ const [imgUrl, setImgUrl] = useState("");
   const pendingCollect = shopClaims.reduce(
     (acc, c) => acc + Math.max(0, c.totalPrice - c.amountPaid),
     0
-  );  
+    
     // Calcular ventas por día de la semana para el gráfico
   const weekDays = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
   const dailyTotals = new Array(7).fill(0);
