@@ -70,14 +70,19 @@ export default function AdminShopManager({
   const detectedGroups = Array.from(
     new Set(shopItems.map((i) => (i.group || "").trim().toUpperCase()).filter(Boolean))
   );
-  const detectedMembers = Array.from(
+    const detectedMembers = Array.from(
     new Set(
       shopItems
-        .flatMap((i) => (i.member || "").split(","))
+        .flatMap((i) =>
+          Array.isArray(i.member)
+            ? i.member.map(String)
+            : String(i.member || "").split(",")
+        )
         .map((m) => m.trim().toUpperCase())
         .filter(Boolean)
     )
   );
+
 
   const handleSaveAvatar = async (e: React.FormEvent) => {
     e.preventDefault();
