@@ -79,39 +79,50 @@ export default function AdminDashboardPage() {
   const [itemStock, setItemStock] = useState("1");
   const [itemImg, setItemImg] = useState("");
 
-  useEffect(() => {
+    useEffect(() => {
     const unsub = onAuthStateChanged(firebaseAuth, async (user) => {
       if (!user) {
         setLoading(false);
         return;
       }
-      const snap = await getDoc(doc(firebaseDb, "users", user.uid));
-      const data = snap.exists() ? (snap.data() as JoinerProfile) : null;
-      const isAllowed =
-        data?.role === "admin" ||
-        (user.email && ADMIN_EMAILS.includes(user.email.toLowerCase()));
 
-      if (isAllowed) {
-        setProfile(
-          data || {
-            uid: user.uid,
-            joinerCode: "HYU-ADMIN",
-            name: "Admin HyuneAtelier",
-            email: user.email || "",
-            whatsapp: "",
-            role: "admin",
-            totalSpent: 0,
-            lateFees: 0,
-            wishlist: [],
-            createdAt: new Date().toISOString(),
-          }
+      try {
+        const isEmailAdmin = Boolean(
+          user.email && ADMIN_EMAILS.includes(user.email.toLowerCase())
         );
-        await loadAllAdminData();
+
+        let data: JoinerProfile | null = null;
+        try {
+          const snap = await getDoc(doc(firebaseDb, "users", user.uid));
+          data = snap.exists() ? (snap.data() as JoinerProfile) : null;
+        } catch {}
+
+        if (isEmailAdmin || data?.role === "admin") {
+          setProfile(
+            data || {
+              uid: user.uid,
+              joinerCode: "HYU-ADMIN",
+              name: "Admin HyuneAtelier",
+              email: user.email || "",
+              whatsapp: "",
+              role: "admin",
+              totalSpent: 0,
+              lateFees: 0,
+              wishlist: [],
+              createdAt: new Date().toISOString(),
+            }
+          );
+          try {
+            await loadAllAdminData();
+          } catch {}
+        }
+      } finally {
+        setLoading(false);
       }
-      setLoading(false);
     });
     return () => unsub();
   }, []);
+
 
   const loadAllAdminData = async () => {
     const [pSnap, cSnap, sSnap, gSnap, iSnap, uSnap, propSnap] = await Promise.all([
