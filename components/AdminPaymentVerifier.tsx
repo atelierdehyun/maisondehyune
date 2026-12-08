@@ -2,9 +2,9 @@
 
 import React, { useState } from "react";
 import {
-  User,
+  Search,
   Calendar,
-  Hash,
+  User,
   DollarSign,
   Download,
   Maximize2,
@@ -12,7 +12,12 @@ import {
   Check,
   X,
   MessageCircle,
-  History,
+  ArrowUpRight,
+  ChevronRight,
+  CheckCircle2,
+  Clock,
+  XCircle,
+  Wallet,
 } from "lucide-react";
 import {
   PaymentRecord,
@@ -36,371 +41,463 @@ export default function AdminPaymentVerifier({
   onDecision,
   onOpenJoiner,
 }: Props) {
-  const [selectedId, setSelectedId] = useState<string>(payments[0]?.id || "");
-  const [filterStatus, setFilterStatus] = useState<"Pendiente" | "Todos">("Pendiente");
+  const [statusTab, setStatusTab] = useState<"Pendiente" | "Aprobado" | "Rechazado">("Pendiente");
+  const [searchText, setSearchText] = useState("");
+  const [selectedId, setSelectedId] = useState<string>("");
   const [zoomImage, setZoomImage] = useState<string | null>(null);
   const [processing, setProcessing] = useState(false);
 
-  const visiblePayments = payments.filter((p) =>
-    filterStatus === "Pendiente" ? p.status === "Pendiente" : true
-  );
+  // Totales para las 4 tarjetas superiores
+  const pendingList = payments.filter((p) => p.status === "Pendiente");
+  const approvedList = payments.filter((p) => p.status === "Aprobado");
+  const rejectedList = payments.filter((p) => p.status === "Rechazado");
 
-  const currentPayment =
+  const sumAmount = (arr: PaymentRecord[]) =>
+    arr.reduce((acc, p) => acc + Number(p.amount || 0), 0);
+
+  const visiblePayments = payments.filter((p) => {
+    if (p.status !== statusTab) return false;
+    if (searchText.trim()) {
+      const q = searchText.toLowerCase();
+      const matchName = (p.joinerName || "").toLowerCase().includes(q);
+      const matchRef = (p.receiptNumber || "").toLowerCase().includes(q);
+      const matchPayer = (p.payerName || "").toLowerCase().includes(q);
+      if (!matchName && !matchRef && !matchPayer) return false;
+    }
+    return true;
+  });
+
+  const currentPayment: any =
     visiblePayments.find((p) => p.id === selectedId) || visiblePayments[0] || null;
 
   const payerUser = currentPayment
     ? users.find((u) => u.uid === currentPayment.userId)
     : undefined;
 
-  const includedClaims = currentPayment
-    ? claims.filter((c) => currentPayment.claimIds.includes(c.id))
+  // Armar lista de artículos incluidos (desde allocations de comprobantes_pago o desde claims)
+  const allocations: any[] = Array.isArray(currentPayment?.allocations)
+    ? currentPayment.allocations
     : [];
 
-  // Calcular cuánto abono corresponde a cada ítem en la vista previa
-  let remainingPreview = currentPayment?.amount || 0;
-  const rowsPreview = includedClaims.map((item) => {
-    const pendingBefore = Math.max(0, item.totalPrice - item.amountPaid);
-    const applied =
-      currentPayment?.status === "Aprobado"
-        ? Math.min(item.amountPaid, item.totalPrice)
-        : Math.min(remainingPreview, pendingBefore);
-    if (currentPayment?.status !== "Aprobado") {
-      remainingPreview = Math.max(0, remainingPreview - applied);
-    }
-    const balanceAfter = Math.max(0, pendingBefore - applied);
-    return { item, applied, balanceAfter };
-  });
-
+  const includedRows = currentPayment
+    ? allocations.length > 0 && allocations[0]?.title
+      ? allocations.map((al, idx) => {
+          const matchedClaim = claims.find((c) => c.id === al.claimId);
+          return {
+            id: al.claimId || `al_${idx}`,
+            title: al.title || matchedClaim?.itemTitle || "Ítem",
+            source: al.source || matchedClaim?.source || "go",
+            image:
+              matchedClaim?.itemImage ||
+              "https://postimg.cc",
+            applied: Number(al.amount || 0),
+            total: matchedClaim?.totalPrice || Number(al.amount || 0),
+          };
+        })
+      : claims
+          .filter((c) => (currentPayment.claimIds || []).includes(c.id))
+          .map((c) => ({
+            id: c.id,
+            title: c.itemTitle,
+            source: c.source,
+            image: c.itemImage,
+            applied: Math.min(currentPayment.amount, c.totalPrice),
+            total: c.totalPrice,
+          }))
+    : [];
   return (
-    <div className="space-y-5">
-      {/* Selector superior de comprobantes */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-[#fafafa] border border-[#eaeaea] p-3.5">
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => setFilterStatus("Pendiente")}
-            className={`px-3.5 py-1.5 text-xs font-bold uppercase tracking-wider border ${
-              filterStatus === "Pendiente"
-                ? "bg-[#f9d8e6] border-[#e89bb9] text-[#7a2648]"
-                : "bg-white border-[#eaeaea] text-[#555555]"
-            }`}
-          >
-            Por verificar ({payments.filter((p) => p.status === "Pendiente").length})
-          </button>
-          <button
-            onClick={() => setFilterStatus("Todos")}
-            className={`px-3.5 py-1.5 text-xs font-bold uppercase tracking-wider border ${
-              filterStatus === "Todos"
-                ? "bg-[#141414] border-[#141414] text-white"
-                : "bg-white border-[#eaeaea] text-[#555555]"
-            }`}
-          >
-            Todos ({payments.length})
-          </button>
-        </div>
+    <div className="space-y-6">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <button
+          type="button"
+          onClick={() => setStatusTab("Pendiente")}
+          className={`border p-4 text-left transition-all flex items-center gap-3.5 ${
+            statusTab === "Pendiente"
+              ? "bg-[#f9d8e6]/45 border-[#e89bb9]"
+              : "bg-[#f9d8e6]/20 border-[#eaeaea]"
+          }`}
+        >
+          <div className="w-10 h-10 rounded-full bg-white flex items-center justify-center text-[#7a2648] flex-shrink-0">
+            <Clock className="w-4 h-4" />
+          </div>
+          <div>
+            <p className="text-[11px] font-bold text-[#7a2648]">Pendientes por verificar</p>
+            <p className="text-xl font-black text-[#141414]">
+              ${sumAmount(pendingList).toFixed(2)} USD
+            </p>
+            <p className="text-[11px] text-[#666666]">{pendingList.length} pagos</p>
+          </div>
+        </button>
 
-        {visiblePayments.length > 0 && (
-          <div className="flex items-center gap-2 overflow-x-auto max-w-full">
-            {visiblePayments.map((p) => (
+        <button
+          type="button"
+          onClick={() => setStatusTab("Aprobado")}
+          className={`border p-4 text-left transition-all flex items-center gap-3.5 ${
+            statusTab === "Aprobado"
+              ? "bg-[#d7f3ea]/60 border-[#68b89e]"
+              : "bg-[#d7f3ea]/25 border-[#eaeaea]"
+          }`}
+        >
+          <div className="w-10 h-10 rounded-full bg-white flex items-center justify-center text-[#1c5946] flex-shrink-0">
+            <CheckCircle2 className="w-4 h-4" />
+          </div>
+          <div>
+            <p className="text-[11px] font-bold text-[#1c5946]">Verificados</p>
+            <p className="text-xl font-black text-[#141414]">
+              ${sumAmount(approvedList).toFixed(2)} USD
+            </p>
+            <p className="text-[11px] text-[#666666]">{approvedList.length} pagos</p>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setStatusTab("Rechazado")}
+          className={`border p-4 text-left transition-all flex items-center gap-3.5 ${
+            statusTab === "Rechazado"
+              ? "bg-[#fff3d6] border-[#e6b84c]"
+              : "bg-[#fff8e6]/60 border-[#eaeaea]"
+          }`}
+        >
+          <div className="w-10 h-10 rounded-full bg-white flex items-center justify-center text-[#8a5a00] flex-shrink-0">
+            <XCircle className="w-4 h-4" />
+          </div>
+          <div>
+            <p className="text-[11px] font-bold text-[#8a5a00]">Rechazados</p>
+            <p className="text-xl font-black text-[#141414]">
+              ${sumAmount(rejectedList).toFixed(2)} USD
+            </p>
+            <p className="text-[11px] text-[#666666]">{rejectedList.length} pagos</p>
+          </div>
+        </button>
+
+        <div className="border border-[#eaeaea] bg-[#d8ecfa]/30 p-4 flex items-center gap-3.5">
+          <div className="w-10 h-10 rounded-full bg-white flex items-center justify-center text-[#1e4e79] flex-shrink-0">
+            <Wallet className="w-4 h-4" />
+          </div>
+          <div>
+            <p className="text-[11px] font-bold text-[#1e4e79]">Total registrado</p>
+            <p className="text-xl font-black text-[#141414]">
+              ${sumAmount(payments).toFixed(2)} USD
+            </p>
+            <p className="text-[11px] text-[#666666]">{payments.length} pagos</p>
+          </div>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="lg:col-span-5 space-y-3">
+          <div className="relative">
+            <Search className="w-4 h-4 text-[#888888] absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchText}
+              onChange={(e) => setSearchText(e.target.value)}
+              placeholder="Buscar por joiner, titular o referencia..."
+              className="w-full bg-[#fafafa] border border-[#dcdcdc] rounded-full pl-10 pr-4 py-2 text-xs focus:outline-none focus:border-[#e89bb9]"
+            />
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            {[
+              { id: "Pendiente", label: `Pendientes (${pendingList.length})` },
+              { id: "Aprobado", label: `Verificados (${approvedList.length})` },
+              { id: "Rechazado", label: `Rechazados (${rejectedList.length})` },
+            ].map((t) => (
               <button
-                key={p.id}
-                onClick={() => setSelectedId(p.id)}
-                className={`px-3 py-1.5 text-xs font-bold whitespace-nowrap border transition-colors ${
-                  currentPayment?.id === p.id
-                    ? "bg-[#141414] text-white border-[#141414]"
-                    : "bg-white text-[#333333] border-[#dcdcdc] hover:border-[#141414]"
+                key={t.id}
+                type="button"
+                onClick={() => setStatusTab(t.id as any)}
+                className={`px-3 py-1.5 rounded-full text-[11px] font-bold border transition-colors ${
+                  statusTab === t.id
+                    ? "bg-[#f9d8e6] border-[#e89bb9] text-[#7a2648]"
+                    : "bg-white border-[#eaeaea] text-[#555555]"
                 }`}
               >
-                #{p.receiptNumber} · {p.joinerName.split(" ")[0]} (${p.amount.toFixed(2)})
+                {t.label}
               </button>
             ))}
           </div>
-        )}
-      </div>
 
-      {!currentPayment ? (
-        <div className="border border-[#eaeaea] bg-white p-14 text-center text-xs text-[#777777]">
-          No hay comprobantes en esta categoría por ahora.
+          {visiblePayments.length === 0 ? (
+            <div className="border border-[#eaeaea] bg-white p-10 text-center text-xs text-[#888888]">
+              No hay comprobantes en esta bandeja.
+            </div>
+          ) : (
+            <div className="space-y-2 max-h-[75vh] overflow-y-auto pr-1">
+              {visiblePayments.map((p) => {
+                const isSelected = currentPayment?.id === p.id;
+                const initial = (p.joinerName || "J").charAt(0).toUpperCase();
+
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => setSelectedId(p.id)}
+                    className={`w-full text-left border p-3.5 transition-all flex items-center justify-between gap-3 ${
+                      isSelected
+                        ? "border-[#e89bb9] bg-[#f9d8e6]/20 shadow-sm"
+                        : "border-[#eaeaea] bg-white hover:border-[#bbbbbb]"
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-9 h-9 rounded-full bg-[#f9d8e6] text-[#7a2648] font-extrabold text-xs flex items-center justify-center flex-shrink-0">
+                        {initial}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-xs font-extrabold text-[#141414] truncate">
+                          {p.joinerName} ♡
+                        </p>
+                        <p className="text-[10px] text-[#777777] truncate">
+                          #{p.receiptNumber} ·{" "}
+                          {new Date(p.createdAt).toLocaleDateString("es-EC", {
+                            day: "2-digit",
+                            month: "short",
+                            year: "numeric",
+                          })}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 flex-shrink-0">
+                      <span className="text-xs font-black text-[#141414]">
+                        ${Number(p.amount).toFixed(2)} USD
+                      </span>
+                      <ChevronRight className="w-4 h-4 text-[#999999]" />
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
-      ) : (
-        <div className="border border-[#eaeaea] bg-white p-6 sm:p-7 space-y-6">
-          {/* CABECERA DE LA TARJETA (Igual a la referencia) */}
-          <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#eaeaea] pb-4">
-            <div>
-              <div className="flex items-center gap-3">
-                <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight">
-                  Pago #{currentPayment.receiptNumber}
-                </h2>
-                <span
-                  className={`text-[11px] font-bold px-3 py-0.5 rounded-full ${
-                    currentPayment.status === "Aprobado"
-                      ? "badge-mint"
-                      : currentPayment.status === "Rechazado"
-                      ? "bg-red-100 text-red-700"
-                      : "bg-[#f9d8e6] text-[#7a2648]"
-                  }`}
-                >
-                  {currentPayment.status === "Pendiente"
-                    ? "Por verificar"
-                    : currentPayment.status}
-                </span>
-              </div>
-              <p className="text-xs text-[#777777] mt-1">
-                Solicitado: {new Date(currentPayment.createdAt).toLocaleString("es-EC")}
-              </p>
+        <div className="lg:col-span-7">
+          {!currentPayment ? (
+            <div className="border border-[#eaeaea] bg-white p-14 text-center text-xs text-[#888888]">
+              Selecciona un comprobante de la lista izquierda para revisarlo.
             </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => onOpenJoiner(currentPayment.userId)}
-                className="border border-[#dcdcdc] hover:border-[#141414] bg-white px-3.5 py-2 text-xs font-bold flex items-center gap-1.5"
-              >
-                <History className="w-3.5 h-3.5 text-[#6ba5d6]" />
-                <span>Historial del joiner</span>
-              </button>
-
-              {payerUser?.whatsapp && (
-                <a
-                  href={buildWhatsAppUrl(
-                    payerUser.whatsapp,
-                    `Hola ${currentPayment.joinerName} (${currentPayment.joinerCode}) ♡ Te escribo de hyuneatelier sobre tu pago #${currentPayment.receiptNumber}:`
-                  )}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="bg-[#d7f3ea] hover:bg-[#c3eadc] text-[#1c5946] px-3.5 py-2 text-xs font-bold flex items-center gap-1.5"
-                >
-                  <MessageCircle className="w-3.5 h-3.5" />
-                  <span>WhatsApp</span>
-                </a>
-              )}
-            </div>
-          </div>
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-            {/* COLUMNA 1: DATOS DEL PAGO */}
-            <div className="lg:col-span-3 border border-[#eaeaea] bg-[#fafafa]/60 p-4 space-y-3.5 text-xs">
-              <h3 className="text-sm font-extrabold border-b border-[#eaeaea] pb-2">
-                Datos del pago
-              </h3>
-
-              <div className="flex items-start gap-2.5">
-                <User className="w-4 h-4 text-[#888888] mt-0.5 flex-shrink-0" />
-                <div>
-                  <p className="text-[10px] text-[#888888]">Joiner</p>
-                  <p className="font-bold text-[#141414]">{currentPayment.joinerName}</p>
-                </div>
-              </div>
-
-              <div className="flex items-start gap-2.5">
-                <Hash className="w-4 h-4 text-[#888888] mt-0.5 flex-shrink-0" />
-                <div>
-                  <p className="text-[10px] text-[#888888]">Código Joiner</p>
-                  <p className="font-bold text-[#1e4e79]">{currentPayment.joinerCode}</p>
-                </div>
-              </div>
-
-              <div className="flex items-start gap-2.5">
-                <Calendar className="w-4 h-4 text-[#888888] mt-0.5 flex-shrink-0" />
-                <div>
-                  <p className="text-[10px] text-[#888888]">Fecha del pago</p>
-                  <p className="font-bold text-[#141414]">
-                    {new Date(currentPayment.createdAt).toLocaleDateString("es-EC", {
-                      day: "2-digit",
-                      month: "short",
-                      year: "numeric",
-                    })}
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-start gap-2.5">
-                <User className="w-4 h-4 text-[#888888] mt-0.5 flex-shrink-0" />
-                <div>
-                  <p className="text-[10px] text-[#888888]">Titular de la transferencia</p>
-                  <p className="font-bold text-[#141414]">{currentPayment.payerName}</p>
-                </div>
-              </div>
-
-              <div className="flex items-start gap-2.5">
-                <Hash className="w-4 h-4 text-[#888888] mt-0.5 flex-shrink-0" />
-                <div>
-                  <p className="text-[10px] text-[#888888]">N.° de comprobante</p>
-                  <p className="font-extrabold text-[#141414]">
-                    {currentPayment.receiptNumber}
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-start gap-2.5 pt-1 border-t border-[#eaeaea]">
-                <DollarSign className="w-4 h-4 text-[#7a2648] mt-0.5 flex-shrink-0" />
-                <div>
-                  <p className="text-[10px] text-[#888888]">Total del comprobante</p>
-                  <p className="text-base font-black text-[#141414]">
-                    ${currentPayment.amount.toFixed(2)}
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            {/* COLUMNA 2: COMPROBANTE + AMPLIAR + DESCARGAR */}
-            <div className="lg:col-span-4 border border-[#eaeaea] bg-[#fafafa]/60 p-4 flex flex-col justify-between space-y-3">
-              <h3 className="text-sm font-extrabold border-b border-[#eaeaea] pb-2">
-                Comprobante
-              </h3>
-
-              <div className="relative bg-white border border-[#eaeaea] flex-1 min-h-[260px] flex items-center justify-center p-2">
-                {currentPayment.receiptImage ? (
-                  <>
-                                       <img
-                      src={currentPayment.receiptImage}
-                      alt="Comprobante"
-                      onError={(e) => {
-                        (e.currentTarget as HTMLImageElement).src =
-                          "https://placehold.co";
-                      }}
-                      className="max-h-72 w-auto object-contain"
-                    />
-
-                    <button
-                      type="button"
-                      onClick={() => setZoomImage(currentPayment.receiptImage)}
-                      className="absolute top-2 right-2 p-2 bg-white/95 border border-[#dcdcdc] hover:border-[#141414]"
-                      title="Ampliar comprobante"
-                    >
-                      <Maximize2 className="w-4 h-4" />
-                    </button>
-                  </>
-                ) : (
-                  <p className="text-xs text-[#888888]">Sin imagen adjunta</p>
-                )}
-              </div>
-
-              {currentPayment.receiptImage && (
-                <a
-                  href={currentPayment.receiptImage}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  download
-                  className="w-full bg-white border border-[#dcdcdc] hover:border-[#141414] py-2 text-xs font-bold flex items-center justify-center gap-1.5"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Descargar</span>
-                </a>
-              )}
-            </div>
-            {/* COLUMNA 3: ARTÍCULOS INCLUIDOS (TOTAL | ABONO | SALDO) */}
-            <div className="lg:col-span-5 border border-[#eaeaea] bg-[#fafafa]/60 p-4 flex flex-col justify-between space-y-3 text-xs">
-              <div className="space-y-3">
-                <div className="flex items-center justify-between border-b border-[#eaeaea] pb-2">
-                  <h3 className="text-sm font-extrabold">
-                    Artículos incluidos ({rowsPreview.length})
-                  </h3>
-                  <div className="grid grid-cols-3 gap-4 text-[11px] font-bold text-[#777777] text-right">
-                    <span>Total</span>
-                    <span>Abono</span>
-                    <span>Saldo</span>
+          ) : (
+            <div className="border border-[#eaeaea] bg-white p-6 space-y-5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#f0f0f0] pb-4">
+                <div className="flex items-center gap-3">
+                  <div className="w-12 h-12 rounded-full bg-[#f9d8e6] text-[#7a2648] font-black text-base flex items-center justify-center">
+                    {(currentPayment.joinerName || "J").charAt(0).toUpperCase()}
+                  </div>
+                  <div>
+                    <h3 className="text-base font-extrabold">{currentPayment.joinerName} ♡</h3>
+                    <p className="text-[11px] text-[#777777]">
+                      Código: <strong>{currentPayment.joinerCode}</strong> · Comprobante{" "}
+                      <strong>#{currentPayment.receiptNumber}</strong>
+                    </p>
                   </div>
                 </div>
 
-                {rowsPreview.length === 0 ? (
-                  <p className="py-8 text-center text-[#888888]">
-                    Pago general aplicado al saldo de la joiner.
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onOpenJoiner(currentPayment.userId)}
+                    className="border border-[#dcdcdc] hover:border-[#141414] px-3 py-1.5 font-bold flex items-center gap-1"
+                  >
+                    <span>Ver perfil</span>
+                    <ArrowUpRight className="w-3.5 h-3.5" />
+                  </button>
+
+                  {payerUser?.whatsapp && (
+                    <a
+                      href={buildWhatsAppUrl(
+                        payerUser.whatsapp,
+                        `Hola ${currentPayment.joinerName} (${currentPayment.joinerCode}) ♡ Te escribo de hyuneatelier sobre tu comprobante #${currentPayment.receiptNumber}:`
+                      )}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="bg-[#d7f3ea] text-[#1c5946] px-3 py-1.5 font-bold flex items-center gap-1"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      <span>WhatsApp</span>
+                    </a>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="border border-[#f9d8e6] bg-[#f9d8e6]/25 p-3.5">
+                  <p className="text-[10px] font-bold text-[#7a2648] flex items-center gap-1">
+                    <DollarSign className="w-3 h-3" />
+                    <span>Monto del pago</span>
                   </p>
-                ) : (
-                  <div className="divide-y divide-[#eaeaea] bg-white border border-[#eaeaea] px-3">
-                    {rowsPreview.map(({ item, applied, balanceAfter }) => (
+                  <p className="text-lg font-black text-[#141414] mt-0.5">
+                    ${Number(currentPayment.amount).toFixed(2)} USD
+                  </p>
+                </div>
+
+                <div className="border border-[#eaeaea] bg-[#fafafa] p-3.5">
+                  <p className="text-[10px] font-bold text-[#666666] flex items-center gap-1">
+                    <Calendar className="w-3 h-3" />
+                    <span>Fecha de envío</span>
+                  </p>
+                  <p className="text-xs font-extrabold text-[#141414] mt-1">
+                    {new Date(currentPayment.createdAt).toLocaleString("es-EC", {
+                      day: "2-digit",
+                      month: "short",
+                      year: "numeric",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+                  </p>
+                </div>
+
+                <div className="border border-[#eaeaea] bg-[#fafafa] p-3.5">
+                  <p className="text-[10px] font-bold text-[#666666] flex items-center gap-1">
+                    <User className="w-3 h-3" />
+                    <span>Titular transferencia</span>
+                  </p>
+                  <p className="text-xs font-extrabold text-[#141414] mt-1 truncate">
+                    {currentPayment.payerName}
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-extrabold uppercase text-[#555555]">
+                    Aplicación del pago ({includedRows.length})
+                  </h4>
+                  <span className="badge-pink text-[10px] font-extrabold px-2.5 py-0.5 rounded-full">
+                    Total: ${Number(currentPayment.amount).toFixed(2)} USD
+                  </span>
+                </div>
+
+                <div className="border border-[#eaeaea] divide-y divide-[#f2f2f2] bg-[#fafafa]/50">
+                  {includedRows.length === 0 ? (
+                    <p className="p-4 text-center text-[#888888]">
+                      Abono general registrado a la cuenta de la joiner.
+                    </p>
+                  ) : (
+                    includedRows.map((row) => (
                       <div
-                        key={item.id}
-                        className="py-3 flex items-center justify-between gap-2"
+                        key={row.id}
+                        className="p-3 flex items-center justify-between gap-3 bg-white"
                       >
                         <div className="flex items-center gap-2.5 min-w-0 flex-1">
                           <img
-                            src={item.itemImage}
-                            alt={item.itemTitle}
-                            className="w-10 h-12 object-cover border border-[#eaeaea] flex-shrink-0"
+                            src={row.image}
+                            alt={row.title}
+                            className="w-9 h-11 object-contain border border-[#eaeaea] bg-[#fafafa]"
                           />
                           <div className="min-w-0">
                             <span
                               className={`${
-                                item.source === "go" ? "badge-pink" : "badge-mint"
+                                row.source === "go" ? "badge-pink" : "badge-mint"
                               } text-[9px] font-bold uppercase px-1.5 py-0.5`}
                             >
-                              {item.source === "go" ? "GO" : "SHOP"}
+                              {row.source === "go" ? "GO" : "SHOP"}
                             </span>
-                            <p className="font-bold text-[#141414] truncate mt-0.5">
-                              {item.itemTitle}
-                            </p>
+                            <p className="font-bold truncate mt-0.5">{row.title}</p>
                           </div>
                         </div>
 
-                        <div className="grid grid-cols-3 gap-4 text-right font-bold flex-shrink-0">
-                          <span>${item.totalPrice.toFixed(2)}</span>
-                          <span className="text-[#1c5946]">${applied.toFixed(2)}</span>
-                          <span className="text-[#7a2648]">
-                            ${balanceAfter.toFixed(2)}
+                        <div className="flex items-center gap-3 flex-shrink-0">
+                          <span className="font-extrabold">${row.applied.toFixed(2)} USD</span>
+                          <span className="badge-mint text-[10px] font-bold px-2 py-0.5 rounded-full">
+                            {row.applied >= row.total ? "✓ Pagar completo" : "Abono parcial"}
                           </span>
                         </div>
                       </div>
-                    ))}
+                    ))
+                  )}
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+                <div className="border border-[#eaeaea] bg-[#fafafa] p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-extrabold">Comprobante de pago</span>
+                    {currentPayment.receiptImage && (
+                      <a
+                        href={currentPayment.receiptImage}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        download
+                        className="text-[11px] font-bold text-[#7a2648] hover:underline flex items-center gap-1"
+                      >
+                        <Download className="w-3 h-3" />
+                        <span>Descargar</span>
+                      </a>
+                    )}
                   </div>
-                )}
+
+                  <div className="relative bg-white border border-[#eaeaea] h-48 flex items-center justify-center p-2">
+                    {currentPayment.receiptImage ? (
+                      <>
+                        <img
+                          src={currentPayment.receiptImage}
+                          alt="Comprobante"
+                          className="max-h-full w-auto object-contain"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setZoomImage(currentPayment.receiptImage)}
+                          className="absolute bottom-2 right-2 p-1.5 bg-white/95 border border-[#dcdcdc] hover:border-[#141414]"
+                          title="Ampliar comprobante"
+                        >
+                          <Maximize2 className="w-3.5 h-3.5" />
+                        </button>
+                      </>
+                    ) : (
+                      <span className="text-[#888888]">Sin imagen adjunta</span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="border border-[#eaeaea] bg-[#fafafa] p-3.5 flex flex-col justify-between space-y-2">
+                  <div className="space-y-2">
+                    <span className="font-extrabold flex items-center gap-1.5">
+                      <MessageSquare className="w-3.5 h-3.5 text-[#7a2648]" />
+                      <span>Nota de la joiner</span>
+                    </span>
+                    <div className="bg-white border border-[#eaeaea] p-3 text-[#444444] min-h-[110px]">
+                      {currentPayment.notes ||
+                        `Comprobante #${currentPayment.receiptNumber} enviado por ${currentPayment.payerName}.`}
+                    </div>
+                  </div>
+                </div>
               </div>
 
-              <div className="bg-white border border-[#eaeaea] px-4 py-3 flex items-center justify-between">
-                <span className="font-bold text-[#555555]">Total del comprobante</span>
-                <span className="text-lg font-black text-[#7a2648]">
-                  ${currentPayment.amount.toFixed(2)}
-                </span>
-              </div>
+              {currentPayment.status === "Pendiente" && (
+                <div className="grid grid-cols-2 gap-3 pt-2 border-t border-[#f0f0f0]">
+                  <button
+                    type="button"
+                    disabled={processing}
+                    onClick={async () => {
+                      setProcessing(true);
+                      await onDecision(currentPayment, false);
+                      setProcessing(false);
+                    }}
+                    className="border border-[#dcdcdc] bg-white hover:border-red-500 hover:text-red-600 py-3 font-bold flex items-center justify-center gap-1.5"
+                  >
+                    <X className="w-4 h-4" />
+                    <span>Rechazar pago</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={processing}
+                    onClick={async () => {
+                      setProcessing(true);
+                      await onDecision(currentPayment, true);
+                      setProcessing(false);
+                    }}
+                    className="bg-[#e89bb9] hover:bg-[#dc83a6] text-white py-3 font-extrabold flex items-center justify-center gap-1.5"
+                  >
+                    <Check className="w-4 h-4" />
+                    <span>Confirmar pago</span>
+                  </button>
+                </div>
+              )}
             </div>
-          </div>
-
-          {/* PIE DE TARJETA: NOTAS DE LA JOINER + BOTONES RECHAZAR / APROBAR */}
-          <div className="flex flex-col md:flex-row items-stretch md:items-end justify-between gap-4 pt-2 border-t border-[#eaeaea]">
-            <div className="flex-1 space-y-1.5">
-              <p className="text-xs font-bold flex items-center gap-1.5 text-[#555555]">
-                <MessageSquare className="w-3.5 h-3.5" />
-                <span>Notas de la joiner</span>
-              </p>
-              <div className="border border-[#eaeaea] bg-[#fafafa] px-4 py-2.5 text-xs text-[#444444]">
-                {(currentPayment as any).notes ||
-                  (currentPayment.isInstallment
-                    ? `Abono parcial de $${currentPayment.amount.toFixed(2)} para ${rowsPreview.length} artículo(s).`
-                    : `Pago completo de $${currentPayment.amount.toFixed(2)} para ${rowsPreview.length} artículo(s).`)}
-              </div>
-            </div>
-
-            {currentPayment.status === "Pendiente" && (
-              <div className="flex items-center gap-3 flex-shrink-0">
-                <button
-                  disabled={processing}
-                  onClick={async () => {
-                    setProcessing(true);
-                    await onDecision(currentPayment, false);
-                    setProcessing(false);
-                  }}
-                  className="border border-[#dcdcdc] bg-white hover:border-red-500 hover:text-red-600 px-5 py-3 text-xs font-bold flex items-center gap-1.5"
-                >
-                  <X className="w-4 h-4" />
-                  <span>Rechazar</span>
-                </button>
-                <button
-                  disabled={processing}
-                  onClick={async () => {
-                    setProcessing(true);
-                    await onDecision(currentPayment, true);
-                    setProcessing(false);
-                  }}
-                  className="bg-[#e89bb9] hover:bg-[#df85a8] text-white px-6 py-3 text-xs font-extrabold flex items-center gap-1.5"
-                >
-                  <Check className="w-4 h-4" />
-                  <span>Aprobar y registrar pago</span>
-                </button>
-              </div>
-            )}
-          </div>
+          )}
         </div>
-      )}
+      </div>
 
-      {/* Visor ampliado del comprobante */}
       {zoomImage && (
         <div
           onClick={() => setZoomImage(null)}
