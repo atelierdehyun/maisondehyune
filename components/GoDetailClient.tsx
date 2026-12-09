@@ -34,6 +34,7 @@ export default function GoDetailClient({ goId }: { goId: string }) {
   const [profile, setProfile] = useState<JoinerProfile | null>(null);
   const [go, setGo] = useState<GroupOrder | null>(null);
   const [goClaims, setGoClaims] = useState<ClaimRecord[]>([]);
+  const [serverIsMember, setServerIsMember] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const loadRequestId = useRef(0);
@@ -120,10 +121,12 @@ export default function GoDetailClient({ goId }: { goId: string }) {
       if (requestId !== loadRequestId.current) return;
       setGo(data.go);
       setGoClaims(Array.isArray(data.claims) ? data.claims : []);
+      setServerIsMember(Boolean(data.isMember));
     } catch (error: any) {
       if (requestId !== loadRequestId.current) return;
       setGo(null);
       setGoClaims([]);
+      setServerIsMember(false);
       setLoadError(
         error?.name === "AbortError"
           ? "La carga tardó demasiado. Comprueba tu conexión e inténtalo nuevamente."
@@ -228,11 +231,11 @@ export default function GoDetailClient({ goId }: { goId: string }) {
     ? goClaims.filter(
         (c) =>
           c.userId === authUser.uid ||
-          (authUser.email && c.joinerCode?.toLowerCase() === authUser.email.toLowerCase())
+          (authUser.email && (c.joinerCode?.toLowerCase() === authUser.email.toLowerCase() || (c as any).email?.toLowerCase() === authUser.email.toLowerCase() || (c as any).userEmail?.toLowerCase() === authUser.email.toLowerCase()))
       )
     : [];
 
-  const isJoined = isAdmin || myClaims.length > 0;
+  const isJoined = isAdmin || serverIsMember || myClaims.length > 0;
   const isClosed = go.status !== "Abierto";
 
   const myTotal = myClaims.reduce((s, c) => s + c.totalPrice, 0);
