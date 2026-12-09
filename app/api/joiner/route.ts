@@ -29,31 +29,52 @@ export async function GET(request: Request) {
 
     const [
       newClaimsSnap,
+      newClaimsUidSnap,
       oldPedidosEmailSnap,
       oldPedidosCorreoSnap,
       segClaimsSnap,
       prodSnap,
+      gosSnap,
       paymentsSnap,
     ] = await Promise.all([
       db.collection('claims').where('userId', '==', targetUid).get(),
+      db.collection('claims').where('uid', '==', targetUid).get(),
       email ? db.collection('pedidos').where('user_email', '==', email).get() : Promise.resolve({ docs: [] } as any),
       email ? db.collection('pedidos').where('correo_joiner', '==', email).get() : Promise.resolve({ docs: [] } as any),
       email ? db.collection('seguimiento_claims').where('user_email', '==', email).get() : Promise.resolve({ docs: [] } as any),
       db.collection('productos').get(),
+      db.collection('gos').get(),
       db.collection('payments').where('userId', '==', targetUid).get(),
     ]);
 
-    const prodMap = new Map<string, { price: number; image: string; title: string }>();
+    const goMap = new Map<string, { title: string; image: string }>();
+    gosSnap.docs.forEach((d) => {
+      const go = d.data();
+      goMap.set(String(go.id || d.id), {
+        title: String(go.title || go.titulo || go.group_name || 'Group Order'),
+        image: String(go.imagen_general || go.image || ''),
+      });
+    });
+
+    const prodMap = new Map<string, { price: number; image: string; title: string; goId: string; goTitle: string; goImage: string; claims: any }>();
     prodSnap.docs.forEach((d) => {
       const p = d.data();
       prodMap.set(String(p.id || d.id), {
         price: Number(p.precio || 0),
         image: String(p.imagen_producto || ''),
         title: String(p.nombre_producto || ''),
+        goId: String(p.go_id || ''),
+        goTitle: goMap.get(String(p.go_id || ''))?.title || '',
+        goImage: goMap.get(String(p.go_id || ''))?.image || '',
+        claims: p.claims_integrantes || {},
       });
     });
 
-    const newClaims = newClaimsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    const newClaimsMap = new Map<string, any>();
+    [...newClaimsSnap.docs, ...newClaimsUidSnap.docs].forEach((d) => {
+      newClaimsMap.set(d.id, { id: d.id, ...d.data() });
+    });
+    const newClaims = Array.from(newClaimsMap.values());
 
     const oldPedidosMap = new Map<string, any>();
     [...oldPedidosEmailSnap.docs, ...oldPedidosCorreoSnap.docs].forEach((d: any) => {
@@ -76,10 +97,8 @@ export async function GET(request: Request) {
         source: String(p.tipo_servicio || '').toUpperCase() === 'GO' ? 'go' : 'shop',
         goId: p.go_id ? String(p.go_id) : undefined,
         itemId: String(p.producto_id || docId),
-        itemTitle: String(p.producto_nombre || 'Ítem'),
-        itemImage:
-          String(p.imagen_producto || '') ||
-          'https://postimg.cc',
+        itemTitle: String(p.producto_nombre || 'Ãtem'),
+        itemImage: String(p.imagen_producto || p.image || ''),
         totalPrice: total,
         amountPaid: paid,
         status: estadoPago,
@@ -94,13 +113,14 @@ export async function GET(request: Request) {
         const prodId = String(sc.claim_key || '').split('-')[0];
         const prodInfo = prodMap.get(prodId);
 
-        const goName = String(sc.go_title || sc.go_nombre || 'Group Order').trim();
+        const goName = String(sc.go_title || sc.go_nombre || prodInfo?.goTitle || 'Group Order').trim();
         const memberName = String(sc.integrante || '').trim();
         const itemName = String(sc.producto_nombre || prodInfo?.title || 'Slot GO').trim();
-        const fullTitle = `${goName} — ${memberName ? `${memberName} · ` : ''}${itemName}`;
+        const fullTitle = `${goName} â ${memberName ? `${memberName} Â· ` : ''}${itemName}`;
+        const quantity = Math.max(1, Number(prodInfo?.claims?.[memberName]?.[email] || 1));
 
         const total = Number(
-          sc.precio_total || sc.precio_unitario || prodInfo?.price || sc.monto_abonado || 0
+          sc.precio_total || (Number(sc.precio_unitario || prodInfo?.price || 0) * quantity) || sc.monto_abonado || 0
         );
         const st = String(sc.estado_pago || 'Sin pagar');
         const paid = st.toLowerCase() === 'pagado' ? total : Number(sc.monto_abonado || 0);
@@ -111,12 +131,11 @@ export async function GET(request: Request) {
           joinerCode: String(sc.codigo_joiner || email),
           joinerName: String(sc.nombre_joiner || email),
           source: 'go' as const,
-          goId: sc.go_id ? String(sc.go_id) : undefined,
+          goId: String(sc.go_id || prodInfo?.goId || '') || undefined,
           itemId: prodId,
           itemTitle: fullTitle,
-          itemImage:
-            String(sc.imagen_producto || prodInfo?.image || '') ||
-            'https://postimg.cc',
+          itemImage: String(sc.imagen_producto || prodInfo?.image || prodInfo?.goImage || ''),
+          quantity,
           totalPrice: total,
           amountPaid: paid,
           status: st,
