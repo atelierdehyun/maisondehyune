@@ -3,6 +3,25 @@ import { adminAuth, db, requireAdmin } from '@/lib/firebaseAdmin';
 
 export const dynamic = 'force-dynamic';
 
+function parseObject(value: unknown): Record<string, any> {
+  if (value && typeof value === 'object' && !Array.isArray(value)) return value as Record<string, any>;
+  if (typeof value === 'string' && value.trim()) {
+    try {
+      const parsed = JSON.parse(value);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
+    } catch { /* ignore malformed legacy JSON */ }
+  }
+  return {};
+}
+
+function claimedQuantity(value: unknown): number {
+  if (typeof value === 'string' && value.trim()) return 1;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return 0;
+  return Object.values(value as Record<string, unknown>).reduce(
+    (sum, quantity) => sum + Math.max(0, Number(quantity || 0)), 0
+  );
+}
+
 export async function GET(
   request: Request,
   { params }: { params: { id: string } }
@@ -70,25 +89,33 @@ export async function GET(
 
     prodSnap.docs.forEach((d) => {
       const p = d.data();
-      if (p.id !== undefined) {
-        prodPriceById.set(String(p.id), Number(p.precio || 0));
-      }
-      if (p.stock_slots && typeof p.stock_slots === 'object') {
-        Object.entries(p.stock_slots).forEach(([slotName, qty], idx) => {
+      const stableProductId = String(p.id ?? d.id);
+      prodPriceById.set(stableProductId, Number(p.precio || 0));
+      const stockSlots = parseObject(p.stock_slots);
+      const claimsBySlot = parseObject(p.claims_integrantes);
+
+      if (Object.keys(stockSlots).length > 0) {
+        Object.entries(stockSlots).forEach(([slotName, totalStock], idx) => {
+          const assigned = claimedQuantity(claimsBySlot[slotName]);
           variants.push({
             id: `${d.id}_${idx}`,
             label: `${slotName} (${p.nombre_producto})`,
             price: Number(p.precio || 0),
-            stock: Number(qty || 0),
+            // stock_slots guarda el stock total. Restamos los claims existentes
+            // para mostrar la disponibilidad real sin alterar el inventario base.
+            stock: Math.max(0, Number(totalStock || 0) - assigned),
             image: p.imagen_producto || goDoc.imagen_general || '',
           });
         });
       } else {
+        const assigned = Object.values(claimsBySlot).reduce(
+          (sum, claim) => sum + claimedQuantity(claim), 0
+        );
         variants.push({
-          id: String(p.id || d.id),
+          id: stableProductId,
           label: String(p.nombre_producto || 'OpciÃ³n'),
           price: Number(p.precio || 0),
-          stock: Number(p.cantidad_disponible ?? 0),
+          stock: Math.max(0, Number(p.cantidad_disponible ?? 0) - assigned),
           image: p.imagen_producto || goDoc.imagen_general || '',
         });
       }
@@ -121,32 +148,36 @@ export async function GET(
 
       const scGoTitle = String(sc.go_title || '').trim().toUpperCase();
       const claimProdId = String(sc.claim_key || '').split('-')[0];
-      const matchesTitle = scGoTitle === goTitleClean;
+      // Product IDs are the authoritative association. Matching only by title
+      // could mix claims from two different GOs with the same title.
       const matchesProd = prodPriceById.has(claimProdId);
-
-      if (!matchesTitle && !matchesProd) return;
+      if (!matchesProd) return;
 
       const email = String(sc.user_email || '').trim().toLowerCase();
       const prof = profileByEmail.get(email);
-      const unitPrice = prodPriceById.get(claimProdId) || Number(sc.monto_abonado || 0);
+      const unitPrice = prodPriceById.get(claimProdId) ?? Number(sc.precio_unitario || 0);
+      const rawQuantity = Number(sc.cantidad || 1);
+      const quantity = Number.isSafeInteger(rawQuantity) && rawQuantity > 0 ? rawQuantity : 1;
+      const totalPrice = Math.round(unitPrice * quantity * 100) / 100;
       const estadoPago = String(sc.estado_pago || 'Sin pagar');
-      const paid =
-        estadoPago.toLowerCase() === 'pagado'
-          ? unitPrice
-          : Number(sc.monto_abonado || 0);
+      const paid = estadoPago.toLowerCase() === 'pagado'
+        ? totalPrice
+        : Number(sc.monto_abonado || 0);
 
       migratedClaims.push({
         id: d.id,
         userId: String(prof?.uid || email),
-        joinerCode: String(prof?.joinerCode || prof?.codigo || email),
-        joinerName: String(prof?.name || prof?.nombre || email || 'Joiner'),
+        email,
+        userEmail: email,
+        joinerCode: String(prof?.joinerCode || prof?.codigo_joiner || prof?.codigo || email),
+        joinerName: String(prof?.name || prof?.nombre_completo || prof?.nombre || email || 'Joiner'),
         source: 'go',
         goId: id,
         itemTitle: `${sc.integrante || ''} â ${sc.producto_nombre || ''}`.trim(),
-        totalPrice: unitPrice,
+        totalPrice,
         amountPaid: paid,
         status: estadoPago,
-        createdAt: String(sc.created_at || '2026-11-19'),
+        createdAt: String(sc.created_at || new Date().toISOString()),
       });
     });
 
