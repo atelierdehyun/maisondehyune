@@ -1,21 +1,43 @@
 import { NextResponse } from 'next/server';
-import { db, requireAdmin } from '@/lib/firebaseAdmin';
+import { adminAuth, db, requireAdmin } from '@/lib/firebaseAdmin';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(
-  _request: Request,
+  request: Request,
   { params }: { params: { id: string } }
 ) {
   try {
     const id = String(params.id || '').trim();
+    const authorization = request.headers.get('authorization') || '';
+    const bearer = authorization.match(/^Bearer (.+)$/i);
+    const authUser = bearer ? await adminAuth.verifyIdToken(bearer[1]) : null;
+    const viewerEmail = String(authUser?.email || '').trim().toLowerCase();
+    const isAdmin = viewerEmail === 'liahwang1852@gmail.com';
 
     const newGoSnap = await db.collection('group_orders').doc(id).get();
     if (newGoSnap.exists) {
+      const goData = newGoSnap.data() || {};
       const claimsSnap = await db.collection('claims').where('goId', '==', id).get();
+      const allClaims = claimsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      const viewerUid = String(authUser?.uid || '');
+      const isMember = allClaims.some((claim: any) => {
+        const claimUid = String(claim.userId || claim.uid || '');
+        const claimEmail = String(claim.email || claim.userEmail || '').trim().toLowerCase();
+        const claimCode = String(claim.joinerCode || '').trim().toLowerCase();
+        return (viewerUid && claimUid === viewerUid) ||
+          (viewerEmail && (claimEmail === viewerEmail || claimCode === viewerEmail));
+      });
+      const canViewPrivateRoom = isAdmin || isMember;
+      const { updates = [], ...publicGoData } = goData;
       return NextResponse.json({
-        go: { id: newGoSnap.id, ...newGoSnap.data() },
-        claims: claimsSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
+        go: {
+          ...publicGoData,
+          id: newGoSnap.id,
+          updates: canViewPrivateRoom && Array.isArray(updates) ? updates : [],
+        },
+        claims: canViewPrivateRoom ? allClaims : [],
+        isMember: canViewPrivateRoom,
       });
     }
 
@@ -64,7 +86,7 @@ export async function GET(
       } else {
         variants.push({
           id: String(p.id || d.id),
-          label: String(p.nombre_producto || 'Opción'),
+          label: String(p.nombre_producto || 'OpciÃ³n'),
           price: Number(p.precio || 0),
           stock: Number(p.cantidad_disponible ?? 0),
           image: p.imagen_producto || goDoc.imagen_general || '',
@@ -120,7 +142,7 @@ export async function GET(
         joinerName: String(prof?.name || prof?.nombre || email || 'Joiner'),
         source: 'go',
         goId: id,
-        itemTitle: `${sc.integrante || ''} — ${sc.producto_nombre || ''}`.trim(),
+        itemTitle: `${sc.integrante || ''} â ${sc.producto_nombre || ''}`.trim(),
         totalPrice: unitPrice,
         amountPaid: paid,
         status: estadoPago,
@@ -147,15 +169,32 @@ export async function GET(
       createdAt: String(goDoc.created_at || new Date().toISOString()),
     };
 
+    const allClaims = [
+      ...newClaimsSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
+      ...migratedClaims,
+    ];
+    const viewerUid = String(authUser?.uid || '');
+    const isMember = allClaims.some((claim: any) => {
+      const claimUid = String(claim.userId || claim.uid || '');
+      const claimEmail = String(claim.email || claim.userEmail || '').trim().toLowerCase();
+      const claimCode = String(claim.joinerCode || '').trim().toLowerCase();
+      return (viewerUid && claimUid === viewerUid) ||
+        (viewerEmail && (claimEmail === viewerEmail || claimCode === viewerEmail));
+    });
+    const canViewPrivateRoom = isAdmin || isMember;
+
     return NextResponse.json({
-      go: formattedGo,
-      claims: [
-        ...newClaimsSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
-        ...migratedClaims,
-      ],
+      go: {
+        ...formattedGo,
+        updates: canViewPrivateRoom ? formattedGo.updates : [],
+      },
+      claims: canViewPrivateRoom ? allClaims : [],
+      isMember: canViewPrivateRoom,
     });
   } catch (err: any) {
-    return NextResponse.json({ error: err?.message || 'Error interno' }, { status: 500 });
+    const message = String(err?.message || 'Error interno');
+    const status = message.includes('Firebase ID token') || message.includes('Decoding Firebase') ? 401 : 500;
+    return NextResponse.json({ error: status === 401 ? 'La sesiÃ³n no es vÃ¡lida. Vuelve a iniciar sesiÃ³n.' : message }, { status });
   }
 }
 
