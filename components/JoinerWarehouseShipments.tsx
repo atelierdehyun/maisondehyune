@@ -178,7 +178,7 @@ export default function JoinerWarehouseShipments({
             <span>{feedback}</span>
           </div>
         )}
-        {step === 1 && (
+                {step === 1 && (
           <div className="space-y-4">
             <p className="text-xs font-extrabold uppercase tracking-wider text-[#555555]">
               Selecciona tus pedidos / ítems ({selectedIds.length} elegidos)
@@ -189,13 +189,19 @@ export default function JoinerWarehouseShipments({
                 Aún no tienes ítems listos en bodega web, pero puedes marcar abajo si tienes pedidos previos.
               </div>
             ) : (
-              <div className="space-y-2">
-                {eligibleClaims.map((c) => {
+              <div className="space-y-2.5">
+                {eligibleClaims.map((c: any) => {
                   const checked = selectedIds.includes(c.id);
+                  const displayTitle =
+                    c.itemTitle || c.title || c.productTitle || "Artículo comprado";
+                  const displayQty = Number(c.quantity ?? c.qty ?? 1) || 1;
+                  const displayImg = c.itemImage || c.image || "";
+                  const displayPrice = Number(c.totalPrice ?? c.price ?? 0);
+
                   return (
                     <label
                       key={c.id}
-                      className={`flex items-center justify-between gap-3 p-3.5 border rounded-xl cursor-pointer transition-colors ${
+                      className={`flex items-center justify-between gap-3 p-3.5 border rounded-2xl cursor-pointer transition-colors ${
                         checked
                           ? "border-[#e89bb9] bg-[#f9d8e6]/20"
                           : "border-[#eaeaea] bg-white hover:bg-[#fafafa]"
@@ -206,14 +212,35 @@ export default function JoinerWarehouseShipments({
                           type="checkbox"
                           checked={checked}
                           onChange={() => toggleItem(c.id)}
-                          className="accent-[#e89bb9]"
+                          className="accent-[#e89bb9] w-4 h-4 flex-shrink-0"
                         />
+
+                        {displayImg ? (
+                          <img
+                            src={displayImg}
+                            alt={displayTitle}
+                            onError={(e) => {
+                              (e.currentTarget as HTMLImageElement).style.display = "none";
+                            }}
+                            className="w-11 h-12 rounded-xl object-contain border border-[#eaeaea] bg-[#fafafa] flex-shrink-0"
+                          />
+                        ) : (
+                          <div className="w-11 h-12 rounded-xl bg-[#f9d8e6]/50 text-[#7a2648] text-[9px] font-extrabold flex items-center justify-center flex-shrink-0">
+                            {c.source === "go" ? "GO" : "SHOP"}
+                          </div>
+                        )}
+
                         <div className="min-w-0">
-                          <p className="text-xs font-bold truncate">{c.itemTitle}</p>
-                          <p className="text-[10px] text-[#777777]">Cant: {c.quantity}</p>
+                          <p className="text-xs font-extrabold text-[#141414] truncate">
+                            {displayTitle}
+                          </p>
+                          <p className="text-[11px] text-[#666666]">
+                            Cant: {displayQty} · ${displayPrice.toFixed(2)} USD
+                          </p>
                         </div>
                       </div>
-                      <span className="badge-sky text-[10px] font-bold px-2.5 py-0.5 rounded-full flex-shrink-0">
+
+                      <span className="bg-[#d8ecfa] text-[#1e4e79] text-[10px] font-extrabold px-2.5 py-0.5 rounded-full flex-shrink-0">
                         {c.status}
                       </span>
                     </label>
@@ -240,6 +267,22 @@ export default function JoinerWarehouseShipments({
                   className="w-full border border-[#dcdcdc] bg-white rounded-lg px-3 py-2 text-xs"
                 />
               )}
+            </div>
+
+            <div className="flex justify-end pt-2">
+              <button
+                type="button"
+                onClick={() => setStep(2)}
+                disabled={selectedIds.length === 0 && !externalItemsDesc.trim()}
+                className="bg-[#e89bb9] hover:bg-[#dc84a7] disabled:opacity-40 text-white rounded-xl px-6 py-3 text-xs font-extrabold uppercase tracking-wider flex items-center gap-2"
+              >
+                <span>Siguiente</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
             </div>
 
             <div className="flex justify-end pt-2">
