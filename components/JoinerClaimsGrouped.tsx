@@ -1,7 +1,9 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import { collection, getDocs } from "firebase/firestore";
+import { firebaseDb } from "@/lib/firebaseClient";
 import type { ClaimRecord } from "@/lib/types";
 import { ShoppingBag, Repeat, ExternalLink, Package } from "lucide-react";
 
@@ -33,6 +35,56 @@ export default function JoinerClaimsGrouped({
   onOpenTransfer,
   onOpenPayment,
 }: Props) {
+  const [fallbackImages, setFallbackImages] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    let active = true;
+    const loadCatalogImages = async () => {
+      try {
+        const [goSnap, shopSnap] = await Promise.all([
+          getDocs(collection(firebaseDb, "group_orders")),
+          getDocs(collection(firebaseDb, "shop_items")),
+        ]);
+
+        const map: Record<string, string> = {};
+
+        goSnap.docs.forEach((d) => {
+          const data: any = d.data();
+          const cover = data.coverImage || data.image || "";
+          if (cover) {
+            map[d.id] = cover;
+            if (data.title) map[String(data.title).trim().toUpperCase()] = cover;
+          }
+          if (Array.isArray(data.items)) {
+            data.items.forEach((v: any) => {
+              const vImg = v.image || cover;
+              if (vImg && v.id) map[v.id] = vImg;
+              if (vImg && data.title && v.label) {
+                map[`${data.title} — ${v.label}`.trim().toUpperCase()] = vImg;
+              }
+            });
+          }
+        });
+
+        shopSnap.docs.forEach((d) => {
+          const data: any = d.data();
+          const img = data.image || data.coverImage || "";
+          if (img) {
+            map[d.id] = img;
+            if (data.title) map[String(data.title).trim().toUpperCase()] = img;
+          }
+        });
+
+        if (active) setFallbackImages(map);
+      } catch {}
+    };
+
+    loadCatalogImages();
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const groupsMap = new Map<string, { title: string; goId?: string; items: ClaimRecord[] }>();
 
   claims.forEach((c: any) => {
@@ -137,7 +189,20 @@ export default function JoinerClaimsGrouped({
                 const percent =
                   total > 0 ? Math.min(100, Math.round((paid / total) * 100)) : 100;
                 const safeTitle = getSafeClaimTitle(c);
-                const imgSrc = c.itemImage || c.image || c.coverImage || "";
+                const titleKey = safeTitle.trim().toUpperCase();
+                const parentKey = safeTitle.includes("—")
+                  ? safeTitle.split("—")[0].trim().toUpperCase()
+                  : titleKey;
+
+                const imgSrc =
+                  c.itemImage ||
+                  c.image ||
+                  c.coverImage ||
+                  fallbackImages[c.itemId] ||
+                  fallbackImages[c.goId] ||
+                  fallbackImages[titleKey] ||
+                  fallbackImages[parentKey] ||
+                  "";
                 const qty = Number(c.quantity ?? c.qty ?? 1) || 1;
                 return (
                   <div
