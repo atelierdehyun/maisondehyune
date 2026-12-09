@@ -1,3 +1,4 @@
+
 import { NextResponse } from 'next/server';
 import { db, requireUser } from '@/lib/firebaseAdmin';
 import type { ClaimRecord, GroupOrder, JoinerProfile } from '@/lib/types';
@@ -13,7 +14,7 @@ function parseObject(value: unknown): Record<string, any> {
       const parsed = JSON.parse(value);
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
     } catch {
-      // The legacy database contains a few JSON fields stored as strings.
+      // Legacy JSON fields may be stored as strings.
     }
   }
   return {};
@@ -32,7 +33,7 @@ export async function POST(request: Request) {
     const variantId = String(body.variantId || body.itemId || '').trim();
 
     if (!goId || !variantId) {
-      return NextResponse.json({ error: 'Faltan datos del GO o Ã­tem.' }, { status: 400 });
+      return NextResponse.json({ error: 'Faltan datos del GO o ítem.' }, { status: 400 });
     }
 
     const email = String(decoded.email || '').trim().toLowerCase();
@@ -48,6 +49,7 @@ export async function POST(request: Request) {
     // Sistema nuevo: group_orders + claims.
     const newGoRef = db.collection('group_orders').doc(goId);
     const newGoSnap = await newGoRef.get();
+
     if (newGoSnap.exists) {
       const claimRef = db.collection('claims').doc();
 
@@ -79,7 +81,7 @@ export async function POST(request: Request) {
           goId: go.id,
           goTitle: go.title,
           itemId: variant.id,
-          itemTitle: `${go.title} â ${variant.label}`,
+          itemTitle: String(variant.label || 'Artículo'),
           itemImage: variant.image || go.coverImage,
           totalPrice: money(variant.price),
           amountPaid: 0,
@@ -90,44 +92,55 @@ export async function POST(request: Request) {
         tx.create(claimRef, newClaim);
       });
 
-      return NextResponse.json({ ok: true, claimId: claimRef.id, source: 'group_orders' }, { status: 201 });
+      return NextResponse.json(
+        { ok: true, claimId: claimRef.id, source: 'group_orders' },
+        { status: 201 }
+      );
     }
 
-    // Sistema histÃ³rico: gos + productos + seguimiento_claims.
-    // Los IDs de variantes histÃ³ricas creadas por GET tienen el formato
-    // "<firestoreProductDocId>_<Ã­ndice de slot>".
+    // Sistema histórico: gos + productos + seguimiento_claims.
+    // Las variantes históricas usan "<id del documento>_<índice del slot>".
     const separator = variantId.lastIndexOf('_');
     const hasSlotIndex = separator > 0 && /^\d+$/.test(variantId.slice(separator + 1));
     const productDocId = hasSlotIndex ? variantId.slice(0, separator) : variantId;
     const slotIndex = hasSlotIndex ? Number(variantId.slice(separator + 1)) : -1;
     const productRef = db.collection('productos').doc(productDocId);
-    const trackingId = (slot: string, productId: string) => `${productId}-${slot}-${Buffer.from(email).toString('base64url')}`;
+
+    const trackingId = (slot: string, productId: string) =>
+      `${productId}-${slot}-${Buffer.from(email).toString('base64url')}`;
 
     const legacyResult = await db.runTransaction(async (tx) => {
       const productSnap = await tx.get(productRef);
       if (!productSnap.exists) throw new Error('PRODUCT_NOT_FOUND');
-      const product = productSnap.data() || {};
 
+      const product = productSnap.data() || {};
       if (String(product.go_id ?? '') !== goId) throw new Error('PRODUCT_GO_MISMATCH');
 
       const goRef = db.collection('gos').doc(String(product.go_id));
       const goSnap = await tx.get(goRef);
       let goData: Record<string, any> = goSnap.exists ? (goSnap.data() || {}) : {};
+
       if (!goSnap.exists) {
         const goIdString = String(product.go_id);
         const goIdValues: Array<string | number> = [goIdString];
         const numericGoId = Number(goIdString);
         if (Number.isFinite(numericGoId)) goIdValues.push(numericGoId);
+
         const goQuery = db.collection('gos').where('id', 'in', goIdValues).limit(1);
         const goQuerySnap = await tx.get(goQuery);
         if (goQuerySnap.empty) throw new Error('GO_NOT_FOUND');
+
         goData = goQuerySnap.docs[0].data() || {};
       }
 
       const rawStatus = String(goData.status || '').trim().toLowerCase();
       const logisticsStatus = String(goData.estado_logistica || '').trim().toLowerCase();
       const closedStatuses = ['closed', 'cerrado', 'cancelado', 'cancelled', 'finalizado'];
-      if ((rawStatus && !['open', 'abierto'].includes(rawStatus)) || (!rawStatus && closedStatuses.includes(logisticsStatus))) {
+
+      if (
+        (rawStatus && !['open', 'abierto'].includes(rawStatus)) ||
+        (!rawStatus && closedStatuses.includes(logisticsStatus))
+      ) {
         throw new Error('GO_CLOSED');
       }
 
@@ -141,17 +154,19 @@ export async function POST(request: Request) {
         if (!slot) throw new Error('VARIANT_NOT_FOUND');
         available = Number(stockSlots[slot] || 0);
       } else {
-        // Productos histÃ³ricos sin variantes por integrante tienen una Ãºnica opciÃ³n.
         slot = String(product.nombre_producto || 'General').trim() || 'General';
         available = Number(product.cantidad_disponible ?? 0);
       }
 
-      if (!Number.isSafeInteger(available) || available < 0) throw new Error('INVALID_STOCK');
+      if (!Number.isSafeInteger(available) || available < 0) {
+        throw new Error('INVALID_STOCK');
+      }
 
       const allowedSlots = String(product.lista_slots || '')
         .split(',')
         .map((value: string) => value.trim())
         .filter(Boolean);
+
       if (hasSlotIndex && allowedSlots.length && !allowedSlots.includes(slot)) {
         throw new Error('INVALID_SLOT');
       }
@@ -159,13 +174,16 @@ export async function POST(request: Request) {
       const claims = parseObject(product.claims_integrantes);
       const existingRaw = claims[slot];
       const currentUsers: Record<string, number> = {};
+
       if (typeof existingRaw === 'string' && existingRaw.trim()) {
         currentUsers[existingRaw.trim().toLowerCase()] = 1;
       } else if (existingRaw && typeof existingRaw === 'object' && !Array.isArray(existingRaw)) {
         for (const [mail, quantity] of Object.entries(existingRaw)) {
           const normalized = mail.trim().toLowerCase();
           const qty = Number(quantity || 0);
-          if (normalized && Number.isSafeInteger(qty) && qty > 0) currentUsers[normalized] = qty;
+          if (normalized && Number.isSafeInteger(qty) && qty > 0) {
+            currentUsers[normalized] = qty;
+          }
         }
       }
 
@@ -173,11 +191,15 @@ export async function POST(request: Request) {
         (sum, quantity) => sum + Math.max(0, Number(quantity || 0)),
         0
       );
+
       const remainingBeforeClaim = Math.max(0, available - totalClaimedForSlot);
       if (remainingBeforeClaim <= 0) throw new Error('OUT_OF_STOCK');
 
       const stableProductId = String(product.id ?? productDocId);
-      const previousTrackingRef = db.collection('seguimiento_claims').doc(trackingId(slot, stableProductId));
+      const previousTrackingRef = db
+        .collection('seguimiento_claims')
+        .doc(trackingId(slot, stableProductId));
+
       const previousTrackingSnap = await tx.get(previousTrackingRef);
       const previousTracking = previousTrackingSnap.exists ? (previousTrackingSnap.data() || {}) : {};
       const previousQuantity = Number(currentUsers[email] || 0);
@@ -185,16 +207,18 @@ export async function POST(request: Request) {
       const previousPaid = money(previousTracking.monto_abonado);
       const unitPrice = money(product.precio);
       const totalForUser = money(unitPrice * nextQuantity);
-      const nextPaymentStatus = previousPaid + 0.005 >= totalForUser
-        ? 'Pagado'
-        : previousPaid > 0 ? 'Abonado' : 'Sin pagar';
+
+      const nextPaymentStatus =
+        previousPaid + 0.005 >= totalForUser
+          ? 'Pagado'
+          : previousPaid > 0
+            ? 'Abonado'
+            : 'Sin pagar';
 
       currentUsers[email] = nextQuantity;
       claims[slot] = currentUsers;
 
-      // En el modelo histÃ³rico stock_slots representa el stock TOTAL, no el
-      // disponible. El disponible se calcula como stock total menos claims.
-      // No reducimos stock_slots para no descontar dos veces en el panel admin.
+      // stock_slots stores total stock; claims determine the remaining amount.
       const remainingStock = remainingBeforeClaim - 1;
       const now = new Date().toISOString();
 
@@ -203,20 +227,24 @@ export async function POST(request: Request) {
         updated_at: now,
       });
 
-      tx.set(previousTrackingRef, {
-        claim_key: `${stableProductId}-${slot}`,
-        user_email: email,
-        go_title: String(goData.title || goData.title_go || ''),
-        producto_nombre: String(product.nombre_producto || ''),
-        producto_id: Number(product.id ?? productDocId),
-        cantidad: nextQuantity,
-        integrante: slot,
-        estado_confirmacion: previousTracking.estado_confirmacion || 'Pendiente',
-        estado_pago: nextPaymentStatus,
-        monto_abonado: previousPaid,
-        created_at: previousTracking.created_at || now,
-        updated_at: now,
-      }, { merge: true });
+      tx.set(
+        previousTrackingRef,
+        {
+          claim_key: `${stableProductId}-${slot}`,
+          user_email: email,
+          go_title: String(goData.title || goData.title_go || ''),
+          producto_nombre: String(product.nombre_producto || ''),
+          producto_id: Number(product.id ?? productDocId),
+          cantidad: nextQuantity,
+          integrante: slot,
+          estado_confirmacion: previousTracking.estado_confirmacion || 'Pendiente',
+          estado_pago: nextPaymentStatus,
+          monto_abonado: previousPaid,
+          created_at: previousTracking.created_at || now,
+          updated_at: now,
+        },
+        { merge: true }
+      );
 
       return {
         claimId: previousTrackingRef.id,
@@ -226,20 +254,28 @@ export async function POST(request: Request) {
       };
     });
 
-    return NextResponse.json({ ok: true, ...legacyResult, source: 'legacy' }, { status: 201 });
+    return NextResponse.json(
+      { ok: true, ...legacyResult, source: 'legacy' },
+      { status: 201 }
+    );
   } catch (err: any) {
     const map: Record<string, [string, number]> = {
       GO_NOT_FOUND: ['Este Group Order no existe.', 404],
-      GO_CLOSED: ['Este Group Order ya cerrÃ³ sus claims.', 400],
-      VARIANT_NOT_FOUND: ['OpciÃ³n no encontrada.', 404],
+      GO_CLOSED: ['Este Group Order ya cerró sus claims.', 400],
+      VARIANT_NOT_FOUND: ['Opción no encontrada.', 404],
       PRODUCT_NOT_FOUND: ['No encontramos el producto de este GO.', 404],
-      PRODUCT_GO_MISMATCH: ['El artÃ­culo no pertenece a este Group Order.', 400],
+      PRODUCT_GO_MISMATCH: ['El artículo no pertenece a este Group Order.', 400],
       INVALID_SLOT: ['El slot seleccionado no pertenece a este producto.', 400],
       OUT_OF_STOCK: ['Este cupo acaba de agotarse.', 409],
-      INVALID_STOCK: ['El stock de este artÃ­culo necesita revisiÃ³n administrativa.', 409],
-      UNAUTHORIZED: ['Debes iniciar sesiÃ³n para reclamar.', 401],
+      INVALID_STOCK: ['El stock de este artículo necesita revisión administrativa.', 409],
+      UNAUTHORIZED: ['Debes iniciar sesión para reclamar.', 401],
     };
-    const [message, status] = map[err?.message] || [err?.message || 'Error al hacer claim', 500];
+
+    const [message, status] = map[err?.message] || [
+      err?.message || 'Error al hacer claim',
+      500,
+    ];
+
     return NextResponse.json({ error: message }, { status });
   }
 }
