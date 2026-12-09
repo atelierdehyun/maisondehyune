@@ -433,15 +433,12 @@ export default function AdminDashboardPage() {
         )}
 
         {activeTab === "payments" && (
+                 {activeTab === "payments" && (
           <AdminPaymentVerifier
             payments={payments}
             claims={claims}
+            users={users}
             onDecision={handlePaymentDecision}
+            onOpenJoiner={openJoinerCard}
           />
         )}
-
-        {activeTab === "site" && <AdminSiteEditor />}
-      </div>
-    </div>
-  );
-}
