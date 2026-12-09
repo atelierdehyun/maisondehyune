@@ -13,19 +13,28 @@ interface Props {
   onOpenPayment: () => void;
 }
 
-function getSafeClaimTitle(c: any): string {
+function getSafeClaimTitle(c: any, fallbackTitles: Record<string, string> = {}): string {
   const raw = String(c.itemTitle || "").trim();
-  const isBrokenTitle = !raw || raw === "— 0" || raw === "- 0" || raw === "0";
+  const isBrokenTitle = !raw || /^[\s—\-()0]+$/.test(raw);
 
   if (!isBrokenTitle) return raw;
+
+  // Buscar nombre real desde el catálogo (por itemId o goId) o campos alternos del claim
+  const catalogFull =
+    (c.itemId && fallbackTitles[`item_${c.itemId}`]) ||
+    (c.goId && fallbackTitles[`go_${c.goId}`]) ||
+    "";
+
+  if (catalogFull) return catalogFull;
 
   const base =
     c.goTitle ||
     c.title ||
     c.productTitle ||
+    c.name ||
     c.album ||
     (c.source === "go" ? "Group Order" : "Producto Shop");
-  const detail = c.member || c.variant || c.version || c.option || "";
+  const detail = c.member || c.variant || c.label || c.version || c.option || "";
 
   return detail ? `${base} — ${detail}` : base;
 }
@@ -36,32 +45,40 @@ export default function JoinerClaimsGrouped({
   onOpenPayment,
 }: Props) {
   const [fallbackImages, setFallbackImages] = useState<Record<string, string>>({});
+  const [fallbackTitles, setFallbackTitles] = useState<Record<string, string>>({});
 
   useEffect(() => {
     let active = true;
-    const loadCatalogImages = async () => {
+    const loadCatalogData = async () => {
       try {
         const [goSnap, shopSnap] = await Promise.all([
           getDocs(collection(firebaseDb, "group_orders")),
           getDocs(collection(firebaseDb, "shop_items")),
         ]);
 
-        const map: Record<string, string> = {};
+        const imgMap: Record<string, string> = {};
+        const titleMap: Record<string, string> = {};
 
         goSnap.docs.forEach((d) => {
           const data: any = d.data();
           const cover = data.coverImage || data.image || "";
+          const goTitle = String(data.title || "").trim();
+
+          if (goTitle) titleMap[`go_${d.id}`] = goTitle;
           if (cover) {
-            map[d.id] = cover;
-            if (data.title) map[String(data.title).trim().toUpperCase()] = cover;
+            imgMap[d.id] = cover;
+            if (goTitle) imgMap[goTitle.toUpperCase()] = cover;
           }
+
           if (Array.isArray(data.items)) {
             data.items.forEach((v: any) => {
               const vImg = v.image || cover;
-              if (vImg && v.id) map[v.id] = vImg;
-              if (vImg && data.title && v.label) {
-                map[`${data.title} — ${v.label}`.trim().toUpperCase()] = vImg;
-              }
+              const fullLabel =
+                goTitle && v.label ? `${goTitle} — ${v.label}` : v.label || goTitle;
+
+              if (v.id && fullLabel) titleMap[`item_${v.id}`] = fullLabel;
+              if (vImg && v.id) imgMap[v.id] = vImg;
+              if (vImg && fullLabel) imgMap[fullLabel.trim().toUpperCase()] = vImg;
             });
           }
         });
@@ -69,17 +86,23 @@ export default function JoinerClaimsGrouped({
         shopSnap.docs.forEach((d) => {
           const data: any = d.data();
           const img = data.image || data.coverImage || "";
+          const sTitle = String(data.title || "").trim();
+
+          if (sTitle) titleMap[`item_${d.id}`] = sTitle;
           if (img) {
-            map[d.id] = img;
-            if (data.title) map[String(data.title).trim().toUpperCase()] = img;
+            imgMap[d.id] = img;
+            if (sTitle) imgMap[sTitle.toUpperCase()] = img;
           }
         });
 
-        if (active) setFallbackImages(map);
+        if (active) {
+          setFallbackImages(imgMap);
+          setFallbackTitles(titleMap);
+        }
       } catch {}
     };
 
-    loadCatalogImages();
+    loadCatalogData();
     return () => {
       active = false;
     };
@@ -88,10 +111,13 @@ export default function JoinerClaimsGrouped({
   const groupsMap = new Map<string, { title: string; goId?: string; items: ClaimRecord[] }>();
 
   claims.forEach((c: any) => {
-    const safeTitle = getSafeClaimTitle(c);
+   const safeTitle = getSafeClaimTitle(c, fallbackTitles);
+
     const rawGroupTitle =
       c.source === "go"
-        ? c.goTitle
+        ? fallbackTitles[`go_${c.goId}`]
+          ? `GO: ${fallbackTitles[`go_${c.goId}`]}`
+          : c.goTitle
           ? `GO: ${c.goTitle}`
           : safeTitle.includes("—")
           ? `GO: ${safeTitle.split("—")[0].trim()}`
@@ -115,6 +141,7 @@ export default function JoinerClaimsGrouped({
     (acc, c) => acc + Math.max(0, Number(c.totalPrice || 0) - Number(c.amountPaid || 0)),
     0
   );
+
   if (claims.length === 0) {
     return (
       <div className="border border-[#eaeaea] bg-[#fafafa] rounded-3xl p-12 text-center space-y-3">
@@ -181,14 +208,14 @@ export default function JoinerClaimsGrouped({
               </div>
             </div>
 
-            <div className="divide-y divide-[#f2f2f2]">
+             <div className="divide-y divide-[#f2f2f2]">
               {group.items.map((c: any) => {
                 const total = Number(c.totalPrice || 0);
                 const paid = Number(c.amountPaid || 0);
                 const pending = Math.max(0, total - paid);
                 const percent =
                   total > 0 ? Math.min(100, Math.round((paid / total) * 100)) : 100;
-                const safeTitle = getSafeClaimTitle(c);
+                const safeTitle = getSafeClaimTitle(c, fallbackTitles);
                 const titleKey = safeTitle.trim().toUpperCase();
                 const parentKey = safeTitle.includes("—")
                   ? safeTitle.split("—")[0].trim().toUpperCase()
