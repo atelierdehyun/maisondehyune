@@ -11,6 +11,12 @@ interface Props {
   onOpenPayment: () => void;
 }
 
+function normalizeKey(str: string): string {
+  return String(str || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+}
+
 function getSafeClaimTitle(c: any, fallbackTitles: Record<string, string> = {}): string {
   const raw = String(c.itemTitle || "").trim();
   const isBrokenTitle = !raw || /^[\s—\-()0]+$/.test(raw);
@@ -30,8 +36,10 @@ function getSafeClaimTitle(c: any, fallbackTitles: Record<string, string> = {}):
     c.productTitle ||
     c.name ||
     c.album ||
+    c.item ||
     (c.source === "go" ? "Group Order" : "Producto Shop");
-  const detail = c.member || c.variant || c.label || c.version || c.option || "";
+  const detail =
+    c.member || c.variant || c.label || c.version || c.option || c.notes || "";
 
   return detail ? `${base} — ${detail}` : base;
 }
@@ -49,68 +57,62 @@ export default function JoinerClaimsGrouped({
     let active = true;
     const loadCatalogData = async () => {
       try {
-        const [goRes, shopRes] = await Promise.all([
-          fetch("/api/gos", { cache: "no-store" }).catch(() => null),
-          fetch("/api/shop", { cache: "no-store" }).catch(() => null),
-        ]);
+        const res = await fetch("/api/datos-reales", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+
+        const gosList: any[] = Array.isArray(data.gos) ? data.gos : [];
+        const shopList: any[] = Array.isArray(data.shopItems) ? data.shopItems : [];
 
         const imgMap: Record<string, string> = {};
         const titleMap: Record<string, string> = {};
         const idMap: Record<string, string> = {};
 
-        if (goRes && goRes.ok) {
-          const goData = await goRes.json();
-          const gosList: any[] = Array.isArray(goData) ? goData : goData.gos || [];
+        gosList.forEach((go: any) => {
+          const id = go.id || go.goId;
+          const cover = go.coverImage || go.image || "";
+          const goTitle = String(go.title || "").trim();
+          const normGo = normalizeKey(goTitle);
 
-          gosList.forEach((go: any) => {
-            const id = go.id || go.goId;
-            const cover = go.coverImage || go.image || "";
-            const goTitle = String(go.title || "").trim();
+          if (id && goTitle) {
+            titleMap[`go_${id}`] = goTitle;
+            if (normGo) idMap[normGo] = id;
+          }
+          if (cover) {
+            if (id) imgMap[id] = cover;
+            if (normGo) imgMap[normGo] = cover;
+          }
 
-            if (id && goTitle) {
-              titleMap[`go_${id}`] = goTitle;
-              idMap[goTitle.toUpperCase()] = id;
-            }
-            if (cover) {
-              if (id) imgMap[id] = cover;
-              if (goTitle) imgMap[goTitle.toUpperCase()] = cover;
-            }
+          if (Array.isArray(go.items)) {
+            go.items.forEach((v: any) => {
+              const vImg = v.image || cover;
+              const fullLabel =
+                goTitle && v.label ? `${goTitle} — ${v.label}` : v.label || goTitle;
+              const normFull = normalizeKey(fullLabel);
 
-            if (Array.isArray(go.items)) {
-              go.items.forEach((v: any) => {
-                const vImg = v.image || cover;
-                const fullLabel =
-                  goTitle && v.label ? `${goTitle} — ${v.label}` : v.label || goTitle;
+              if (v.id) {
+                if (fullLabel) titleMap[`item_${v.id}`] = fullLabel;
+                if (id) idMap[`item_${v.id}`] = id;
+              }
+              if (vImg && v.id) imgMap[v.id] = vImg;
+              if (vImg && normFull) imgMap[normFull] = vImg;
+              if (id && normFull) idMap[normFull] = id;
+            });
+          }
+        });
 
-                if (v.id) {
-                  if (fullLabel) titleMap[`item_${v.id}`] = fullLabel;
-                  if (id) idMap[`item_${v.id}`] = id;
-                }
-                if (vImg && v.id) imgMap[v.id] = vImg;
-                if (vImg && fullLabel) imgMap[fullLabel.trim().toUpperCase()] = vImg;
-              });
-            }
-          });
-        }
+        shopList.forEach((item: any) => {
+          const id = item.id;
+          const img = item.image || item.coverImage || "";
+          const sTitle = String(item.title || "").trim();
+          const normShop = normalizeKey(sTitle);
 
-        if (shopRes && shopRes.ok) {
-          const shopData = await shopRes.json();
-          const shopList: any[] = Array.isArray(shopData)
-            ? shopData
-            : shopData.shopItems || shopData.items || [];
-
-          shopList.forEach((item: any) => {
-            const id = item.id;
-            const img = item.image || item.coverImage || "";
-            const sTitle = String(item.title || "").trim();
-
-            if (id && sTitle) titleMap[`item_${id}`] = sTitle;
-            if (img) {
-              if (id) imgMap[id] = img;
-              if (sTitle) imgMap[sTitle.toUpperCase()] = img;
-            }
-          });
-        }
+          if (id && sTitle) titleMap[`item_${id}`] = sTitle;
+          if (img) {
+            if (id) imgMap[id] = img;
+            if (normShop) imgMap[normShop] = img;
+          }
+        });
 
         if (active) {
           setFallbackImages(imgMap);
@@ -126,16 +128,24 @@ export default function JoinerClaimsGrouped({
     };
   }, []);
 
-  const groupsMap = new Map<string, { title: string; goId?: string; items: ClaimRecord[] }>();
+  const groupsMap = new Map<
+    string,
+    { title: string; goId?: string; isGo: boolean; items: ClaimRecord[] }
+  >();
 
   claims.forEach((c: any) => {
     const safeTitle = getSafeClaimTitle(c, fallbackTitles);
+    const parentPart = safeTitle.includes("—")
+      ? safeTitle.split("—")[0].trim()
+      : safeTitle;
+    const normParent = normalizeKey(parentPart);
+    const normGoTitle = normalizeKey(c.goTitle || "");
+
     const resolvedGoId =
       c.goId ||
       (c.itemId && fallbackGoIds[`item_${c.itemId}`]) ||
-      (c.goTitle && fallbackGoIds[String(c.goTitle).trim().toUpperCase()]) ||
-      (safeTitle.includes("—") &&
-        fallbackGoIds[safeTitle.split("—")[0].trim().toUpperCase()]) ||
+      (normGoTitle && fallbackGoIds[normGoTitle]) ||
+      (normParent && fallbackGoIds[normParent]) ||
       undefined;
 
     const rawGroupTitle =
@@ -145,7 +155,7 @@ export default function JoinerClaimsGrouped({
           : c.goTitle
           ? `GO: ${c.goTitle}`
           : safeTitle.includes("—")
-          ? `GO: ${safeTitle.split("—")[0].trim()}`
+          ? `GO: ${parentPart}`
           : "GO: GROUP ORDERS"
         : "TIENDA (EN STOCK ECUADOR)";
 
@@ -154,6 +164,7 @@ export default function JoinerClaimsGrouped({
       groupsMap.set(key, {
         title: rawGroupTitle,
         goId: resolvedGoId,
+        isGo: c.source === "go",
         items: [],
       });
     }
@@ -166,7 +177,6 @@ export default function JoinerClaimsGrouped({
     (acc, c) => acc + Math.max(0, Number(c.totalPrice || 0) - Number(c.amountPaid || 0)),
     0
   );
-
   if (claims.length === 0) {
     return (
       <div className="border border-[#eaeaea] bg-[#fafafa] rounded-3xl p-12 text-center space-y-3">
@@ -199,7 +209,6 @@ export default function JoinerClaimsGrouped({
           0
         );
 
-
         return (
           <div key={idx} className="border border-[#eaeaea] bg-white rounded-3xl overflow-hidden">
             <div className="bg-[#fafafa] border-b border-[#eaeaea] px-4 py-3 flex flex-wrap items-center justify-between gap-2">
@@ -222,43 +231,44 @@ export default function JoinerClaimsGrouped({
                   {groupPending <= 0 ? "Pagado" : `Pendiente $${groupPending.toFixed(2)}`}
                 </span>
 
-                {group.goId && (
+                {group.isGo && (
                   <Link
-                    href={`/gos/${group.goId}`}
-                    className="text-[11px] font-bold text-[#1e4e79] hover:underline flex items-center gap-1"
+                    href={group.goId ? `/gos/${group.goId}` : "/gos"}
+                    className="bg-[#d8ecfa] hover:bg-[#c3e0f6] text-[#1e4e79] text-[10px] font-extrabold px-3 py-1 rounded-full inline-flex items-center gap-1 transition"
                   >
-                    <span>Sala del GO</span>
+                    <span>{group.goId ? "Sala del GO ♡" : "Ver GOs"}</span>
                     <ExternalLink className="w-3 h-3" />
                   </Link>
                 )}
               </div>
             </div>
 
-             <div className="divide-y divide-[#f2f2f2]">
+            <div className="divide-y divide-[#f2f2f2]">
               {group.items.map((c: any) => {
                 const total = Number(c.totalPrice || 0);
                 const paid = Number(c.amountPaid || 0);
                 const pending = Math.max(0, total - paid);
                 const percent =
                   total > 0 ? Math.min(100, Math.round((paid / total) * 100)) : 100;
-                const safeTitle = getSafeClaimTitle(c, fallbackTitles);
-                const titleKey = safeTitle.trim().toUpperCase();
-                const parentKey = safeTitle.includes("—")
-                  ? safeTitle.split("—")[0].trim().toUpperCase()
-                  : titleKey;
 
-                                const imgSrc =
+                const safeTitle = getSafeClaimTitle(c, fallbackTitles);
+                const normFull = normalizeKey(safeTitle);
+                const normParent = normalizeKey(
+                  safeTitle.includes("—") ? safeTitle.split("—")[0].trim() : safeTitle
+                );
+
+                const imgSrc =
                   c.itemImage ||
                   c.image ||
                   c.coverImage ||
                   fallbackImages[c.itemId] ||
                   fallbackImages[c.goId] ||
                   (group.goId ? fallbackImages[group.goId] : "") ||
-                  fallbackImages[titleKey] ||
-                  fallbackImages[parentKey] ||
+                  fallbackImages[normFull] ||
+                  fallbackImages[normParent] ||
                   "";
-
                 const qty = Number(c.quantity ?? c.qty ?? 1) || 1;
+
                 return (
                   <div
                     key={c.id}
