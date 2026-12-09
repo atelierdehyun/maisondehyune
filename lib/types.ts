@@ -143,14 +143,19 @@ export function getWarehouseDaysLeft(arrivedAt?: string): {
   };
 }
 
+export const ADMIN_WHATSAPP = "593999530327";
 export function buildWhatsAppUrl(phone: string, text?: string): string {
-  let digits = String(phone || "").replace(/\D/g, "");
+  const raw = String(phone || "");
+  let digits = raw.includes("{") ? "" : raw.replace(/\D/g, "");
+
   if (digits.startsWith("09") && digits.length === 10) {
     digits = "593" + digits.slice(1);
   } else if (digits.startsWith("9") && digits.length === 9) {
     digits = "593" + digits;
   }
-  const base = digits ? `https://wa.me{digits}` : "https://wa.me";
+
+  const finalDigits = digits || ADMIN_WHATSAPP;
+  const base = `https://wa.me{finalDigits}`;
   return text ? `${base}?text=${encodeURIComponent(text)}` : base;
 }
 
