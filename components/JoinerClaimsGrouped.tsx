@@ -11,6 +11,23 @@ interface Props {
   onOpenPayment: () => void;
 }
 
+function getSafeClaimTitle(c: any): string {
+  const raw = String(c.itemTitle || "").trim();
+  const isBrokenTitle = !raw || raw === "— 0" || raw === "- 0" || raw === "0";
+
+  if (!isBrokenTitle) return raw;
+
+  const base =
+    c.goTitle ||
+    c.title ||
+    c.productTitle ||
+    c.album ||
+    (c.source === "go" ? "Group Order" : "Producto Shop");
+  const detail = c.member || c.variant || c.version || c.option || "";
+
+  return detail ? `${base} — ${detail}` : base;
+}
+
 export default function JoinerClaimsGrouped({
   claims,
   onOpenTransfer,
@@ -18,11 +35,14 @@ export default function JoinerClaimsGrouped({
 }: Props) {
   const groupsMap = new Map<string, { title: string; goId?: string; items: ClaimRecord[] }>();
 
-  claims.forEach((c) => {
+  claims.forEach((c: any) => {
+    const safeTitle = getSafeClaimTitle(c);
     const rawGroupTitle =
       c.source === "go"
-        ? c.itemTitle.includes("—")
-          ? `GO: ${c.itemTitle.split("—")[0].trim()}`
+        ? c.goTitle
+          ? `GO: ${c.goTitle}`
+          : safeTitle.includes("—")
+          ? `GO: ${safeTitle.split("—")[0].trim()}`
           : "GO: GROUP ORDERS"
         : "TIENDA (EN STOCK ECUADOR)";
 
@@ -38,12 +58,11 @@ export default function JoinerClaimsGrouped({
   });
 
   const groupedSections = Array.from(groupsMap.values());
-  const totalAmount = claims.reduce((acc, c) => acc + c.totalPrice, 0);
+  const totalAmount = claims.reduce((acc, c) => acc + Number(c.totalPrice || 0), 0);
   const totalPending = claims.reduce(
-    (acc, c) => acc + Math.max(0, c.totalPrice - c.amountPaid),
+    (acc, c) => acc + Math.max(0, Number(c.totalPrice || 0) - Number(c.amountPaid || 0)),
     0
   );
-
   if (claims.length === 0) {
     return (
       <div className="border border-[#eaeaea] bg-[#fafafa] rounded-3xl p-12 text-center space-y-3">
@@ -72,7 +91,7 @@ export default function JoinerClaimsGrouped({
     <div className="space-y-5">
       {groupedSections.map((group, idx) => {
         const groupPending = group.items.reduce(
-          (acc, it) => acc + Math.max(0, it.totalPrice - it.amountPaid),
+          (acc, it) => acc + Math.max(0, Number(it.totalPrice || 0) - Number(it.amountPaid || 0)),
           0
         );
 
@@ -111,14 +130,15 @@ export default function JoinerClaimsGrouped({
             </div>
 
             <div className="divide-y divide-[#f2f2f2]">
-              {group.items.map((c) => {
-                const pending = Math.max(0, c.totalPrice - c.amountPaid);
+              {group.items.map((c: any) => {
+                const total = Number(c.totalPrice || 0);
+                const paid = Number(c.amountPaid || 0);
+                const pending = Math.max(0, total - paid);
                 const percent =
-                  c.totalPrice > 0
-                    ? Math.min(100, Math.round((c.amountPaid / c.totalPrice) * 100))
-                    : 100;
-                const imgSrc = c.itemImage || (c as any).image || "";
-
+                  total > 0 ? Math.min(100, Math.round((paid / total) * 100)) : 100;
+                const safeTitle = getSafeClaimTitle(c);
+                const imgSrc = c.itemImage || c.image || c.coverImage || "";
+                const qty = Number(c.quantity ?? c.qty ?? 1) || 1;
                 return (
                   <div
                     key={c.id}
@@ -129,7 +149,7 @@ export default function JoinerClaimsGrouped({
                         {imgSrc ? (
                           <img
                             src={imgSrc}
-                            alt={c.itemTitle}
+                            alt={safeTitle}
                             onError={(e) => {
                               (e.currentTarget as HTMLImageElement).style.display = "none";
                             }}
@@ -144,7 +164,7 @@ export default function JoinerClaimsGrouped({
 
                       <div className="min-w-0 flex-1 space-y-1">
                         <p className="text-xs sm:text-sm font-extrabold text-[#141414] truncate">
-                          {c.itemTitle}
+                          {safeTitle}
                         </p>
 
                         <div className="flex flex-wrap items-center gap-1.5">
@@ -170,7 +190,7 @@ export default function JoinerClaimsGrouped({
                             />
                           </div>
                           <p className="text-[10px] text-[#777777] mt-0.5">
-                            Abonado ${c.amountPaid.toFixed(2)} de ${c.totalPrice.toFixed(2)}
+                            Abonado ${paid.toFixed(2)} de ${total.toFixed(2)}
                           </p>
                         </div>
                       </div>
@@ -179,9 +199,9 @@ export default function JoinerClaimsGrouped({
                     <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 flex-shrink-0">
                       <div className="text-right">
                         <p className="text-sm font-extrabold text-[#141414]">
-                          ${c.totalPrice.toFixed(2)} USD
+                          ${total.toFixed(2)} USD
                         </p>
-                        <p className="text-[10px] text-[#888888]">x1</p>
+                        <p className="text-[10px] text-[#888888]">x{qty}</p>
                       </div>
 
                       <div className="flex items-center gap-2">
