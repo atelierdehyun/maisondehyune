@@ -155,7 +155,7 @@ export function buildWhatsAppUrl(phone: string, text?: string): string {
   }
 
   const finalDigits = digits || ADMIN_WHATSAPP;
-  const base = `https://wa.me{finalDigits}`;
+  const base = `https://wa.me/${finalDigits}`;
   return text ? `${base}?text=${encodeURIComponent(text)}` : base;
 }
 
