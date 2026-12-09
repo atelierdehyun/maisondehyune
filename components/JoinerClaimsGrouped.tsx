@@ -17,9 +17,22 @@ function normalizeKey(str: string): string {
     .replace(/[^a-z0-9]/g, "");
 }
 
+// Corrige texto legado con caracteres de iconos/emojis mal decodificados.
+function cleanDisplayText(value: unknown): string {
+  return String(value || "")
+    .replace(/â[▓▒░■□◆◇●○]+/g, "")
+    .replace(/[�]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function getSafeClaimTitle(c: any, fallbackTitles: Record<string, string> = {}): string {
-  const raw = String(c.itemTitle || "").trim();
-  const isBrokenTitle = !raw || /^[\s—\-()0]+$/.test(raw);
+  const raw = cleanDisplayText(c.itemTitle || c.productTitle || c.title || "");
+  const isBrokenTitle =
+    !raw ||
+    /^[\s—\-()0]+$/.test(raw) ||
+    /^group order$/i.test(raw) ||
+    /^ítem sin nombre$/i.test(raw);
 
   if (!isBrokenTitle) return raw;
 
@@ -28,10 +41,11 @@ function getSafeClaimTitle(c: any, fallbackTitles: Record<string, string> = {}):
     (c.goId && fallbackTitles[`go_${c.goId}`]) ||
     "";
 
-  if (catalogFull) return catalogFull;
+  if (catalogFull) return cleanDisplayText(catalogFull);
 
   const base =
     c.goTitle ||
+    c.memberName ||
     c.title ||
     c.productTitle ||
     c.name ||
@@ -39,9 +53,13 @@ function getSafeClaimTitle(c: any, fallbackTitles: Record<string, string> = {}):
     c.item ||
     (c.source === "go" ? "Group Order" : "Producto Shop");
   const detail =
-    c.member || c.variant || c.label || c.version || c.option || c.notes || "";
+    c.member || c.memberName || c.variant || c.label || c.version || c.option || c.notes || "";
 
-  return detail ? `${base} — ${detail}` : base;
+  const safeBase = cleanDisplayText(base);
+  const safeDetail = cleanDisplayText(detail);
+  return safeDetail && !safeBase.includes(safeDetail)
+    ? `${safeBase} — ${safeDetail}`
+    : safeBase;
 }
 
 export default function JoinerClaimsGrouped({
@@ -70,7 +88,8 @@ export default function JoinerClaimsGrouped({
 
         gosList.forEach((go: any) => {
           const id = go.id || go.goId;
-          const cover = go.coverImage || go.image || "";
+          const rawCover = go.coverImage || go.image || "";
+          const cover = /^https?:\/\/(postimg\.cc|example\.com)(\/|$)/i.test(String(rawCover)) ? "" : String(rawCover);
           const goTitle = String(go.title || "").trim();
           const normGo = normalizeKey(goTitle);
 
@@ -86,8 +105,9 @@ export default function JoinerClaimsGrouped({
           if (Array.isArray(go.items)) {
             go.items.forEach((v: any) => {
               const vImg = v.image || cover;
+              const variantLabel = cleanDisplayText(v.label || v.name || v.title || "");
               const fullLabel =
-                goTitle && v.label ? `${goTitle} — ${v.label}` : v.label || goTitle;
+                goTitle && variantLabel ? `${goTitle} — ${variantLabel}` : variantLabel || goTitle;
               const normFull = normalizeKey(fullLabel);
 
               if (v.id) {
@@ -103,7 +123,8 @@ export default function JoinerClaimsGrouped({
 
         shopList.forEach((item: any) => {
           const id = item.id;
-          const img = item.image || item.coverImage || "";
+          const rawImg = item.image || item.coverImage || "";
+          const img = /^https?:\/\/(postimg\.cc|example\.com)(\/|$)/i.test(String(rawImg)) ? "" : String(rawImg);
           const sTitle = String(item.title || "").trim();
           const normShop = normalizeKey(sTitle);
 
@@ -281,7 +302,17 @@ export default function JoinerClaimsGrouped({
                             src={imgSrc}
                             alt={safeTitle}
                             onError={(e) => {
-                              (e.currentTarget as HTMLImageElement).style.display = "none";
+                              const img = e.currentTarget as HTMLImageElement;
+                              const goFallback =
+                                (c.goId && fallbackImages[c.goId]) ||
+                                (group.goId && fallbackImages[group.goId]) ||
+                                "";
+                              if (!img.dataset.fallbackTried && goFallback && img.src !== goFallback) {
+                                img.dataset.fallbackTried = "1";
+                                img.src = goFallback;
+                                return;
+                              }
+                              img.style.display = "none";
                             }}
                             className="w-full h-full object-contain"
                           />
