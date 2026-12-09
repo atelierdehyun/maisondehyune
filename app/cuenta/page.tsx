@@ -521,8 +521,8 @@ export default function JoinerDeskPage() {
     setTimeout(() => setCopiedCode(false), 2000);
   };
 
-  const dmUrl = `https://wa.me{ADMIN_WHATSAPP}?text=${encodeURIComponent(
-    `¡Hola HyuneAtelier! ♡ Soy ${profile?.name || "Joiner"} (${
+  const dmUrl = `https://wa.me/${ADMIN_WHATSAPP}?text=${encodeURIComponent(
+    `¡Hola Lia! ♡ Soy ${profile?.name || "Joiner"} (${
       profile?.joinerCode || "HYU"
     }). Te escribo desde mi Joiner Desk para consultar sobre mis pedidos:`
   )}`;
@@ -732,11 +732,12 @@ export default function JoinerDeskPage() {
                   </div>
                 </div>
 
-                <JoinerClaimsGrouped
+                                <JoinerClaimsGrouped
                   claims={claims}
-                  onOpenPayModal={() => setShowPayModal(true)}
-                  onOpenTransferModal={(id) => setTransferClaimId(id)}
+                  onOpenPayment={() => setShowPayModal(true)}
+                  onOpenTransfer={(id) => setTransferClaimId(id)}
                 />
+
               </div>
             )}
             {activeTab === "compras" && (
@@ -870,6 +871,4 @@ export default function JoinerDeskPage() {
       )}
     </div>
   );
-}
-
 }
