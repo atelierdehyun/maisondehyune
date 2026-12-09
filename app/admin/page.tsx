@@ -634,7 +634,6 @@ export default function AdminPage() {
             </div>
           </div>
         )}
-      </div>
 
       <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur border-t border-[#f0e3e8] px-1.5 py-1.5">
         <div className="grid grid-cols-6 gap-0.5">
