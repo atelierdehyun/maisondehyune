@@ -108,9 +108,64 @@ export default function JoinerDeskPage() {
     return () => unsub();
   }, []);
 
-    const loadJoinerData = async (currentUser: User, targetPovUid: string | null) => {
+      const loadJoinerData = async (currentUser: User, targetPovUid: string | null) => {
     const uidToLoad = targetPovUid || currentUser.uid;
     try {
+      // MODO POV ADMIN: leer desde /api/admin/todo para evitar bloqueos de reglas Firestore
+      if (targetPovUid && currentUser.email?.toLowerCase() === "liahwang1852@gmail.com") {
+        const token = await currentUser.getIdToken();
+        const res = await fetch("/api/admin/todo", {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: "no-store",
+        });
+        if (res.ok) {
+          const data = await res.json();
+          const allUsers: JoinerProfile[] = data.users || [];
+          const foundProfile =
+            allUsers.find((u) => u.uid === targetPovUid) ||
+            ({
+              uid: targetPovUid,
+              joinerCode: "HYU",
+              name: "Joiner",
+              email: "",
+              whatsapp: "",
+              role: "joiner",
+              totalSpent: 0,
+              lateFees: 0,
+              wishlist: [],
+              createdAt: new Date().toISOString(),
+            } as JoinerProfile);
+
+          setProfile(foundProfile);
+          setEditName(foundProfile.name || "");
+          setEditWhatsapp(foundProfile.whatsapp || "");
+
+          const allClaims: any[] = data.claims || [];
+          const userClaims = allClaims.filter(
+            (c) =>
+              c.userId === targetPovUid ||
+              c.uid === targetPovUid ||
+              (foundProfile.joinerCode && c.joinerCode === foundProfile.joinerCode)
+          );
+          setClaims(
+            userClaims.sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""))
+          );
+
+          const allShips: any[] = data.shipments || [];
+          const userShips = allShips.filter(
+            (s) =>
+              s.userId === targetPovUid ||
+              s.uid === targetPovUid ||
+              (foundProfile.joinerCode && s.joinerCode === foundProfile.joinerCode)
+          );
+          setShipments(
+            userShips.sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""))
+          );
+          return;
+        }
+      }
+
+      // FLUJO NORMAL DE JOINER
       const userRef = doc(firebaseDb, "users", uidToLoad);
       const userSnap = await getDoc(userRef);
 
