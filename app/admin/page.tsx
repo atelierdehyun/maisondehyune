@@ -2,325 +2,339 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { onAuthStateChanged, User } from "firebase/auth";
-import { doc, updateDoc, increment } from "firebase/firestore";
-import { firebaseAuth, firebaseDb } from "@/lib/firebaseClient";
-import type {
-  GroupOrder,
-  ShopItem,
-  ClaimRecord,
-  PaymentRecord,
-  ShipmentRequest,
-  JoinerProfile,
-} from "@/lib/types";
-import AdminOverview from "@/components/AdminOverview";
-import AdminPaymentVerifier from "@/components/AdminPaymentVerifier";
-import AdminGosManager from "@/components/AdminGosManager";
-import AdminShopManager from "@/components/AdminShopManager";
-import AdminShipmentsManager from "@/components/AdminShipmentsManager";
-import AdminJoinerCRM from "@/components/AdminJoinerCRM";
-import AdminSiteEditor from "@/components/AdminSiteEditor";
+import { onAuthStateChanged, signOut, User } from "firebase/auth";
 import {
-  ShieldCheck,
-  Eye,
-  Receipt,
-  Package,
-  Store,
-  Truck,
+  collection,
+  getDocs,
+  doc,
+  updateDoc,
+  deleteDoc,
+  addDoc,
+} from "firebase/firestore";
+import { firebaseAuth, firebaseDb } from "@/lib/firebase";
+import {
+  LayoutDashboard,
   Users,
-  CheckCircle2,
-  Sliders,
-  Sparkles,
-  Home,
+  Layers,
+  ShoppingBag,
+  Truck,
+  MoreHorizontal,
+  Search,
+  Bell,
+  LogOut,
   Plus,
-  ChevronRight,
+  CheckCircle2,
+  Clock,
+  Package,
+  CreditCard,
+  Eye,
+  Trash2,
+  Sparkles,
   Calendar,
-  Wallet,
 } from "lucide-react";
 
-type AdminTab =
-  | "overview"
-  | "payments"
-  | "gos"
-  | "shop"
-  | "shipments"
-  | "joiners"
-  | "site";
+type AdminTab = "inicio" | "joiners" | "gos" | "shop" | "envios" | "mas";
 
-export default function AdminDashboardPage() {
+interface AdminUser {
+  id: string;
+  uid?: string;
+  joinerCode?: string;
+  name?: string;
+  email?: string;
+  whatsapp?: string;
+  role?: string;
+}
+
+interface AdminGO {
+  id: string;
+  title?: string;
+  group?: string;
+  type?: string;
+  status?: string;
+  closeDate?: string;
+  image?: string;
+  price?: number;
+}
+
+interface AdminProduct {
+  id: string;
+  title?: string;
+  group?: string;
+  category?: string;
+  price?: number;
+  stock?: number;
+  status?: string;
+  image?: string;
+}
+
+interface AdminClaim {
+  id: string;
+  uid?: string;
+  userId?: string;
+  userName?: string;
+  joinerCode?: string;
+  itemTitle?: string;
+  group?: string;
+  source?: string;
+  totalPrice?: number;
+  amountPaid?: number;
+  status?: string;
+  arrivedAt?: string;
+  createdAt?: string;
+}
+
+interface AdminPayment {
+  id: string;
+  uid?: string;
+  userId?: string;
+  userName?: string;
+  joinerCode?: string;
+  amount?: number;
+  method?: string;
+  receiptUrl?: string;
+  status?: string;
+  createdAt?: string;
+}
+
+interface AdminShipment {
+  id: string;
+  uid?: string;
+  userId?: string;
+  userName?: string;
+  joinerCode?: string;
+  city?: string;
+  courier?: string;
+  tracking?: string;
+  status?: string;
+  createdAt?: string;
+}
+
+const ADMIN_EMAIL = "liahwang1852@gmail.com";
+
+export default function AdminPage() {
   const [authUser, setAuthUser] = useState<User | null>(null);
-  const [isAdmin, setIsAdmin] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<AdminTab>("overview");
+  const [activeTab, setActiveTab] = useState<AdminTab>("inicio");
 
-  const [gos, setGos] = useState<GroupOrder[]>([]);
-  const [shopItems, setShopItems] = useState<ShopItem[]>([]);
-  const [claims, setClaims] = useState<ClaimRecord[]>([]);
-  const [payments, setPayments] = useState<PaymentRecord[]>([]);
-  const [shipments, setShipments] = useState<ShipmentRequest[]>([]);
-  const [users, setUsers] = useState<JoinerProfile[]>([]);
+  const [users, setUsers] = useState<AdminUser[]>([]);
+  const [gos, setGos] = useState<AdminGO[]>([]);
+  const [products, setProducts] = useState<AdminProduct[]>([]);
+  const [claims, setClaims] = useState<AdminClaim[]>([]);
+  const [payments, setPayments] = useState<AdminPayment[]>([]);
+  const [shipments, setShipments] = useState<AdminShipment[]>([]);
 
-  const [selectedJoinerId, setSelectedJoinerId] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState("");
-  const [povPickerOpen, setPovPickerOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [groupFilter, setGroupFilter] = useState("Todos");
+  const [bannerMsg, setBannerMsg] = useState("");
 
   useEffect(() => {
     const unsub = onAuthStateChanged(firebaseAuth, async (user) => {
       setAuthUser(user);
-      if (user && user.email?.toLowerCase() === "liahwang1852@gmail.com") {
-        setIsAdmin(true);
-        await refreshAllData();
-      } else {
-        setIsAdmin(false);
+      if (user && user.email?.toLowerCase() === ADMIN_EMAIL) {
+        await loadAllAdminData();
       }
       setLoading(false);
     });
     return () => unsub();
   }, []);
-  const refreshAllData = async () => {
-    const currentUser = firebaseAuth.currentUser;
-    if (!currentUser) return;
-    const token = await currentUser.getIdToken();
-    const res = await fetch("/api/admin/todo", {
-      headers: { Authorization: `Bearer ${token}` },
-      cache: "no-store",
-    });
-    if (!res.ok) return;
-    const data = await res.json();
 
-    setGos(data.gos || []);
-    setShopItems(data.shopItems || []);
-    setClaims(
-      (data.claims || []).sort((a: ClaimRecord, b: ClaimRecord) =>
-        (a.createdAt || "").localeCompare(b.createdAt || "")
-      )
-    );
-    setPayments(
-      (data.payments || []).sort((a: PaymentRecord, b: PaymentRecord) =>
-        (b.createdAt || "").localeCompare(a.createdAt || "")
-      )
-    );
-    setShipments(data.shipments || []);
-    setUsers(data.users || []);
-  };
-
-  const handlePaymentDecision = async (payment: PaymentRecord, approve: boolean) => {
-    if (!authUser) return;
-    setFeedback("");
-    const token = await authUser.getIdToken();
-
-    const isLegacyProof = (payment as any).sourceCollection === "comprobantes_pago";
-    const endpoint = isLegacyProof ? "/api/proofs" : "/api/payments";
-    const payload = isLegacyProof
-      ? { id: payment.id, status: approve ? "Verificado" : "Rechazado" }
-      : { paymentId: payment.id, approve };
-
-    const res = await fetch(endpoint, {
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify(payload),
-    });
-
-    if (res.ok) {
-      setFeedback(
-        approve
-          ? `Comprobante #${payment.receiptNumber} verificado y acreditado ♡`
-          : `Comprobante #${payment.receiptNumber} rechazado.`
-      );
-      await refreshAllData();
-    }
-  };
-
-  const handleAddLateFee = async (uid: string, amount: number) => {
+  const loadAllAdminData = async () => {
     try {
-      await updateDoc(doc(firebaseDb, "users", uid), {
-        lateFees: increment(amount),
-      });
-      setFeedback(`Recargo de $${amount.toFixed(2)} añadido al expediente.`);
-      await refreshAllData();
+      const [uSnap, gSnap, pSnap, cSnap, paySnap, sSnap] = await Promise.all([
+        getDocs(collection(firebaseDb, "users")),
+        getDocs(collection(firebaseDb, "gos")),
+        getDocs(collection(firebaseDb, "products")),
+        getDocs(collection(firebaseDb, "claims")),
+        getDocs(collection(firebaseDb, "payments")),
+        getDocs(collection(firebaseDb, "shipments")),
+      ]);
+
+      setUsers(uSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AdminUser, "id">) })));
+      setGos(gSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AdminGO, "id">) })));
+      setProducts(
+        pSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AdminProduct, "id">) }))
+      );
+      setClaims(cSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AdminClaim, "id">) })));
+      setPayments(
+        paySnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AdminPayment, "id">) }))
+      );
+      setShipments(
+        sSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AdminShipment, "id">) }))
+      );
+    } catch (error) {
+      console.error("Error cargando datos admin:", error);
+    }
+  };
+const notify = (msg: string) => {
+    setBannerMsg(msg);
+    setTimeout(() => setBannerMsg(""), 3500);
+  };
+
+  const handleApprovePayment = async (payment: AdminPayment) => {
+    try {
+      await updateDoc(doc(firebaseDb, "payments", payment.id), { status: "Aprobado" });
+      notify(`Pago de $${Number(payment.amount || 0).toFixed(2)} aprobado ♡`);
+      await loadAllAdminData();
     } catch {
-      setFeedback("Recargo registrado.");
+      notify("Error al aprobar el pago");
     }
   };
 
-  const openJoinerCard = (uid: string) => {
-    setSelectedJoinerId(uid);
-    setActiveTab("joiners");
+  const handleUpdateClaimStatus = async (claimId: string, newStatus: string) => {
+    try {
+      const payload: Record<string, string> = { status: newStatus };
+      if (newStatus === "En bodega") {
+        payload.arrivedAt = new Date().toISOString();
+      }
+      await updateDoc(doc(firebaseDb, "claims", claimId), payload);
+      notify(`Estado actualizado a "${newStatus}" ♡`);
+      await loadAllAdminData();
+    } catch {
+      notify("Error al actualizar estado");
+    }
+  };
+
+  const handleUpdateShipmentStatus = async (shipId: string, newStatus: string) => {
+    try {
+      await updateDoc(doc(firebaseDb, "shipments", shipId), { status: newStatus });
+      notify(`Envío marcado como "${newStatus}" ♡`);
+      await loadAllAdminData();
+    } catch {
+      notify("Error al actualizar envío");
+    }
+  };
+
+  const handleDeleteDoc = async (colName: string, docId: string) => {
+    if (!confirm("¿Seguro que deseas eliminar este registro?")) return;
+    try {
+      await deleteDoc(doc(firebaseDb, colName, docId));
+      notify("Registro eliminado");
+      await loadAllAdminData();
+    } catch {
+      notify("Error al eliminar");
+    }
   };
 
   if (loading) {
     return (
-      <div className="min-h-[60vh] flex items-center justify-center text-xs uppercase tracking-widest text-[#888888]">
-        Verificando credenciales de administradora...
+      <div className="min-h-screen flex items-center justify-center bg-[#faf7f8] text-xs font-bold text-[#7a2648]">
+        Cargando Admin Panel ♡...
       </div>
     );
   }
 
-  if (!authUser || !isAdmin) {
+  if (!authUser || authUser.email?.toLowerCase() !== ADMIN_EMAIL) {
     return (
-      <div className="max-w-md mx-auto my-20 px-4">
-        <div className="border border-[#eaeaea] bg-white rounded-2xl p-8 text-center space-y-4">
-          <div className="w-12 h-12 rounded-full bg-[#f9d8e6]/60 flex items-center justify-center mx-auto text-[#7a2648]">
-            <ShieldCheck className="w-6 h-6" />
-          </div>
-          <h1 className="text-lg font-extrabold">Acceso Restringido · Admin ♡</h1>
-          <p className="text-xs text-[#666666]">
-            Inicia sesión con tu cuenta autorizada de administradora (liahwang1852@gmail.com).
-          </p>
-          <Link
-            href="/cuenta"
-            className="inline-block bg-[#141414] text-white rounded-xl text-xs font-bold uppercase tracking-widest px-6 py-3"
-          >
-            Ir a Iniciar Sesión
-          </Link>
-        </div>
+      <div className="min-h-screen flex flex-col items-center justify-center bg-[#faf7f8] p-6 text-center space-y-3">
+        <p className="text-base font-extrabold text-[#141414]">Acceso restringido</p>
+        <p className="text-xs text-[#666666]">Esta sección es exclusiva para HyuneAtelier Admin.</p>
+        <Link
+          href="/cuenta"
+          className="bg-[#141414] text-white text-xs font-bold px-5 py-2.5 rounded-xl"
+        >
+          Ir a mi Joiner Desk
+        </Link>
       </div>
     );
   }
-  const pendingPayments = payments.filter((p) => p.status === "Pendiente");
-  const pendingShipmentsCount = shipments.filter((s) => s.status !== "Enviado").length;
-  const activeGosCount = gos.filter((g) => g.status === "Abierto").length;
-  const closingGosCount = gos.filter((g) => g.status === "Cerrado").length;
 
-  const totalDebt = claims.reduce(
-    (acc, c) => acc + Math.max(0, Number(c.totalPrice || 0) - Number(c.amountPaid || 0)),
-    0
+  const verifiedRevenue = payments
+    .filter((p) => p.status === "Aprobado")
+    .reduce((acc, p) => acc + Number(p.amount || 0), 0);
+
+  const pendingPayments = payments.filter((p) => p.status !== "Aprobado");
+  const warehouseClaims = claims.filter(
+    (c) => c.status === "En bodega" || c.status === "Listo para envío"
   );
 
-  const todayLabel = new Date().toLocaleDateString("es-EC", {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-    year: "numeric",
+  const groupsList = ["Todos", "SKZ", "EN-", "TXT", "SVT", "Otros"];
+
+  const filteredGos = gos.filter((g) => {
+    const matchesSearch =
+      !searchQuery ||
+      (g.title || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (g.group || "").toLowerCase().includes(searchQuery.toLowerCase());
+    const matchesGroup =
+      groupFilter === "Todos" ||
+      (g.group || "").toLowerCase().includes(groupFilter.toLowerCase());
+    return matchesSearch && matchesGroup;
   });
 
-  const navTabs = [
-    { id: "overview", label: "Inicio", fullLabel: "Resumen & Métricas", icon: Home },
-    { id: "joiners", label: "Joiners", fullLabel: `Joiners (${users.length})`, icon: Users },
-    { id: "gos", label: "GOs", fullLabel: `Group Orders (${gos.length})`, icon: Package },
-    { id: "shop", label: "Shop", fullLabel: `Tienda Stock (${shopItems.length})`, icon: Store },
-    { id: "shipments", label: "Envíos", fullLabel: `Bodega & Envíos (${pendingShipmentsCount})`, icon: Truck },
-    { id: "payments", label: "Pagos", fullLabel: `Comprobantes (${pendingPayments.length})`, icon: Receipt },
-    { id: "site", label: "Ajustes", fullLabel: "Editar Sitio / Banco / Info", icon: Sliders },
+  const filteredProducts = products.filter((p) => {
+    const matchesSearch =
+      !searchQuery ||
+      (p.title || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (p.group || "").toLowerCase().includes(searchQuery.toLowerCase());
+    const matchesGroup =
+      groupFilter === "Todos" ||
+      (p.group || "").toLowerCase().includes(groupFilter.toLowerCase());
+    return matchesSearch && matchesGroup;
+  });
+
+  const filteredUsers = users.filter(
+    (u) =>
+      !searchQuery ||
+      (u.name || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (u.joinerCode || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (u.email || "").toLowerCase().includes(searchQuery.toLowerCase())
+  );
+
+  const navItems: { id: AdminTab; label: string; icon: React.ElementType }[] = [
+    { id: "inicio", label: "Inicio", icon: LayoutDashboard },
+    { id: "joiners", label: "Joiners", icon: Users },
+    { id: "gos", label: "GOs", icon: Layers },
+    { id: "shop", label: "Shop", icon: ShoppingBag },
+    { id: "envios", label: "Envíos", icon: Truck },
+    { id: "mas", label: "Más", icon: MoreHorizontal },
   ];
 
-  return (
-    <div className="bg-[#fafafa]/70 min-h-screen text-[#141414] pb-24 lg:pb-10">
-      <div className="max-w-7xl mx-auto px-4 sm:px-8 pt-5 pb-8 space-y-5">
-        {/* CABECERA ESTILO REFERENCIA MÓVIL + PC */}
-        <div className="bg-gradient-to-r from-[#f9d8e6]/35 via-white to-[#d8ecfa]/30 border border-[#eaeaea] rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
-              ¡Hola, admin! ♡
-            </h1>
-            <p className="text-xs text-[#666666] mt-0.5">
-              Bienvenida al panel de administración de Hyuneatelier.
+  const getDaysInWarehouse = (arrivedAt?: string) => {
+    if (!arrivedAt) return 1;
+    const diff = Date.now() - new Date(arrivedAt).getTime();
+    return Math.max(1, Math.floor(diff / (1000 * 60 * 60 * 24)));
+  };
+    return (
+    <div className="bg-[#faf7f8] min-h-screen text-[#3a1f2b] pb-24 lg:pb-10">
+      <header className="sticky top-0 z-30 bg-[#faf7f8]/95 backdrop-blur border-b border-[#f0e3e8] px-4 sm:px-8 py-3">
+        <div className="max-w-6xl mx-auto flex items-center justify-between">
+          <Link href="/" className="text-[11px] font-bold text-[#8c5a6e] hover:text-[#3a1f2b]">
+            ← Tienda
+          </Link>
+
+          <div className="text-center">
+            <p className="font-serif text-lg sm:text-xl font-bold tracking-tight text-[#4a2234] leading-none">
+              hyuneatelier ♡
+            </p>
+            <p className="text-[9px] font-extrabold tracking-[0.22em] text-[#9b6b7e] uppercase mt-0.5">
+              ADMIN PANEL
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <span className="bg-white border border-[#eaeaea] rounded-full px-3.5 py-1.5 text-[11px] font-bold text-[#555555] inline-flex items-center gap-1.5">
-              <Calendar className="w-3.5 h-3.5 text-[#e89bb9]" />
-              <span className="capitalize">{todayLabel}</span>
-            </span>
-
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setPovPickerOpen(!povPickerOpen)}
-                className="bg-white hover:bg-[#141414] hover:text-white border border-[#eaeaea] rounded-full px-3.5 py-1.5 text-[11px] font-extrabold inline-flex items-center gap-1.5 transition-colors"
-              >
-                <Eye className="w-3.5 h-3.5 text-[#7a2648]" />
-                <span>POV Joiner</span>
-              </button>
-
-              {povPickerOpen && (
-                <div className="absolute right-0 top-full mt-2 w-72 bg-white border border-[#eaeaea] rounded-2xl shadow-xl p-3 z-40 max-h-72 overflow-y-auto space-y-1 text-xs">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-[#888888] px-2 pb-1">
-                    Ver perfil como joiner:
-                  </p>
-                  {users.map((u) => (
-                    <Link
-                      key={u.uid}
-                      href={`/cuenta?pov=${encodeURIComponent(u.uid)}`}
-                      className="block px-3 py-2 rounded-xl hover:bg-[#fafafa] border-b border-[#f5f5f5]"
-                    >
-                      <p className="font-bold">{u.name}</p>
-                      <p className="text-[10px] text-[#777777]">
-                        {u.joinerCode} · {u.email}
-                      </p>
-                    </Link>
-                  ))}
-                </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setActiveTab("inicio")}
+              className="relative p-2 rounded-full bg-white border border-[#f0e3e8] text-[#6e3b50]"
+              aria-label="Notificaciones"
+            >
+              <Bell className="w-4 h-4" />
+              {pendingPayments.length > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#e879a6]" />
               )}
-            </div>
-          </div>
-        </div>
-
-        {feedback && (
-          <div className="bg-[#d7f3ea] border border-[#68b89e] rounded-xl px-4 py-3 text-xs font-bold text-[#1c5946] flex items-center justify-between">
-            <span className="flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4" />
-              <span>{feedback}</span>
-            </span>
-            <button onClick={() => setFeedback("")} className="underline">
-              Cerrar
+            </button>
+            <button
+              type="button"
+              onClick={() => signOut(firebaseAuth)}
+              className="p-2 rounded-full bg-white border border-[#f0e3e8] text-[#6e3b50]"
+              aria-label="Cerrar sesión"
+            >
+              <LogOut className="w-4 h-4" />
             </button>
           </div>
-        )}
-  const pendingClaims = claims.filter(
-    (c) => c.status === "Pendiente de pago" || c.status === "Pagado parcial"
-  );
-  const totalOwed = pendingClaims.reduce(
-    (acc, c) => acc + Math.max(0, Number(c.totalPrice || 0) - Number(c.amountPaid || 0)),
-    0
-  );
-  const goClaimsCount = claims.filter((c) => c.source === "go").length;
-  const warehouseCount = claims.filter(
-    (c) => c.status === "En bodega" || c.status === "Listo para envío"
-  ).length;
+        </div>
+      </header>
 
-  const copyCode = () => {
-    if (!profile?.joinerCode) return;
-    navigator.clipboard.writeText(profile.joinerCode);
-    setCopiedCode(true);
-    setTimeout(() => setCopiedCode(false), 2000);
-  };
-
-    const dmText = `¡Hola HyuneAtelier! ♡ Soy ${profile?.name || "Joiner"} (${
-    profile?.joinerCode || "HYU"
-  }). Te escribo desde mi Joiner Desk para consultar sobre mis pedidos:`;
-  const dmUrl = `https://wa.me{encodeURIComponent(dmText)}`;
-
-  const navItems = [
-    { id: "inicio", label: "Inicio", icon: Home },
-    { id: "compras", label: "Pedidos", icon: ShoppingBag },
-    { id: "bodega", label: "Envíos", icon: Package },
-    { id: "propuestas", label: "Proponer", icon: Sparkles },
-    { id: "datos", label: "Cuenta", icon: UserIcon },
-  ];
-
-  return (
-    <div className="bg-[#fafafa]/70 min-h-screen text-[#141414] pb-24 lg:pb-10">
-      <div className="max-w-7xl mx-auto px-4 sm:px-8 pt-20 sm:pt-12 space-y-5">
-        {povUid && (
-          <div className="bg-[#d8ecfa] border border-[#6ba5d6] rounded-2xl px-4 py-3 text-xs font-bold text-[#1e4e79] flex items-center justify-between">
-            <span className="flex items-center gap-2">
-              <Eye className="w-4 h-4 flex-shrink-0" />
-              <span className="truncate">
-                POV Admin: {profile?.name} ({profile?.joinerCode})
-              </span>
-            </span>
-            <Link href="/admin" className="underline flex-shrink-0 ml-2">
-              Volver
-            </Link>
-
-          </div>
-        )}
-
+      <div className="max-w-6xl mx-auto px-4 sm:px-8 pt-5 space-y-5">
         {bannerMsg && (
           <div className="bg-[#f9d8e6] border border-[#e89bb9] rounded-2xl px-4 py-3 text-xs font-bold text-[#7a2648] flex items-center justify-between">
             <span>{bannerMsg}</span>
@@ -330,361 +344,520 @@ export default function AdminDashboardPage() {
           </div>
         )}
 
-        <div className="flex flex-col lg:flex-row gap-6 items-start">
-          {/* MENÚ LATERAL SOLO EN PC */}
-          <aside className="hidden lg:block w-64 flex-shrink-0 bg-white border border-[#eaeaea] rounded-2xl p-4 space-y-2">
-            <div className="px-2 pb-3 border-b border-[#f2f2f2] flex items-center justify-between">
-              <div>
-                <p className="text-[10px] font-bold uppercase tracking-widest text-[#888888]">
-                  JOINER DESK
-                </p>
-                {profile?.joinerCode && (
-                  <button
-                    onClick={copyCode}
-                    className="mt-1 badge-sky text-[11px] font-extrabold px-2.5 py-0.5 rounded-full inline-flex items-center gap-1"
-                  >
-                    <span>{profile.joinerCode}</span>
-                    {copiedCode ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                  </button>
-                )}
-              </div>
+        <div className="hidden lg:flex items-center gap-2 bg-white border border-[#f0e3e8] rounded-2xl p-2">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.id;
+            return (
               <button
-                onClick={() => signOut(firebaseAuth)}
-                className="text-[11px] font-bold text-[#888888] hover:text-[#141414] flex items-center gap-1"
+                key={item.id}
+                onClick={() => setActiveTab(item.id)}
+                className={`flex-1 flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-extrabold transition-colors ${
+                  active
+                    ? "bg-[#f9d8e6]/70 text-[#7a2648]"
+                    : "text-[#7c5867] hover:bg-[#faf7f8]"
+                }`}
               >
-                <LogOut className="w-3.5 h-3.5" />
-                <span>Salir</span>
+                <Icon className="w-4 h-4" />
+                <span>{item.label}</span>
               </button>
+            );
+          })}
+        </div>
+        {activeTab === "inicio" && (
+          <div className="space-y-5">
+            <div>
+              <h1 className="text-2xl font-extrabold text-[#4a2234]">Inicio ♡</h1>
+              <p className="text-xs text-[#8c5a6e]">
+                Resumen general y pagos pendientes de verificación.
+              </p>
             </div>
 
-            <div className="space-y-1 pt-1">
-              {navItems.map((tab) => {
-                const Icon = tab.icon;
-                const active = activeTab === tab.id;
+            <div className="bg-gradient-to-r from-[#f9d8e6]/60 via-white to-[#d8ecfa]/50 border border-[#f0e3e8] rounded-2xl p-5 flex items-center justify-between">
+              <div>
+                <p className="text-[11px] font-bold text-[#8c5a6e]">
+                  Ingresos (pagos verificados)
+                </p>
+                <p className="text-2xl sm:text-3xl font-extrabold text-[#4a2234] mt-0.5">
+                  ${verifiedRevenue.toFixed(2)} USD
+                </p>
+              </div>
+              <div className="w-11 h-11 rounded-2xl bg-white/90 border border-[#f0e3e8] flex items-center justify-center text-[#c95b88]">
+                <CreditCard className="w-5 h-5" />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="bg-white border border-[#f0e3e8] rounded-2xl p-4">
+                <p className="text-[11px] text-[#8c5a6e] font-semibold">GOs activos</p>
+                <p className="text-xl font-extrabold text-[#4a2234] mt-1">{gos.length}</p>
+              </div>
+              <div className="bg-white border border-[#f0e3e8] rounded-2xl p-4">
+                <p className="text-[11px] text-[#8c5a6e] font-semibold">Productos Shop</p>
+                <p className="text-xl font-extrabold text-[#4a2234] mt-1">{products.length}</p>
+              </div>
+              <div className="bg-white border border-[#f0e3e8] rounded-2xl p-4">
+                <p className="text-[11px] text-[#8c5a6e] font-semibold">Joiners</p>
+                <p className="text-xl font-extrabold text-[#4a2234] mt-1">{users.length}</p>
+              </div>
+              <div className="bg-white border border-[#f0e3e8] rounded-2xl p-4">
+                <p className="text-[11px] text-[#8c5a6e] font-semibold">En bodega</p>
+                <p className="text-xl font-extrabold text-[#4a2234] mt-1">
+                  {warehouseClaims.length}
+                </p>
+              </div>
+            </div>
+
+            <div className="bg-white border border-[#f0e3e8] rounded-2xl p-5 space-y-3">
+              <h2 className="text-sm font-extrabold text-[#4a2234]">
+                Comprobantes pendientes ({pendingPayments.length})
+              </h2>
+
+              {pendingPayments.length === 0 ? (
+                <p className="text-xs text-[#8c5a6e] py-4 text-center">
+                  No hay comprobantes pendientes por aprobar ♡
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  {pendingPayments.map((pay) => (
+                    <div
+                      key={pay.id}
+                      className="border border-[#f0e3e8] rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#faf7f8]/60"
+                    >
+                      <div className="space-y-0.5 text-xs">
+                        <p className="font-extrabold text-[#4a2234]">
+                          {pay.userName || "Joiner"}{" "}
+                          <span className="text-[#9b6b7e]">({pay.joinerCode || "HYU"})</span>
+                        </p>
+                        <p className="text-[#7c5867]">
+                          Monto: <strong>${Number(pay.amount || 0).toFixed(2)}</strong> ·{" "}
+                          {pay.method || "Transferencia"}
+                        </p>
+                        {pay.receiptUrl && (
+                          <a
+                            href={pay.receiptUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-block text-[11px] font-bold text-[#c95b88] underline"
+                          >
+                            Ver comprobante adjunto ↗
+                          </a>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleApprovePayment(pay)}
+                        className="bg-[#d7f3ea] hover:bg-[#bfe9dc] text-[#1c5946] font-extrabold text-xs px-4 py-2 rounded-xl flex items-center justify-center gap-1.5"
+                      >
+                        <CheckCircle2 className="w-4 h-4" />
+                        <span>Aprobar pago</span>
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {activeTab === "joiners" && (
+          <div className="space-y-4">
+            <div>
+              <h1 className="text-2xl font-extrabold text-[#4a2234]">Joiners ♡</h1>
+              <p className="text-xs text-[#8c5a6e]">
+                Directorio de joiners y vista directa de su Joiner Desk.
+              </p>
+            </div>
+
+            <div className="relative">
+              <Search className="w-4 h-4 text-[#9b6b7e] absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Buscar joiner por nombre, código HYU o correo..."
+                className="w-full bg-white border border-[#f0e3e8] rounded-2xl pl-10 pr-4 py-3 text-xs"
+              />
+            </div>
+
+            <div className="space-y-2.5">
+              {filteredUsers.map((u) => {
+                const userClaims = claims.filter(
+                  (c) => c.uid === (u.uid || u.id) || c.userId === (u.uid || u.id)
+                );
                 return (
-                  <button
-                    key={tab.id}
-                    onClick={() => setActiveTab(tab.id as JoinerTab)}
-                    className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-xs font-bold transition-colors text-left ${
-                      active
-                        ? "bg-[#f9d8e6]/60 text-[#7a2648]"
-                        : "text-[#555555] hover:bg-[#fafafa]"
-                    }`}
+                  <div
+                    key={u.id}
+                    className="bg-white border border-[#f0e3e8] rounded-2xl p-4 flex items-center justify-between gap-3"
                   >
-                    <Icon className="w-4 h-4 flex-shrink-0" />
-                    <span>{tab.label}</span>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="bg-[#f9d8e6]/70 text-[#7a2648] text-[10px] font-extrabold px-2.5 py-0.5 rounded-full">
+                          {u.joinerCode || "HYU"}
+                        </span>
+                        <p className="text-sm font-extrabold text-[#4a2234] truncate">
+                          {u.name || "Sin nombre"}
+                        </p>
+                      </div>
+                      <p className="text-[11px] text-[#8c5a6e] truncate mt-0.5">
+                        {u.email} · {userClaims.length} pedidos
+                      </p>
+                    </div>
+                    <Link
+                      href={`/cuenta?pov=${u.uid || u.id}`}
+                      className="flex-shrink-0 bg-[#faf7f8] hover:bg-[#f9d8e6]/50 border border-[#f0e3e8] text-[#6e3b50] text-xs font-extrabold px-3.5 py-2 rounded-xl flex items-center gap-1.5"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>Ver Desk</span>
+                    </Link>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+        {activeTab === "gos" && (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h1 className="text-2xl font-extrabold text-[#4a2234]">Group Orders (GOs) ♡</h1>
+                <p className="text-xs text-[#8c5a6e]">Administra y da seguimiento a los GOs.</p>
+              </div>
+              <Link
+                href="/gos"
+                className="bg-[#f9d8e6] hover:bg-[#e89bb9] hover:text-white text-[#7a2648] text-xs font-extrabold px-3.5 py-2.5 rounded-xl flex items-center gap-1"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Ver web</span>
+              </Link>
+            </div>
+
+            <div className="relative">
+              <Search className="w-4 h-4 text-[#9b6b7e] absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Buscar GO, grupo o producto..."
+                className="w-full bg-white border border-[#f0e3e8] rounded-2xl pl-10 pr-4 py-3 text-xs"
+              />
+            </div>
+
+            <div className="flex gap-2 overflow-x-auto pb-1">
+              {groupsList.map((grp) => (
+                <button
+                  key={grp}
+                  type="button"
+                  onClick={() => setGroupFilter(grp)}
+                  className={`px-3.5 py-2 rounded-2xl text-xs font-extrabold flex-shrink-0 border transition-colors ${
+                    groupFilter === grp
+                      ? "bg-[#f9d8e6]/80 border-[#e89bb9] text-[#7a2648]"
+                      : "bg-white border-[#f0e3e8] text-[#7c5867]"
+                  }`}
+                >
+                  {grp === "Todos" ? "Todos ♡" : grp}
+                </button>
+              ))}
+            </div>
+
+            <div className="space-y-2.5">
+              {filteredGos.map((go) => {
+                const goClaimsCount = claims.filter(
+                  (c) => (c.itemTitle || "").toLowerCase() === (go.title || "").toLowerCase()
+                ).length;
+                return (
+                  <div
+                    key={go.id}
+                    className="bg-white border border-[#f0e3e8] rounded-2xl p-3.5 flex items-center justify-between gap-3"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      {go.image ? (
+                        <img
+                          src={go.image}
+                          alt={go.title || "GO"}
+                          className="w-14 h-14 rounded-xl object-cover flex-shrink-0 border border-[#f0e3e8]"
+                        />
+                      ) : (
+                        <div className="w-14 h-14 rounded-xl bg-[#f9d8e6]/50 flex items-center justify-center text-xs font-extrabold text-[#7a2648] flex-shrink-0">
+                          {go.group || "GO"}
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <p className="text-xs sm:text-sm font-extrabold text-[#4a2234] truncate">
+                          {go.title || "Sin título"}
+                        </p>
+                        <p className="text-[11px] text-[#8c5a6e] truncate">
+                          {go.group || "K-Pop"} {go.type ? `· ${go.type}` : ""}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-2 mt-1">
+                          <span className="bg-[#d7f3ea] text-[#1c5946] text-[10px] font-extrabold px-2 py-0.5 rounded-full">
+                            {go.status || "Activo"}
+                          </span>
+                          {go.closeDate && (
+                            <span className="text-[10px] text-[#8c5a6e] flex items-center gap-1">
+                              <Calendar className="w-3 h-3" />
+                              Cierre: {go.closeDate}
+                            </span>
+                          )}
+                          <span className="text-[10px] font-bold text-[#6e3b50]">
+                            · {goClaimsCount} claims
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteDoc("gos", go.id)}
+                      className="p-2 text-[#b8869b] hover:text-red-600"
+                      aria-label="Eliminar GO"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {activeTab === "shop" && (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h1 className="text-2xl font-extrabold text-[#4a2234]">Tienda (Shop) ♡</h1>
+                <p className="text-xs text-[#8c5a6e]">
+                  Gestiona los productos en stock, reservas y ventas.
+                </p>
+              </div>
+              <Link
+                href="/tienda"
+                className="bg-[#f9d8e6] hover:bg-[#e89bb9] hover:text-white text-[#7a2648] text-xs font-extrabold px-3.5 py-2.5 rounded-xl flex items-center gap-1"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Ver tienda</span>
+              </Link>
+            </div>
+
+            <div className="relative">
+              <Search className="w-4 h-4 text-[#9b6b7e] absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Buscar producto, grupo o miembro..."
+                className="w-full bg-white border border-[#f0e3e8] rounded-2xl pl-10 pr-4 py-3 text-xs"
+              />
+            </div>
+
+            <div className="space-y-2.5">
+              {filteredProducts.map((prod) => (
+                <div
+                  key={prod.id}
+                  className="bg-white border border-[#f0e3e8] rounded-2xl p-3.5 flex items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    {prod.image ? (
+                      <img
+                        src={prod.image}
+                        alt={prod.title || "Producto"}
+                        className="w-14 h-14 rounded-xl object-cover flex-shrink-0 border border-[#f0e3e8]"
+                      />
+                    ) : (
+                      <div className="w-14 h-14 rounded-xl bg-[#d8ecfa]/50 flex items-center justify-center text-xs font-extrabold text-[#1e4e79] flex-shrink-0">
+                        SHOP
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <p className="text-xs sm:text-sm font-extrabold text-[#4a2234] truncate">
+                        {prod.title || "Producto"}
+                      </p>
+                      <p className="text-[11px] text-[#8c5a6e]">
+                        {prod.group || "K-Pop"} {prod.category ? `· ${prod.category}` : ""}
+                      </p>
+                      <p className="text-xs font-extrabold text-[#4a2234] mt-0.5">
+                        ${Number(prod.price || 0).toFixed(2)} USD
+                      </p>
+                      <span
+                        className={`inline-block mt-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
+                          Number(prod.stock || 0) > 0
+                            ? "bg-[#d7f3ea] text-[#1c5946]"
+                            : "bg-[#f9d8e6] text-[#7a2648]"
+                        }`}
+                      >
+                        {Number(prod.stock || 0) > 0
+                          ? `En stock (${prod.stock})`
+                          : "Agotado"}
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteDoc("products", prod.id)}
+                    className="p-2 text-[#b8869b] hover:text-red-600"
+                    aria-label="Eliminar producto"
+                  >
+                    <Trash2 className="w-4 h-4" />
                   </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+        {activeTab === "envios" && (
+          <div className="space-y-5">
+            <div>
+              <h1 className="text-2xl font-extrabold text-[#4a2234]">Warehouse y Envíos ♡</h1>
+              <p className="text-xs text-[#8c5a6e]">
+                Control de paquetes en bodega (30 días) y solicitudes de despacho.
+              </p>
+            </div>
+
+            <div className="space-y-2.5">
+              <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#8c5a6e]">
+                En bodega Ecuador ({warehouseClaims.length})
+              </h2>
+              {warehouseClaims.map((item) => {
+                const days = getDaysInWarehouse(item.arrivedAt);
+                return (
+                  <div
+                    key={item.id}
+                    className="bg-white border border-[#f0e3e8] rounded-2xl p-4 flex items-center justify-between gap-3"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-11 h-11 rounded-xl bg-[#f5ebe0] flex items-center justify-center text-[#7c5867] flex-shrink-0">
+                        <Package className="w-5 h-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-xs font-extrabold text-[#4a2234] truncate">
+                          {item.joinerCode || "HYU"} · {item.itemTitle || "Ítem"}
+                        </p>
+                        <p className="text-[11px] text-[#8c5a6e] truncate">
+                          {item.userName || "Joiner"}
+                        </p>
+                        <span
+                          className={`inline-block mt-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
+                            days > 25
+                              ? "bg-[#f9d8e6] text-[#7a2648]"
+                              : "bg-[#d7f3ea] text-[#1c5946]"
+                          }`}
+                        >
+                          {days} días en bodega
+                        </span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleUpdateClaimStatus(item.id, "Enviado")}
+                      className="bg-[#faf7f8] border border-[#f0e3e8] text-[11px] font-extrabold px-3 py-2 rounded-xl text-[#4a2234]"
+                    >
+                      Despachar
+                    </button>
+                  </div>
                 );
               })}
             </div>
 
-            <div className="pt-3 border-t border-[#f2f2f2] space-y-2">
-              <button
-                type="button"
-                onClick={() => setShowPayModal(true)}
-                className="w-full bg-[#e89bb9] hover:bg-[#dc84a7] text-white rounded-xl py-2.5 px-3 text-xs font-extrabold flex items-center justify-center gap-1.5"
-              >
-                <Receipt className="w-4 h-4" />
-                <span>Realizar pago ♡</span>
-              </button>
-
-              <a
-                href={dmUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="w-full bg-[#d7f3ea]/70 hover:bg-[#d7f3ea] text-[#1c5946] rounded-xl py-2.5 px-3 text-xs font-extrabold flex items-center justify-center gap-1.5"
-              >
-                <MessageCircle className="w-4 h-4" />
-                <span>DM a Admin ♡</span>
-              </a>
-            </div>
-          </aside>
-          <main className="flex-1 min-w-0 w-full space-y-5">
-            {/* TARJETA DE BIENVENIDA ESTILO APP MÓVIL Y PC */}
-            <div className="bg-white border border-[#eaeaea] rounded-2xl p-5 sm:p-6 space-y-4">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <div className="flex items-center gap-2 mb-1">
-                    {profile?.joinerCode && (
-                      <button
-                        onClick={copyCode}
-                        className="badge-sky text-[10px] font-extrabold px-2.5 py-0.5 rounded-full inline-flex items-center gap-1"
-                      >
-                        <span>{profile.joinerCode}</span>
-                        {copiedCode ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                      </button>
-                    )}
-                    <span className="text-[10px] font-bold uppercase tracking-widest text-[#888888]">
-                      JOINER DESK
-                    </span>
-                  </div>
-                  <h1 className="text-xl sm:text-3xl font-extrabold leading-tight">
-                    ¡Hola, {profile?.name || "Joiner"}! ♡
-                  </h1>
-                  <p className="text-xs text-[#666666] mt-0.5">
-                    Tus pedidos, GOs, pagos y envíos en un solo lugar.
-                  </p>
-                </div>
-
-                <button
-                  onClick={() => signOut(firebaseAuth)}
-                  className="lg:hidden p-2 rounded-xl border border-[#eaeaea] text-[#666666]"
-                  aria-label="Cerrar sesión"
+            <div className="space-y-2.5">
+              <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#8c5a6e]">
+                Solicitudes de envío ({shipments.length})
+              </h2>
+              {shipments.map((sh) => (
+                <div
+                  key={sh.id}
+                  className="bg-white border border-[#f0e3e8] rounded-2xl p-4 flex items-center justify-between gap-3"
                 >
-                  <LogOut className="w-4 h-4" />
-                </button>
-              </div>
-
-              {/* BOTONES RÁPIDOS DE ACCIÓN SIEMPRE VISIBLES */}
-              <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setShowPayModal(true)}
-                  className="bg-[#141414] hover:bg-[#333333] text-white rounded-xl px-4 py-3 text-xs font-extrabold flex items-center justify-center gap-1.5"
-                >
-                  <CreditCard className="w-4 h-4" />
-                  <span>Registrar pago ♡</span>
-                </button>
-                <a
-                  href={dmUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="bg-[#d7f3ea]/70 hover:bg-[#d7f3ea] text-[#1c5946] rounded-xl px-4 py-3 text-xs font-extrabold flex items-center justify-center gap-1.5"
-                >
-                  <MessageCircle className="w-4 h-4" />
-                  <span>WhatsApp Admin</span>
-                </a>
-              </div>
-            </div>
-
-            {activeTab === "inicio" && (
-              <div className="space-y-5">
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                  <div className="bg-white border border-[#eaeaea] rounded-2xl p-4 flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-[#f9d8e6]/60 flex items-center justify-center text-[#7a2648] flex-shrink-0">
-                      <ShoppingBag className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <p className="text-[11px] text-[#777777] font-medium">Pedidos</p>
-                      <p className="text-lg sm:text-xl font-extrabold">{claims.length}</p>
-                    </div>
+                  <div className="text-xs space-y-0.5">
+                    <p className="font-extrabold text-[#4a2234]">
+                      {sh.userName || "Joiner"} ({sh.joinerCode || "HYU"})
+                    </p>
+                    <p className="text-[#8c5a6e]">
+                      {sh.city || "Ecuador"} · {sh.courier || "Servientrega"}
+                    </p>
+                    <p className="text-[11px] font-bold text-[#c95b88]">
+                      Estado: {sh.status || "Pendiente"}
+                    </p>
                   </div>
-
-                  <div className="bg-white border border-[#eaeaea] rounded-2xl p-4 flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-[#d8ecfa]/70 flex items-center justify-center text-[#1e4e79] flex-shrink-0">
-                      <Layers className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <p className="text-[11px] text-[#777777] font-medium">GOs</p>
-                      <p className="text-lg sm:text-xl font-extrabold">{goClaimsCount}</p>
-                    </div>
-                  </div>
-
-                  <div className="bg-white border border-[#eaeaea] rounded-2xl p-4 flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-[#d7f3ea]/70 flex items-center justify-center text-[#1c5946] flex-shrink-0">
-                      <Package className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <p className="text-[11px] text-[#777777] font-medium">En bodega</p>
-                      <p className="text-lg sm:text-xl font-extrabold">{warehouseCount}</p>
-                    </div>
-                  </div>
-
-                  <div className="bg-white border border-[#eaeaea] rounded-2xl p-4 flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-[#f9d8e6]/60 flex items-center justify-center text-[#7a2648] flex-shrink-0">
-                      <Sparkles className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <p className="text-[11px] text-[#777777] font-medium">Envíos</p>
-                      <p className="text-lg sm:text-xl font-extrabold">{shipments.length}</p>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                  <div className="bg-white border border-[#eaeaea] rounded-2xl p-5 flex items-center justify-between gap-3">
-                    <div>
-                      <p className="text-xs font-extrabold text-[#444444]">Saldo pendiente</p>
-                      <p className="text-2xl font-extrabold text-[#7a2648] mt-0.5">
-                        ${totalOwed.toFixed(2)} USD
-                      </p>
-                    </div>
+                  {sh.status !== "Enviado" && (
                     <button
                       type="button"
-                      onClick={() => setShowPayModal(true)}
-                      className="bg-[#f9d8e6] hover:bg-[#e89bb9] hover:text-white text-[#7a2648] rounded-xl px-4 py-2.5 text-xs font-extrabold flex items-center gap-1"
+                      onClick={() => handleUpdateShipmentStatus(sh.id, "Enviado")}
+                      className="bg-[#d7f3ea] text-[#1c5946] text-xs font-extrabold px-3.5 py-2 rounded-xl"
                     >
-                      <span>Pagar</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
+                      Marcar enviado
                     </button>
-                  </div>
-
-                  <div className="bg-white border border-[#eaeaea] rounded-2xl p-5 space-y-1">
-                    <p className="text-xs font-extrabold text-[#444444] flex items-center gap-1.5">
-                      <Bell className="w-4 h-4 text-[#e89bb9]" />
-                      <span>Avisos importantes</span>
-                    </p>
-                    <p className="text-xs text-[#666666] leading-relaxed">
-                      Sube tus comprobantes aquí y solicita envío antes de cumplir 30 días en bodega Ecuador ♡
-                    </p>
-                  </div>
+                  )}
                 </div>
+              ))}
+            </div>
+          </div>
+        )}
 
-                <JoinerClaimsGrouped
-                  claims={claims}
-                  onOpenPayModal={() => setShowPayModal(true)}
-                  onOpenTransferModal={(id) => setTransferClaimId(id)}
-                />
+        {activeTab === "mas" && (
+          <div className="space-y-4">
+            <div>
+              <h1 className="text-2xl font-extrabold text-[#4a2234]">Reportes ♡</h1>
+              <p className="text-xs text-[#8c5a6e]">Estadísticas y resumen de tu gestión.</p>
+            </div>
+
+            <div className="bg-gradient-to-r from-[#f9d8e6]/60 via-white to-[#d8ecfa]/50 border border-[#f0e3e8] rounded-2xl p-5">
+              <p className="text-xs font-bold text-[#8c5a6e]">Ingresos (pagos verificados)</p>
+              <p className="text-3xl font-extrabold text-[#4a2234] mt-1">
+                ${verifiedRevenue.toFixed(2)} USD
+              </p>
+            </div>
+
+            <div className="bg-white border border-[#f0e3e8] rounded-2xl divide-y divide-[#f0e3e8] text-xs">
+              <div className="p-4 flex items-center justify-between">
+                <span className="font-bold text-[#6e3b50] flex items-center gap-2">
+                  <Layers className="w-4 h-4 text-[#c95b88]" /> GOs creados
+                </span>
+                <span className="text-base font-extrabold text-[#4a2234]">{gos.length}</span>
               </div>
-            )}
-            {activeTab === "compras" && (
-              <JoinerClaimsGrouped
-                claims={claims}
-                onOpenPayModal={() => setShowPayModal(true)}
-                onOpenTransferModal={(id) => setTransferClaimId(id)}
-              />
-            )}
-
-            {activeTab === "bodega" && authUser && (
-              <JoinerWarehouseShipments
-                claims={claims}
-                shipments={shipments}
-                onSuccess={() => loadJoinerData(authUser, povUid)}
-              />
-            )}
-
-            {activeTab === "propuestas" && <JoinerGoProposals />}
-
-            {activeTab === "datos" && profile && (
-              <form
-                onSubmit={handleSaveProfile}
-                className="bg-white border border-[#eaeaea] rounded-2xl p-6 space-y-4 text-xs max-w-lg"
-              >
-                <h2 className="text-base font-extrabold">Mi cuenta y datos ♡</h2>
-                <div>
-                  <label className="block font-bold mb-1">Código Interno de Joiner</label>
-                  <input
-                    type="text"
-                    disabled
-                    value={profile.joinerCode || "HYU-001"}
-                    className="w-full border border-[#eaeaea] bg-[#fafafa] rounded-xl px-3.5 py-2.5 font-extrabold text-[#7a2648]"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold mb-1">Correo electrónico</label>
-                  <input
-                    type="text"
-                    disabled
-                    value={profile.email || ""}
-                    className="w-full border border-[#eaeaea] bg-[#fafafa] rounded-xl px-3.5 py-2.5 text-[#666666]"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold mb-1">Nombre o Apodo</label>
-                  <input
-                    type="text"
-                    required
-                    value={editName}
-                    onChange={(e) => setEditName(e.target.value)}
-                    className="w-full border border-[#dcdcdc] rounded-xl px-3.5 py-2.5"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold mb-1">WhatsApp (Ecuador)</label>
-                  <input
-                    type="tel"
-                    value={editWhatsapp}
-                    onChange={(e) => setEditWhatsapp(e.target.value)}
-                    placeholder="0991234567"
-                    className="w-full border border-[#dcdcdc] rounded-xl px-3.5 py-2.5"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  disabled={savingProfile}
-                  className="w-full sm:w-auto bg-[#141414] text-white rounded-xl px-6 py-3 font-extrabold uppercase tracking-wider"
-                >
-                  {savingProfile ? "Guardando..." : "Guardar mis datos ♡"}
-                </button>
-              </form>
-            )}
-          </main>
-        </div>
+              <div className="p-4 flex items-center justify-between">
+                <span className="font-bold text-[#6e3b50] flex items-center gap-2">
+                  <ShoppingBag className="w-4 h-4 text-[#c95b88]" /> Productos en Shop
+                </span>
+                <span className="text-base font-extrabold text-[#4a2234]">{products.length}</span>
+              </div>
+              <div className="p-4 flex items-center justify-between">
+                <span className="font-bold text-[#6e3b50] flex items-center gap-2">
+                  <Users className="w-4 h-4 text-[#c95b88]" /> Joiners registrados
+                </span>
+                <span className="text-base font-extrabold text-[#4a2234]">{users.length}</span>
+              </div>
+              <div className="p-4 flex items-center justify-between">
+                <span className="font-bold text-[#6e3b50] flex items-center gap-2">
+                  <Truck className="w-4 h-4 text-[#c95b88]" /> Envíos registrados
+                </span>
+                <span className="text-base font-extrabold text-[#4a2234]">{shipments.length}</span>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
-      {/* BARRA INFERIOR ESTILO APP SOLO EN TELÉFONO */}
-      <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur border-t border-[#eaeaea] px-2 py-1.5">
-        <div className="grid grid-cols-5 gap-1">
-          {navItems.map((tab) => {
-            const Icon = tab.icon;
-            const active = activeTab === tab.id;
+      {/* BARRA INFERIOR ESTILO APP (6 ICONOS) */}
+      <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur border-t border-[#f0e3e8] px-1.5 py-1.5">
+        <div className="grid grid-cols-6 gap-0.5">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.id;
             return (
               <button
-                key={tab.id}
+                key={item.id}
                 type="button"
-                onClick={() => setActiveTab(tab.id as JoinerTab)}
+                onClick={() => setActiveTab(item.id)}
                 className={`flex flex-col items-center justify-center py-1.5 rounded-xl text-[10px] font-bold transition-colors ${
-                  active ? "bg-[#f9d8e6]/60 text-[#7a2648]" : "text-[#777777]"
+                  active ? "bg-[#f9d8e6]/70 text-[#7a2648]" : "text-[#8c5a6e]"
                 }`}
               >
                 <Icon className="w-4 h-4 mb-0.5" />
-                <span>{tab.label}</span>
+                <span>{item.label}</span>
               </button>
             );
           })}
         </div>
       </nav>
-
-      {showPayModal && authUser && (
-        <JoinerPaymentModal
-          authUser={authUser}
-          claims={claims}
-          onClose={() => setShowPayModal(false)}
-          onSuccess={() => loadJoinerData(authUser, povUid)}
-        />
-      )}
-
-      {transferClaimId && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <form
-            onSubmit={handleTransferClaim}
-            className="bg-white border border-[#eaeaea] rounded-2xl max-w-md w-full p-6 space-y-4 text-xs"
-          >
-            <div className="flex items-center gap-2 font-extrabold text-sm">
-              <Repeat className="w-4 h-4 text-[#e89bb9]" />
-              <span>Ceder Ítem a otra Joiner ♡</span>
-            </div>
-            <p className="text-[#666666]">
-              Ingresa el código HYU de la joiner que recibirá este pedido (ej:{" "}
-              <strong>HYU-004</strong>).
-            </p>
-            <input
-              type="text"
-              required
-              value={targetJoinerCode}
-              onChange={(e) => setTargetJoinerCode(e.target.value)}
-              placeholder="HYU-000"
-              className="w-full border border-[#dcdcdc] rounded-xl px-3.5 py-2.5 uppercase font-bold"
-            />
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setTransferClaimId(null)}
-                className="border border-[#eaeaea] rounded-xl px-4 py-2 font-bold"
-              >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                disabled={transferring}
-                className="bg-[#141414] text-white rounded-xl px-5 py-2 font-bold uppercase"
-              >
-                {transferring ? "Enviando..." : "Enviar Cesión"}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
     </div>
   );
 }
