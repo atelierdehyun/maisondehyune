@@ -150,7 +150,7 @@ export default function GoDetailClient({ goId }: { goId: string }) {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ goId, itemId }),
+        body: JSON.stringify({ goId, variantId: itemId }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -690,4 +690,3 @@ export default function GoDetailClient({ goId }: { goId: string }) {
     </div>
   );
 }
-
