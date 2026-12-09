@@ -290,7 +290,7 @@ export default function AdminDashboardPage() {
     setTimeout(() => setCopiedCode(false), 2000);
   };
 
-  const dmText = `¡Hola HyuneAtelier! ♡ Soy ${profile?.name || "Joiner"} (${
+    const dmText = `¡Hola HyuneAtelier! ♡ Soy ${profile?.name || "Joiner"} (${
     profile?.joinerCode || "HYU"
   }). Te escribo desde mi Joiner Desk para consultar sobre mis pedidos:`;
   const dmUrl = `https://wa.me{encodeURIComponent(dmText)}`;
@@ -305,7 +305,7 @@ export default function AdminDashboardPage() {
 
   return (
     <div className="bg-[#fafafa]/70 min-h-screen text-[#141414] pb-24 lg:pb-10">
-      <div className="max-w-7xl mx-auto px-4 sm:px-8 pt-5 sm:pt-8 space-y-5">
+      <div className="max-w-7xl mx-auto px-4 sm:px-8 pt-20 sm:pt-12 space-y-5">
         {povUid && (
           <div className="bg-[#d8ecfa] border border-[#6ba5d6] rounded-2xl px-4 py-3 text-xs font-bold text-[#1e4e79] flex items-center justify-between">
             <span className="flex items-center gap-2">
@@ -317,6 +317,7 @@ export default function AdminDashboardPage() {
             <Link href="/admin" className="underline flex-shrink-0 ml-2">
               Volver
             </Link>
+
           </div>
         )}
 
