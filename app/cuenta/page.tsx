@@ -108,7 +108,7 @@ export default function JoinerDeskPage() {
     return () => unsub();
   }, []);
 
-  const loadJoinerData = async (currentUser: User, targetPovUid: string | null) => {
+    const loadJoinerData = async (currentUser: User, targetPovUid: string | null) => {
     const uidToLoad = targetPovUid || currentUser.uid;
     try {
       const userRef = doc(firebaseDb, "users", uidToLoad);
@@ -139,25 +139,37 @@ export default function JoinerDeskPage() {
       setEditName(loadedProfile.name || "");
       setEditWhatsapp(loadedProfile.whatsapp || "");
 
-      const [cSnap, sSnap] = await Promise.all([
+      const [cByUid, cByUserId, sByUid, sByUserId] = await Promise.all([
+        getDocs(query(collection(firebaseDb, "claims"), where("uid", "==", uidToLoad))),
         getDocs(query(collection(firebaseDb, "claims"), where("userId", "==", uidToLoad))),
+        getDocs(query(collection(firebaseDb, "shipments"), where("uid", "==", uidToLoad))),
         getDocs(query(collection(firebaseDb, "shipments"), where("userId", "==", uidToLoad))),
       ]);
 
+      const claimsMap = new Map<string, ClaimRecord>();
+      [...cByUid.docs, ...cByUserId.docs].forEach((d) => {
+        claimsMap.set(d.id, { id: d.id, ...(d.data() as Omit<ClaimRecord, "id">) });
+      });
       setClaims(
-        cSnap.docs
-          .map((d) => ({ id: d.id, ...(d.data() as Omit<ClaimRecord, "id">) }))
-          .sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""))
+        Array.from(claimsMap.values()).sort((a, b) =>
+          (b.createdAt || "").localeCompare(a.createdAt || "")
+        )
       );
+
+      const shipsMap = new Map<string, ShipmentRequest>();
+      [...sByUid.docs, ...sByUserId.docs].forEach((d) => {
+        shipsMap.set(d.id, { id: d.id, ...(d.data() as Omit<ShipmentRequest, "id">) });
+      });
       setShipments(
-        sSnap.docs
-          .map((d) => ({ id: d.id, ...(d.data() as Omit<ShipmentRequest, "id">) }))
-          .sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""))
+        Array.from(shipsMap.values()).sort((a, b) =>
+          (b.createdAt || "").localeCompare(a.createdAt || "")
+        )
       );
     } catch (err) {
       console.error("Error cargando Joiner Desk:", err);
     }
   };
+
   const handleEmailAuth = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError("");
@@ -460,7 +472,7 @@ export default function JoinerDeskPage() {
 
   return (
     <div className="bg-[#fafafa]/50 min-h-screen text-[#141414]">
-      <div className="max-w-7xl mx-auto px-4 sm:px-8 py-8 space-y-6">
+      <div className="max-w-7xl mx-auto px-4 sm:px-8 pt-20 sm:pt-12 space-y-5">
         {povUid && (
           <div className="bg-[#d8ecfa] border border-[#6ba5d6] rounded-xl px-4 py-3 text-xs font-bold text-[#1e4e79] flex items-center justify-between">
             <span className="flex items-center gap-2">
