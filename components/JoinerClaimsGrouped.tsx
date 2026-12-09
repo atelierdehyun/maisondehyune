@@ -2,8 +2,6 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { collection, getDocs } from "firebase/firestore";
-import { firebaseDb } from "@/lib/firebaseClient";
 import type { ClaimRecord } from "@/lib/types";
 import { ShoppingBag, Repeat, ExternalLink, Package } from "lucide-react";
 
@@ -19,7 +17,6 @@ function getSafeClaimTitle(c: any, fallbackTitles: Record<string, string> = {}):
 
   if (!isBrokenTitle) return raw;
 
-  // Buscar nombre real desde el catálogo (por itemId o goId) o campos alternos del claim
   const catalogFull =
     (c.itemId && fallbackTitles[`item_${c.itemId}`]) ||
     (c.goId && fallbackTitles[`go_${c.goId}`]) ||
@@ -46,58 +43,79 @@ export default function JoinerClaimsGrouped({
 }: Props) {
   const [fallbackImages, setFallbackImages] = useState<Record<string, string>>({});
   const [fallbackTitles, setFallbackTitles] = useState<Record<string, string>>({});
+  const [fallbackGoIds, setFallbackGoIds] = useState<Record<string, string>>({});
 
   useEffect(() => {
     let active = true;
     const loadCatalogData = async () => {
       try {
-        const [goSnap, shopSnap] = await Promise.all([
-          getDocs(collection(firebaseDb, "group_orders")),
-          getDocs(collection(firebaseDb, "shop_items")),
+        const [goRes, shopRes] = await Promise.all([
+          fetch("/api/gos", { cache: "no-store" }).catch(() => null),
+          fetch("/api/shop", { cache: "no-store" }).catch(() => null),
         ]);
 
         const imgMap: Record<string, string> = {};
         const titleMap: Record<string, string> = {};
+        const idMap: Record<string, string> = {};
 
-        goSnap.docs.forEach((d) => {
-          const data: any = d.data();
-          const cover = data.coverImage || data.image || "";
-          const goTitle = String(data.title || "").trim();
+        if (goRes && goRes.ok) {
+          const goData = await goRes.json();
+          const gosList: any[] = Array.isArray(goData) ? goData : goData.gos || [];
 
-          if (goTitle) titleMap[`go_${d.id}`] = goTitle;
-          if (cover) {
-            imgMap[d.id] = cover;
-            if (goTitle) imgMap[goTitle.toUpperCase()] = cover;
-          }
+          gosList.forEach((go: any) => {
+            const id = go.id || go.goId;
+            const cover = go.coverImage || go.image || "";
+            const goTitle = String(go.title || "").trim();
 
-          if (Array.isArray(data.items)) {
-            data.items.forEach((v: any) => {
-              const vImg = v.image || cover;
-              const fullLabel =
-                goTitle && v.label ? `${goTitle} — ${v.label}` : v.label || goTitle;
+            if (id && goTitle) {
+              titleMap[`go_${id}`] = goTitle;
+              idMap[goTitle.toUpperCase()] = id;
+            }
+            if (cover) {
+              if (id) imgMap[id] = cover;
+              if (goTitle) imgMap[goTitle.toUpperCase()] = cover;
+            }
 
-              if (v.id && fullLabel) titleMap[`item_${v.id}`] = fullLabel;
-              if (vImg && v.id) imgMap[v.id] = vImg;
-              if (vImg && fullLabel) imgMap[fullLabel.trim().toUpperCase()] = vImg;
-            });
-          }
-        });
+            if (Array.isArray(go.items)) {
+              go.items.forEach((v: any) => {
+                const vImg = v.image || cover;
+                const fullLabel =
+                  goTitle && v.label ? `${goTitle} — ${v.label}` : v.label || goTitle;
 
-        shopSnap.docs.forEach((d) => {
-          const data: any = d.data();
-          const img = data.image || data.coverImage || "";
-          const sTitle = String(data.title || "").trim();
+                if (v.id) {
+                  if (fullLabel) titleMap[`item_${v.id}`] = fullLabel;
+                  if (id) idMap[`item_${v.id}`] = id;
+                }
+                if (vImg && v.id) imgMap[v.id] = vImg;
+                if (vImg && fullLabel) imgMap[fullLabel.trim().toUpperCase()] = vImg;
+              });
+            }
+          });
+        }
 
-          if (sTitle) titleMap[`item_${d.id}`] = sTitle;
-          if (img) {
-            imgMap[d.id] = img;
-            if (sTitle) imgMap[sTitle.toUpperCase()] = img;
-          }
-        });
+        if (shopRes && shopRes.ok) {
+          const shopData = await shopRes.json();
+          const shopList: any[] = Array.isArray(shopData)
+            ? shopData
+            : shopData.shopItems || shopData.items || [];
+
+          shopList.forEach((item: any) => {
+            const id = item.id;
+            const img = item.image || item.coverImage || "";
+            const sTitle = String(item.title || "").trim();
+
+            if (id && sTitle) titleMap[`item_${id}`] = sTitle;
+            if (img) {
+              if (id) imgMap[id] = img;
+              if (sTitle) imgMap[sTitle.toUpperCase()] = img;
+            }
+          });
+        }
 
         if (active) {
           setFallbackImages(imgMap);
           setFallbackTitles(titleMap);
+          setFallbackGoIds(idMap);
         }
       } catch {}
     };
@@ -111,12 +129,19 @@ export default function JoinerClaimsGrouped({
   const groupsMap = new Map<string, { title: string; goId?: string; items: ClaimRecord[] }>();
 
   claims.forEach((c: any) => {
-   const safeTitle = getSafeClaimTitle(c, fallbackTitles);
+    const safeTitle = getSafeClaimTitle(c, fallbackTitles);
+    const resolvedGoId =
+      c.goId ||
+      (c.itemId && fallbackGoIds[`item_${c.itemId}`]) ||
+      (c.goTitle && fallbackGoIds[String(c.goTitle).trim().toUpperCase()]) ||
+      (safeTitle.includes("—") &&
+        fallbackGoIds[safeTitle.split("—")[0].trim().toUpperCase()]) ||
+      undefined;
 
     const rawGroupTitle =
       c.source === "go"
-        ? fallbackTitles[`go_${c.goId}`]
-          ? `GO: ${fallbackTitles[`go_${c.goId}`]}`
+        ? resolvedGoId && fallbackTitles[`go_${resolvedGoId}`]
+          ? `GO: ${fallbackTitles[`go_${resolvedGoId}`]}`
           : c.goTitle
           ? `GO: ${c.goTitle}`
           : safeTitle.includes("—")
@@ -124,11 +149,11 @@ export default function JoinerClaimsGrouped({
           : "GO: GROUP ORDERS"
         : "TIENDA (EN STOCK ECUADOR)";
 
-    const key = c.goId || rawGroupTitle;
+    const key = resolvedGoId || rawGroupTitle;
     if (!groupsMap.has(key)) {
       groupsMap.set(key, {
         title: rawGroupTitle,
-        goId: c.goId,
+        goId: resolvedGoId,
         items: [],
       });
     }
@@ -173,6 +198,7 @@ export default function JoinerClaimsGrouped({
           (acc, it) => acc + Math.max(0, Number(it.totalPrice || 0) - Number(it.amountPaid || 0)),
           0
         );
+
 
         return (
           <div key={idx} className="border border-[#eaeaea] bg-white rounded-3xl overflow-hidden">
@@ -221,15 +247,17 @@ export default function JoinerClaimsGrouped({
                   ? safeTitle.split("—")[0].trim().toUpperCase()
                   : titleKey;
 
-                const imgSrc =
+                                const imgSrc =
                   c.itemImage ||
                   c.image ||
                   c.coverImage ||
                   fallbackImages[c.itemId] ||
                   fallbackImages[c.goId] ||
+                  (group.goId ? fallbackImages[group.goId] : "") ||
                   fallbackImages[titleKey] ||
                   fallbackImages[parentKey] ||
                   "";
+
                 const qty = Number(c.quantity ?? c.qty ?? 1) || 1;
                 return (
                   <div
