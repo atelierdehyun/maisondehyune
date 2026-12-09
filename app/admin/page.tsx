@@ -2,8 +2,10 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { onAuthStateChanged, signOut, User } from "firebase/auth";
+import { initializeApp, getApps } from "firebase/app";
+import { getAuth, onAuthStateChanged, signOut, User } from "firebase/auth";
 import {
+  getFirestore,
   collection,
   getDocs,
   doc,
@@ -11,29 +13,42 @@ import {
   deleteDoc,
   addDoc,
 } from "firebase/firestore";
-import { firebaseAuth, firebaseDb } from "@/lib/firebase";
 import {
   LayoutDashboard,
   Users,
   Layers,
   ShoppingBag,
   Truck,
-  MoreHorizontal,
+  Settings,
   Search,
   Bell,
   LogOut,
   Plus,
   CheckCircle2,
-  Clock,
   Package,
   CreditCard,
   Eye,
   Trash2,
-  Sparkles,
   Calendar,
+  BarChart3,
+  ChevronRight,
+  X,
 } from "lucide-react";
 
-type AdminTab = "inicio" | "joiners" | "gos" | "shop" | "envios" | "mas";
+const firebaseConfig = {
+  apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
+  authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,
+  projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID,
+  storageBucket: process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET,
+  messagingSenderId: process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID,
+  appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID,
+};
+
+const app = getApps().length ? getApps()[0] : initializeApp(firebaseConfig);
+const firebaseAuth = getAuth(app);
+const firebaseDb = getFirestore(app);
+
+type AdminTab = "inicio" | "joiners" | "gos" | "shop" | "envios" | "ajustes";
 
 interface AdminUser {
   id: string;
@@ -42,7 +57,6 @@ interface AdminUser {
   name?: string;
   email?: string;
   whatsapp?: string;
-  role?: string;
 }
 
 interface AdminGO {
@@ -63,7 +77,6 @@ interface AdminProduct {
   category?: string;
   price?: number;
   stock?: number;
-  status?: string;
   image?: string;
 }
 
@@ -104,13 +117,11 @@ interface AdminShipment {
   joinerCode?: string;
   city?: string;
   courier?: string;
-  tracking?: string;
   status?: string;
   createdAt?: string;
 }
 
 const ADMIN_EMAIL = "liahwang1852@gmail.com";
-
 export default function AdminPage() {
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
@@ -125,7 +136,24 @@ export default function AdminPage() {
 
   const [searchQuery, setSearchQuery] = useState("");
   const [groupFilter, setGroupFilter] = useState("Todos");
+  const [homeGoFilter, setHomeGoFilter] = useState("Activo");
   const [bannerMsg, setBannerMsg] = useState("");
+
+  const [showNewGoModal, setShowNewGoModal] = useState(false);
+  const [goTitle, setGoTitle] = useState("");
+  const [goGroup, setGoGroup] = useState("Stray Kids");
+  const [goType, setGoType] = useState("Álbum + POB");
+  const [goCloseDate, setGoCloseDate] = useState("");
+  const [goPrice, setGoPrice] = useState("");
+  const [goImage, setGoImage] = useState("");
+
+  const [showNewProdModal, setShowNewProdModal] = useState(false);
+  const [prodTitle, setProdTitle] = useState("");
+  const [prodGroup, setProdGroup] = useState("Stray Kids");
+  const [prodCategory, setProdCategory] = useState("Photocards");
+  const [prodPrice, setProdPrice] = useState("");
+  const [prodStock, setProdStock] = useState("1");
+  const [prodImage, setProdImage] = useState("");
 
   useEffect(() => {
     const unsub = onAuthStateChanged(firebaseAuth, async (user) => {
@@ -165,9 +193,57 @@ export default function AdminPage() {
       console.error("Error cargando datos admin:", error);
     }
   };
-const notify = (msg: string) => {
+
+  const notify = (msg: string) => {
     setBannerMsg(msg);
     setTimeout(() => setBannerMsg(""), 3500);
+  };
+
+  const handleCreateGo = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await addDoc(collection(firebaseDb, "gos"), {
+        title: goTitle,
+        group: goGroup,
+        type: goType,
+        closeDate: goCloseDate,
+        price: Number(goPrice || 0),
+        image: goImage,
+        status: "Activo",
+        createdAt: new Date().toISOString(),
+      });
+      setShowNewGoModal(false);
+      setGoTitle("");
+      setGoPrice("");
+      setGoImage("");
+      notify("GO creado con éxito ♡");
+      await loadAllAdminData();
+    } catch {
+      notify("Error al crear el GO");
+    }
+  };
+
+  const handleCreateProduct = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await addDoc(collection(firebaseDb, "products"), {
+        title: prodTitle,
+        group: prodGroup,
+        category: prodCategory,
+        price: Number(prodPrice || 0),
+        stock: Number(prodStock || 1),
+        image: prodImage,
+        createdAt: new Date().toISOString(),
+      });
+      setShowNewProdModal(false);
+      setProdTitle("");
+      setProdPrice("");
+      setProdImage("");
+      notify("Producto agregado a Shop ♡");
+      await loadAllAdminData();
+    } catch {
+      notify("Error al agregar producto");
+    }
   };
 
   const handleApprovePayment = async (payment: AdminPayment) => {
@@ -183,9 +259,7 @@ const notify = (msg: string) => {
   const handleUpdateClaimStatus = async (claimId: string, newStatus: string) => {
     try {
       const payload: Record<string, string> = { status: newStatus };
-      if (newStatus === "En bodega") {
-        payload.arrivedAt = new Date().toISOString();
-      }
+      if (newStatus === "En bodega") payload.arrivedAt = new Date().toISOString();
       await updateDoc(doc(firebaseDb, "claims", claimId), payload);
       notify(`Estado actualizado a "${newStatus}" ♡`);
       await loadAllAdminData();
@@ -228,49 +302,43 @@ const notify = (msg: string) => {
       <div className="min-h-screen flex flex-col items-center justify-center bg-[#faf7f8] p-6 text-center space-y-3">
         <p className="text-base font-extrabold text-[#141414]">Acceso restringido</p>
         <p className="text-xs text-[#666666]">Esta sección es exclusiva para HyuneAtelier Admin.</p>
-        <Link
-          href="/cuenta"
-          className="bg-[#141414] text-white text-xs font-bold px-5 py-2.5 rounded-xl"
-        >
+        <Link href="/cuenta" className="bg-[#141414] text-white text-xs font-bold px-5 py-2.5 rounded-xl">
           Ir a mi Joiner Desk
         </Link>
       </div>
     );
   }
 
+  const totalDebt = claims.reduce(
+    (acc, c) => acc + Math.max(0, Number(c.totalPrice || 0) - Number(c.amountPaid || 0)),
+    0
+  );
   const verifiedRevenue = payments
     .filter((p) => p.status === "Aprobado")
     .reduce((acc, p) => acc + Number(p.amount || 0), 0);
-
   const pendingPayments = payments.filter((p) => p.status !== "Aprobado");
+  const pendingShipments = shipments.filter((s) => s.status !== "Enviado");
   const warehouseClaims = claims.filter(
     (c) => c.status === "En bodega" || c.status === "Listo para envío"
   );
 
   const groupsList = ["Todos", "SKZ", "EN-", "TXT", "SVT", "Otros"];
-
   const filteredGos = gos.filter((g) => {
-    const matchesSearch =
+    const mSearch =
       !searchQuery ||
       (g.title || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
       (g.group || "").toLowerCase().includes(searchQuery.toLowerCase());
-    const matchesGroup =
-      groupFilter === "Todos" ||
-      (g.group || "").toLowerCase().includes(groupFilter.toLowerCase());
-    return matchesSearch && matchesGroup;
+    const mGroup =
+      groupFilter === "Todos" || (g.group || "").toLowerCase().includes(groupFilter.toLowerCase());
+    return mSearch && mGroup;
   });
-
   const filteredProducts = products.filter((p) => {
-    const matchesSearch =
+    const mSearch =
       !searchQuery ||
       (p.title || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
       (p.group || "").toLowerCase().includes(searchQuery.toLowerCase());
-    const matchesGroup =
-      groupFilter === "Todos" ||
-      (p.group || "").toLowerCase().includes(groupFilter.toLowerCase());
-    return matchesSearch && matchesGroup;
+    return mSearch;
   });
-
   const filteredUsers = users.filter(
     (u) =>
       !searchQuery ||
@@ -285,187 +353,19 @@ const notify = (msg: string) => {
     { id: "gos", label: "GOs", icon: Layers },
     { id: "shop", label: "Shop", icon: ShoppingBag },
     { id: "envios", label: "Envíos", icon: Truck },
-    { id: "mas", label: "Más", icon: MoreHorizontal },
+    { id: "ajustes", label: "Ajustes", icon: Settings },
   ];
 
   const getDaysInWarehouse = (arrivedAt?: string) => {
     if (!arrivedAt) return 1;
-    const diff = Date.now() - new Date(arrivedAt).getTime();
-    return Math.max(1, Math.floor(diff / (1000 * 60 * 60 * 24)));
+    return Math.max(1, Math.floor((Date.now() - new Date(arrivedAt).getTime()) / 86400000));
   };
-    return (
-    <div className="bg-[#faf7f8] min-h-screen text-[#3a1f2b] pb-24 lg:pb-10">
-      <header className="sticky top-0 z-30 bg-[#faf7f8]/95 backdrop-blur border-b border-[#f0e3e8] px-4 sm:px-8 py-3">
-        <div className="max-w-6xl mx-auto flex items-center justify-between">
-          <Link href="/" className="text-[11px] font-bold text-[#8c5a6e] hover:text-[#3a1f2b]">
-            ← Tienda
-          </Link>
-
-          <div className="text-center">
-            <p className="font-serif text-lg sm:text-xl font-bold tracking-tight text-[#4a2234] leading-none">
-              hyuneatelier ♡
-            </p>
-            <p className="text-[9px] font-extrabold tracking-[0.22em] text-[#9b6b7e] uppercase mt-0.5">
-              ADMIN PANEL
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setActiveTab("inicio")}
-              className="relative p-2 rounded-full bg-white border border-[#f0e3e8] text-[#6e3b50]"
-              aria-label="Notificaciones"
-            >
-              <Bell className="w-4 h-4" />
-              {pendingPayments.length > 0 && (
-                <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#e879a6]" />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => signOut(firebaseAuth)}
-              className="p-2 rounded-full bg-white border border-[#f0e3e8] text-[#6e3b50]"
-              aria-label="Cerrar sesión"
-            >
-              <LogOut className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-      </header>
-
-      <div className="max-w-6xl mx-auto px-4 sm:px-8 pt-5 space-y-5">
-        {bannerMsg && (
-          <div className="bg-[#f9d8e6] border border-[#e89bb9] rounded-2xl px-4 py-3 text-xs font-bold text-[#7a2648] flex items-center justify-between">
-            <span>{bannerMsg}</span>
-            <button onClick={() => setBannerMsg("")} className="underline ml-2">
-              Cerrar
-            </button>
-          </div>
-        )}
-
-        <div className="hidden lg:flex items-center gap-2 bg-white border border-[#f0e3e8] rounded-2xl p-2">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const active = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                onClick={() => setActiveTab(item.id)}
-                className={`flex-1 flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-extrabold transition-colors ${
-                  active
-                    ? "bg-[#f9d8e6]/70 text-[#7a2648]"
-                    : "text-[#7c5867] hover:bg-[#faf7f8]"
-                }`}
-              >
-                <Icon className="w-4 h-4" />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-        </div>
-        {activeTab === "inicio" && (
-          <div className="space-y-5">
-            <div>
-              <h1 className="text-2xl font-extrabold text-[#4a2234]">Inicio ♡</h1>
-              <p className="text-xs text-[#8c5a6e]">
-                Resumen general y pagos pendientes de verificación.
-              </p>
-            </div>
-
-            <div className="bg-gradient-to-r from-[#f9d8e6]/60 via-white to-[#d8ecfa]/50 border border-[#f0e3e8] rounded-2xl p-5 flex items-center justify-between">
-              <div>
-                <p className="text-[11px] font-bold text-[#8c5a6e]">
-                  Ingresos (pagos verificados)
-                </p>
-                <p className="text-2xl sm:text-3xl font-extrabold text-[#4a2234] mt-0.5">
-                  ${verifiedRevenue.toFixed(2)} USD
-                </p>
-              </div>
-              <div className="w-11 h-11 rounded-2xl bg-white/90 border border-[#f0e3e8] flex items-center justify-center text-[#c95b88]">
-                <CreditCard className="w-5 h-5" />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <div className="bg-white border border-[#f0e3e8] rounded-2xl p-4">
-                <p className="text-[11px] text-[#8c5a6e] font-semibold">GOs activos</p>
-                <p className="text-xl font-extrabold text-[#4a2234] mt-1">{gos.length}</p>
-              </div>
-              <div className="bg-white border border-[#f0e3e8] rounded-2xl p-4">
-                <p className="text-[11px] text-[#8c5a6e] font-semibold">Productos Shop</p>
-                <p className="text-xl font-extrabold text-[#4a2234] mt-1">{products.length}</p>
-              </div>
-              <div className="bg-white border border-[#f0e3e8] rounded-2xl p-4">
-                <p className="text-[11px] text-[#8c5a6e] font-semibold">Joiners</p>
-                <p className="text-xl font-extrabold text-[#4a2234] mt-1">{users.length}</p>
-              </div>
-              <div className="bg-white border border-[#f0e3e8] rounded-2xl p-4">
-                <p className="text-[11px] text-[#8c5a6e] font-semibold">En bodega</p>
-                <p className="text-xl font-extrabold text-[#4a2234] mt-1">
-                  {warehouseClaims.length}
-                </p>
-              </div>
-            </div>
-
-            <div className="bg-white border border-[#f0e3e8] rounded-2xl p-5 space-y-3">
-              <h2 className="text-sm font-extrabold text-[#4a2234]">
-                Comprobantes pendientes ({pendingPayments.length})
-              </h2>
-
-              {pendingPayments.length === 0 ? (
-                <p className="text-xs text-[#8c5a6e] py-4 text-center">
-                  No hay comprobantes pendientes por aprobar ♡
-                </p>
-              ) : (
-                <div className="space-y-2.5">
-                  {pendingPayments.map((pay) => (
-                    <div
-                      key={pay.id}
-                      className="border border-[#f0e3e8] rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#faf7f8]/60"
-                    >
-                      <div className="space-y-0.5 text-xs">
-                        <p className="font-extrabold text-[#4a2234]">
-                          {pay.userName || "Joiner"}{" "}
-                          <span className="text-[#9b6b7e]">({pay.joinerCode || "HYU"})</span>
-                        </p>
-                        <p className="text-[#7c5867]">
-                          Monto: <strong>${Number(pay.amount || 0).toFixed(2)}</strong> ·{" "}
-                          {pay.method || "Transferencia"}
-                        </p>
-                        {pay.receiptUrl && (
-                          <a
-                            href={pay.receiptUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-block text-[11px] font-bold text-[#c95b88] underline"
-                          >
-                            Ver comprobante adjunto ↗
-                          </a>
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleApprovePayment(pay)}
-                        className="bg-[#d7f3ea] hover:bg-[#bfe9dc] text-[#1c5946] font-extrabold text-xs px-4 py-2 rounded-xl flex items-center justify-center gap-1.5"
-                      >
-                        <CheckCircle2 className="w-4 h-4" />
-                        <span>Aprobar pago</span>
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
         {activeTab === "joiners" && (
           <div className="space-y-4">
             <div>
               <h1 className="text-2xl font-extrabold text-[#4a2234]">Joiners ♡</h1>
               <p className="text-xs text-[#8c5a6e]">
-                Directorio de joiners y vista directa de su Joiner Desk.
+                Directorio de joiners, saldos pendientes y vista directa de su Desk.
               </p>
             </div>
 
@@ -482,8 +382,13 @@ const notify = (msg: string) => {
 
             <div className="space-y-2.5">
               {filteredUsers.map((u) => {
-                const userClaims = claims.filter(
+                const uClaims = claims.filter(
                   (c) => c.uid === (u.uid || u.id) || c.userId === (u.uid || u.id)
+                );
+                const uOwed = uClaims.reduce(
+                  (acc, c) =>
+                    acc + Math.max(0, Number(c.totalPrice || 0) - Number(c.amountPaid || 0)),
+                  0
                 );
                 return (
                   <div
@@ -500,7 +405,7 @@ const notify = (msg: string) => {
                         </p>
                       </div>
                       <p className="text-[11px] text-[#8c5a6e] truncate mt-0.5">
-                        {u.email} · {userClaims.length} pedidos
+                        {uClaims.length} pedidos · Pendiente: ${uOwed.toFixed(2)}
                       </p>
                     </div>
                     <Link
@@ -516,6 +421,7 @@ const notify = (msg: string) => {
             </div>
           </div>
         )}
+
         {activeTab === "gos" && (
           <div className="space-y-4">
             <div className="flex items-center justify-between gap-2">
@@ -524,12 +430,13 @@ const notify = (msg: string) => {
                 <p className="text-xs text-[#8c5a6e]">Administra y da seguimiento a los GOs.</p>
               </div>
               <Link
-                href="/gos"
-                className="bg-[#f9d8e6] hover:bg-[#e89bb9] hover:text-white text-[#7a2648] text-xs font-extrabold px-3.5 py-2.5 rounded-xl flex items-center gap-1"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Ver web</span>
-              </Link>
+  href="/gos"
+  className="bg-[#f9d8e6] hover:bg-[#e89bb9] hover:text-white text-[#7a2648] text-xs font-extrabold px-3.5 py-2.5 rounded-xl flex items-center gap-1"
+>
+  <Plus className="w-4 h-4" />
+  <span>Ver GOs</span>
+</Link>
+
             </div>
 
             <div className="relative">
@@ -549,7 +456,7 @@ const notify = (msg: string) => {
                   key={grp}
                   type="button"
                   onClick={() => setGroupFilter(grp)}
-                  className={`px-3.5 py-2 rounded-2xl text-xs font-extrabold flex-shrink-0 border transition-colors ${
+                  className={`px-3.5 py-2 rounded-2xl text-xs font-extrabold flex-shrink-0 border ${
                     groupFilter === grp
                       ? "bg-[#f9d8e6]/80 border-[#e89bb9] text-[#7a2648]"
                       : "bg-white border-[#f0e3e8] text-[#7c5867]"
@@ -561,92 +468,47 @@ const notify = (msg: string) => {
             </div>
 
             <div className="space-y-2.5">
-              {filteredGos.map((go) => {
-                const goClaimsCount = claims.filter(
-                  (c) => (c.itemTitle || "").toLowerCase() === (go.title || "").toLowerCase()
-                ).length;
-                return (
-                  <div
-                    key={go.id}
-                    className="bg-white border border-[#f0e3e8] rounded-2xl p-3.5 flex items-center justify-between gap-3"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      {go.image ? (
-                        <img
-                          src={go.image}
-                          alt={go.title || "GO"}
-                          className="w-14 h-14 rounded-xl object-cover flex-shrink-0 border border-[#f0e3e8]"
-                        />
-                      ) : (
-                        <div className="w-14 h-14 rounded-xl bg-[#f9d8e6]/50 flex items-center justify-center text-xs font-extrabold text-[#7a2648] flex-shrink-0">
-                          {go.group || "GO"}
-                        </div>
-                      )}
-                      <div className="min-w-0">
-                        <p className="text-xs sm:text-sm font-extrabold text-[#4a2234] truncate">
-                          {go.title || "Sin título"}
-                        </p>
-                        <p className="text-[11px] text-[#8c5a6e] truncate">
-                          {go.group || "K-Pop"} {go.type ? `· ${go.type}` : ""}
-                        </p>
-                        <div className="flex flex-wrap items-center gap-2 mt-1">
-                          <span className="bg-[#d7f3ea] text-[#1c5946] text-[10px] font-extrabold px-2 py-0.5 rounded-full">
-                            {go.status || "Activo"}
-                          </span>
-                          {go.closeDate && (
-                            <span className="text-[10px] text-[#8c5a6e] flex items-center gap-1">
-                              <Calendar className="w-3 h-3" />
-                              Cierre: {go.closeDate}
-                            </span>
-                          )}
-                          <span className="text-[10px] font-bold text-[#6e3b50]">
-                            · {goClaimsCount} claims
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteDoc("gos", go.id)}
-                      className="p-2 text-[#b8869b] hover:text-red-600"
-                      aria-label="Eliminar GO"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+              {filteredGos.map((go) => (
+                <div
+                  key={go.id}
+                  className="bg-white border border-[#f0e3e8] rounded-2xl p-3.5 flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs sm:text-sm font-extrabold text-[#4a2234] truncate">
+                      {go.title || "Sin título"}
+                    </p>
+                    <p className="text-[11px] text-[#8c5a6e]">
+                      {go.group || "K-Pop"} {go.type ? `· ${go.type}` : ""} · {go.status || "Activo"}
+                    </p>
                   </div>
-                );
-              })}
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteDoc("gos", go.id)}
+                    className="p-2 text-[#b8869b] hover:text-red-600"
+                    aria-label="Eliminar GO"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              ))}
             </div>
           </div>
         )}
-
         {activeTab === "shop" && (
           <div className="space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h1 className="text-2xl font-extrabold text-[#4a2234]">Tienda (Shop) ♡</h1>
-                <p className="text-xs text-[#8c5a6e]">
-                  Gestiona los productos en stock, reservas y ventas.
-                </p>
+                <p className="text-xs text-[#8c5a6e]">Productos en stock, reservas y ventas.</p>
               </div>
               <Link
-                href="/tienda"
-                className="bg-[#f9d8e6] hover:bg-[#e89bb9] hover:text-white text-[#7a2648] text-xs font-extrabold px-3.5 py-2.5 rounded-xl flex items-center gap-1"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Ver tienda</span>
-              </Link>
-            </div>
+  href="/tienda"
+  className="bg-[#f9d8e6] hover:bg-[#e89bb9] hover:text-white text-[#7a2648] text-xs font-extrabold px-3.5 py-2.5 rounded-xl flex items-center gap-1"
+>
+  <Plus className="w-4 h-4" />
+  <span>Ver tienda</span>
+</Link>
 
-            <div className="relative">
-              <Search className="w-4 h-4 text-[#9b6b7e] absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Buscar producto, grupo o miembro..."
-                className="w-full bg-white border border-[#f0e3e8] rounded-2xl pl-10 pr-4 py-3 text-xs"
-              />
             </div>
 
             <div className="space-y-2.5">
@@ -655,40 +517,14 @@ const notify = (msg: string) => {
                   key={prod.id}
                   className="bg-white border border-[#f0e3e8] rounded-2xl p-3.5 flex items-center justify-between gap-3"
                 >
-                  <div className="flex items-center gap-3 min-w-0">
-                    {prod.image ? (
-                      <img
-                        src={prod.image}
-                        alt={prod.title || "Producto"}
-                        className="w-14 h-14 rounded-xl object-cover flex-shrink-0 border border-[#f0e3e8]"
-                      />
-                    ) : (
-                      <div className="w-14 h-14 rounded-xl bg-[#d8ecfa]/50 flex items-center justify-center text-xs font-extrabold text-[#1e4e79] flex-shrink-0">
-                        SHOP
-                      </div>
-                    )}
-                    <div className="min-w-0">
-                      <p className="text-xs sm:text-sm font-extrabold text-[#4a2234] truncate">
-                        {prod.title || "Producto"}
-                      </p>
-                      <p className="text-[11px] text-[#8c5a6e]">
-                        {prod.group || "K-Pop"} {prod.category ? `· ${prod.category}` : ""}
-                      </p>
-                      <p className="text-xs font-extrabold text-[#4a2234] mt-0.5">
-                        ${Number(prod.price || 0).toFixed(2)} USD
-                      </p>
-                      <span
-                        className={`inline-block mt-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
-                          Number(prod.stock || 0) > 0
-                            ? "bg-[#d7f3ea] text-[#1c5946]"
-                            : "bg-[#f9d8e6] text-[#7a2648]"
-                        }`}
-                      >
-                        {Number(prod.stock || 0) > 0
-                          ? `En stock (${prod.stock})`
-                          : "Agotado"}
-                      </span>
-                    </div>
+                  <div className="min-w-0">
+                    <p className="text-xs sm:text-sm font-extrabold text-[#4a2234] truncate">
+                      {prod.title || "Producto"}
+                    </p>
+                    <p className="text-[11px] text-[#8c5a6e]">
+                      {prod.group || "K-Pop"} · ${Number(prod.price || 0).toFixed(2)} USD · Stock:{" "}
+                      {prod.stock ?? 0}
+                    </p>
                   </div>
                   <button
                     type="button"
@@ -703,78 +539,51 @@ const notify = (msg: string) => {
             </div>
           </div>
         )}
+
         {activeTab === "envios" && (
-          <div className="space-y-5">
+          <div className="space-y-4">
             <div>
               <h1 className="text-2xl font-extrabold text-[#4a2234]">Warehouse y Envíos ♡</h1>
               <p className="text-xs text-[#8c5a6e]">
-                Control de paquetes en bodega (30 días) y solicitudes de despacho.
+                Paquetes en bodega y solicitudes de despacho.
               </p>
             </div>
 
             <div className="space-y-2.5">
-              <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#8c5a6e]">
-                En bodega Ecuador ({warehouseClaims.length})
-              </h2>
-              {warehouseClaims.map((item) => {
-                const days = getDaysInWarehouse(item.arrivedAt);
-                return (
-                  <div
-                    key={item.id}
-                    className="bg-white border border-[#f0e3e8] rounded-2xl p-4 flex items-center justify-between gap-3"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-11 h-11 rounded-xl bg-[#f5ebe0] flex items-center justify-center text-[#7c5867] flex-shrink-0">
-                        <Package className="w-5 h-5" />
-                      </div>
-                      <div className="min-w-0">
-                        <p className="text-xs font-extrabold text-[#4a2234] truncate">
-                          {item.joinerCode || "HYU"} · {item.itemTitle || "Ítem"}
-                        </p>
-                        <p className="text-[11px] text-[#8c5a6e] truncate">
-                          {item.userName || "Joiner"}
-                        </p>
-                        <span
-                          className={`inline-block mt-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
-                            days > 25
-                              ? "bg-[#f9d8e6] text-[#7a2648]"
-                              : "bg-[#d7f3ea] text-[#1c5946]"
-                          }`}
-                        >
-                          {days} días en bodega
-                        </span>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleUpdateClaimStatus(item.id, "Enviado")}
-                      className="bg-[#faf7f8] border border-[#f0e3e8] text-[11px] font-extrabold px-3 py-2 rounded-xl text-[#4a2234]"
-                    >
-                      Despachar
-                    </button>
+              {warehouseClaims.map((item) => (
+                <div
+                  key={item.id}
+                  className="bg-white border border-[#f0e3e8] rounded-2xl p-4 flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-extrabold text-[#4a2234] truncate">
+                      {item.joinerCode || "HYU"} · {item.itemTitle || "Ítem"}
+                    </p>
+                    <p className="text-[11px] text-[#8c5a6e]">
+                      {getDaysInWarehouse(item.arrivedAt)} días en bodega
+                    </p>
                   </div>
-                );
-              })}
-            </div>
+                  <button
+                    type="button"
+                    onClick={() => handleUpdateClaimStatus(item.id, "Enviado")}
+                    className="bg-[#d7f3ea] text-[#1c5946] text-[11px] font-extrabold px-3 py-2 rounded-xl"
+                  >
+                    Despachar
+                  </button>
+                </div>
+              ))}
 
-            <div className="space-y-2.5">
-              <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#8c5a6e]">
-                Solicitudes de envío ({shipments.length})
-              </h2>
               {shipments.map((sh) => (
                 <div
                   key={sh.id}
                   className="bg-white border border-[#f0e3e8] rounded-2xl p-4 flex items-center justify-between gap-3"
                 >
-                  <div className="text-xs space-y-0.5">
+                  <div className="text-xs">
                     <p className="font-extrabold text-[#4a2234]">
                       {sh.userName || "Joiner"} ({sh.joinerCode || "HYU"})
                     </p>
                     <p className="text-[#8c5a6e]">
-                      {sh.city || "Ecuador"} · {sh.courier || "Servientrega"}
-                    </p>
-                    <p className="text-[11px] font-bold text-[#c95b88]">
-                      Estado: {sh.status || "Pendiente"}
+                      {sh.city || "Ecuador"} · {sh.status || "Pendiente"}
                     </p>
                   </div>
                   {sh.status !== "Enviado" && (
@@ -791,12 +600,11 @@ const notify = (msg: string) => {
             </div>
           </div>
         )}
-
         {activeTab === "mas" && (
           <div className="space-y-4">
             <div>
-              <h1 className="text-2xl font-extrabold text-[#4a2234]">Reportes ♡</h1>
-              <p className="text-xs text-[#8c5a6e]">Estadísticas y resumen de tu gestión.</p>
+              <h1 className="text-2xl font-extrabold text-[#4a2234]">Reportes y Ajustes ♡</h1>
+              <p className="text-xs text-[#8c5a6e]">Resumen general de ingresos y gestión.</p>
             </div>
 
             <div className="bg-gradient-to-r from-[#f9d8e6]/60 via-white to-[#d8ecfa]/50 border border-[#f0e3e8] rounded-2xl p-5">
@@ -808,35 +616,26 @@ const notify = (msg: string) => {
 
             <div className="bg-white border border-[#f0e3e8] rounded-2xl divide-y divide-[#f0e3e8] text-xs">
               <div className="p-4 flex items-center justify-between">
-                <span className="font-bold text-[#6e3b50] flex items-center gap-2">
-                  <Layers className="w-4 h-4 text-[#c95b88]" /> GOs creados
-                </span>
-                <span className="text-base font-extrabold text-[#4a2234]">{gos.length}</span>
+                <span className="font-bold text-[#6e3b50]">GOs creados</span>
+                <span className="font-extrabold text-[#4a2234]">{gos.length}</span>
               </div>
               <div className="p-4 flex items-center justify-between">
-                <span className="font-bold text-[#6e3b50] flex items-center gap-2">
-                  <ShoppingBag className="w-4 h-4 text-[#c95b88]" /> Productos en Shop
-                </span>
-                <span className="text-base font-extrabold text-[#4a2234]">{products.length}</span>
+                <span className="font-bold text-[#6e3b50]">Productos en Shop</span>
+                <span className="font-extrabold text-[#4a2234]">{products.length}</span>
               </div>
               <div className="p-4 flex items-center justify-between">
-                <span className="font-bold text-[#6e3b50] flex items-center gap-2">
-                  <Users className="w-4 h-4 text-[#c95b88]" /> Joiners registrados
-                </span>
-                <span className="text-base font-extrabold text-[#4a2234]">{users.length}</span>
+                <span className="font-bold text-[#6e3b50]">Joiners registrados</span>
+                <span className="font-extrabold text-[#4a2234]">{users.length}</span>
               </div>
               <div className="p-4 flex items-center justify-between">
-                <span className="font-bold text-[#6e3b50] flex items-center gap-2">
-                  <Truck className="w-4 h-4 text-[#c95b88]" /> Envíos registrados
-                </span>
-                <span className="text-base font-extrabold text-[#4a2234]">{shipments.length}</span>
+                <span className="font-bold text-[#6e3b50]">Envíos registrados</span>
+                <span className="font-extrabold text-[#4a2234]">{shipments.length}</span>
               </div>
             </div>
           </div>
         )}
       </div>
 
-      {/* BARRA INFERIOR ESTILO APP (6 ICONOS) */}
       <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur border-t border-[#f0e3e8] px-1.5 py-1.5">
         <div className="grid grid-cols-6 gap-0.5">
           {navItems.map((item) => {
@@ -847,7 +646,7 @@ const notify = (msg: string) => {
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id)}
-                className={`flex flex-col items-center justify-center py-1.5 rounded-xl text-[10px] font-bold transition-colors ${
+                className={`flex flex-col items-center justify-center py-1.5 rounded-xl text-[10px] font-bold ${
                   active ? "bg-[#f9d8e6]/70 text-[#7a2648]" : "text-[#8c5a6e]"
                 }`}
               >
