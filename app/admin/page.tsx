@@ -360,6 +360,156 @@ export default function AdminPage() {
     if (!arrivedAt) return 1;
     return Math.max(1, Math.floor((Date.now() - new Date(arrivedAt).getTime()) / 86400000));
   };
+    return (
+    <div className="min-h-screen bg-[#faf7f8] text-[#4a2234] pb-24 lg:pb-10">
+      <div className="max-w-5xl mx-auto px-4 pt-5 space-y-5">
+        <header className="bg-white border border-[#f0e3e8] rounded-2xl px-4 py-3 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-extrabold tracking-tight text-[#4a2234]">
+              hyuneatelier ♡
+            </span>
+            <span className="bg-[#f9d8e6] text-[#7a2648] text-[10px] font-extrabold px-2.5 py-0.5 rounded-full">
+              ADMIN PANEL
+            </span>
+          </div>
+
+          <div className="hidden lg:flex items-center gap-1.5">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveTab(item.id)}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-extrabold transition ${
+                    active
+                      ? "bg-[#f9d8e6]/80 text-[#7a2648]"
+                      : "text-[#8c5a6e] hover:bg-[#faf7f8]"
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <Link
+              href="/cuenta"
+              className="text-[11px] font-extrabold text-[#7a2648] bg-[#faf7f8] border border-[#f0e3e8] px-3 py-1.5 rounded-xl"
+            >
+              Ver Desk
+            </Link>
+            <button
+              type="button"
+              onClick={() => signOut(firebaseAuth)}
+              className="p-2 text-[#8c5a6e] hover:text-[#4a2234]"
+              aria-label="Cerrar sesión"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          </div>
+        </header>
+
+        {bannerMsg && (
+          <div className="bg-[#f9d8e6] border border-[#e89bb9] text-[#7a2648] text-xs font-extrabold px-4 py-2.5 rounded-2xl text-center">
+            {bannerMsg}
+          </div>
+        )}
+
+        {activeTab === "inicio" && (
+          <div className="space-y-4">
+            <div>
+              <h1 className="text-2xl font-extrabold text-[#4a2234]">Hola, Admin ♡</h1>
+              <p className="text-xs text-[#8c5a6e]">
+                Resumen general de pagos, pedidos y bodega en tiempo real.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="bg-white border border-[#f0e3e8] rounded-2xl p-4">
+                <p className="text-[11px] font-bold text-[#8c5a6e]">Pagos por revisar</p>
+                <p className="text-2xl font-extrabold text-[#7a2648] mt-1">
+                  {pendingPayments.length}
+                </p>
+              </div>
+              <div className="bg-white border border-[#f0e3e8] rounded-2xl p-4">
+                <p className="text-[11px] font-bold text-[#8c5a6e]">Saldo por cobrar</p>
+                <p className="text-2xl font-extrabold text-[#4a2234] mt-1">
+                  ${totalDebt.toFixed(2)}
+                </p>
+              </div>
+              <div className="bg-white border border-[#f0e3e8] rounded-2xl p-4">
+                <p className="text-[11px] font-bold text-[#8c5a6e]">En bodega</p>
+                <p className="text-2xl font-extrabold text-[#4a2234] mt-1">
+                  {warehouseClaims.length}
+                </p>
+              </div>
+              <div className="bg-white border border-[#f0e3e8] rounded-2xl p-4">
+                <p className="text-[11px] font-bold text-[#8c5a6e]">Envíos pendientes</p>
+                <p className="text-2xl font-extrabold text-[#4a2234] mt-1">
+                  {pendingShipments.length}
+                </p>
+              </div>
+            </div>
+
+            <div className="bg-white border border-[#f0e3e8] rounded-2xl p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-extrabold text-[#4a2234]">
+                  Comprobantes pendientes ({pendingPayments.length})
+                </h2>
+                <CreditCard className="w-4 h-4 text-[#9b6b7e]" />
+              </div>
+
+              {pendingPayments.length === 0 ? (
+                <p className="text-xs text-[#8c5a6e]">No hay comprobantes pendientes por aprobar ♡</p>
+              ) : (
+                <div className="space-y-2.5">
+                  {pendingPayments.map((pay) => (
+                    <div
+                      key={pay.id}
+                      className="bg-[#faf7f8] border border-[#f0e3e8] rounded-xl p-3 flex items-center justify-between gap-3"
+                    >
+                      <div className="text-xs min-w-0">
+                        <p className="font-extrabold text-[#4a2234] truncate">
+                          {pay.userName || "Joiner"} ({pay.joinerCode || "HYU"}) · $
+                          {Number(pay.amount || 0).toFixed(2)}
+                        </p>
+                        <p className="text-[#8c5a6e] truncate">
+                          {pay.method || "Transferencia"}
+                          {pay.receiptUrl && (
+                            <>
+                              {" · "}
+                              <a
+                                href={pay.receiptUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="underline text-[#7a2648] font-bold"
+                              >
+                                Ver recibo
+                              </a>
+                            </>
+                          )}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleApprovePayment(pay)}
+                        className="bg-[#d7f3ea] hover:bg-[#bce8da] text-[#1c5946] text-xs font-extrabold px-3 py-1.5 rounded-xl flex items-center gap-1 flex-shrink-0"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>Aprobar</span>
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
         {activeTab === "joiners" && (
           <div className="space-y-4">
             <div>
@@ -600,7 +750,8 @@ export default function AdminPage() {
             </div>
           </div>
         )}
-        {activeTab === "mas" && (
+        {activeTab === "ajustes" && (
+
           <div className="space-y-4">
             <div>
               <h1 className="text-2xl font-extrabold text-[#4a2234]">Reportes y Ajustes ♡</h1>
@@ -630,10 +781,10 @@ export default function AdminPage() {
               <div className="p-4 flex items-center justify-between">
                 <span className="font-bold text-[#6e3b50]">Envíos registrados</span>
                 <span className="font-extrabold text-[#4a2234]">{shipments.length}</span>
-              </div>
-            </div>
-          </div>
-        )}
+           </div>
+       </div>
+     )}
+   </div>
 
       <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur border-t border-[#f0e3e8] px-1.5 py-1.5">
         <div className="grid grid-cols-6 gap-0.5">
