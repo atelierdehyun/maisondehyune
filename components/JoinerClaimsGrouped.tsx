@@ -16,7 +16,6 @@ export default function JoinerClaimsGrouped({
   onOpenTransfer,
   onOpenPayment,
 }: Props) {
-  // Agrupar por GO o Tienda (igual a image_tXDl1C.png)
   const groupsMap = new Map<string, { title: string; goId?: string; items: ClaimRecord[] }>();
 
   claims.forEach((c) => {
@@ -47,20 +46,20 @@ export default function JoinerClaimsGrouped({
 
   if (claims.length === 0) {
     return (
-      <div className="border border-[#eaeaea] bg-[#fafafa] p-12 text-center space-y-3">
+      <div className="border border-[#eaeaea] bg-[#fafafa] rounded-3xl p-12 text-center space-y-3">
         <p className="text-sm font-bold text-[#555555]">
           Aún no tienes ítems reclamados en tu cuenta.
         </p>
         <div className="flex justify-center gap-3">
           <Link
             href="/gos"
-            className="bg-[#141414] text-white text-xs font-bold uppercase px-5 py-2.5"
+            className="bg-[#141414] text-white rounded-full text-xs font-bold uppercase px-5 py-2.5"
           >
             Explorar Group Orders
           </Link>
           <Link
             href="/tienda"
-            className="bg-[#f9d8e6] text-[#7a2648] text-xs font-bold uppercase px-5 py-2.5"
+            className="bg-[#f9d8e6] text-[#7a2648] rounded-full text-xs font-bold uppercase px-5 py-2.5"
           >
             Ir a Tienda
           </Link>
@@ -68,6 +67,7 @@ export default function JoinerClaimsGrouped({
       </div>
     );
   }
+
   return (
     <div className="space-y-5">
       {groupedSections.map((group, idx) => {
@@ -77,8 +77,7 @@ export default function JoinerClaimsGrouped({
         );
 
         return (
-          <div key={idx} className="border border-[#eaeaea] bg-white">
-            {/* Cabecera de la caja del GO / Tienda */}
+          <div key={idx} className="border border-[#eaeaea] bg-white rounded-3xl overflow-hidden">
             <div className="bg-[#fafafa] border-b border-[#eaeaea] px-4 py-3 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Package className="w-4 h-4 text-[#e89bb9]" />
@@ -91,7 +90,9 @@ export default function JoinerClaimsGrouped({
               <div className="flex items-center gap-2">
                 <span
                   className={`text-[10px] font-extrabold uppercase px-2.5 py-0.5 rounded-full ${
-                    groupPending <= 0 ? "badge-mint" : "badge-pink"
+                    groupPending <= 0
+                      ? "bg-[#d7f3ea] text-[#1c5946]"
+                      : "bg-[#f9d8e6] text-[#7a2648]"
                   }`}
                 >
                   {groupPending <= 0 ? "Pagado" : `Pendiente $${groupPending.toFixed(2)}`}
@@ -109,7 +110,6 @@ export default function JoinerClaimsGrouped({
               </div>
             </div>
 
-            {/* Filas de artículos dentro de este GO */}
             <div className="divide-y divide-[#f2f2f2]">
               {group.items.map((c) => {
                 const pending = Math.max(0, c.totalPrice - c.amountPaid);
@@ -117,6 +117,7 @@ export default function JoinerClaimsGrouped({
                   c.totalPrice > 0
                     ? Math.min(100, Math.round((c.amountPaid / c.totalPrice) * 100))
                     : 100;
+                const imgSrc = c.itemImage || (c as any).image || "";
 
                 return (
                   <div
@@ -124,12 +125,21 @@ export default function JoinerClaimsGrouped({
                     className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
                   >
                     <div className="flex items-center gap-3.5 min-w-0 flex-1">
-                      <div className="w-12 h-14 bg-[#fafafa] border border-[#eaeaea] flex items-center justify-center p-1 flex-shrink-0">
-                        <img
-                          src={c.itemImage}
-                          alt={c.itemTitle}
-                          className="w-full h-full object-contain"
-                        />
+                      <div className="w-12 h-14 bg-[#fafafa] border border-[#eaeaea] rounded-xl flex items-center justify-center p-1 flex-shrink-0 overflow-hidden">
+                        {imgSrc ? (
+                          <img
+                            src={imgSrc}
+                            alt={c.itemTitle}
+                            onError={(e) => {
+                              (e.currentTarget as HTMLImageElement).style.display = "none";
+                            }}
+                            className="w-full h-full object-contain"
+                          />
+                        ) : (
+                          <span className="text-[9px] font-extrabold text-[#7a2648]">
+                            {c.source === "go" ? "GO" : "SHOP"}
+                          </span>
+                        )}
                       </div>
 
                       <div className="min-w-0 flex-1 space-y-1">
@@ -140,21 +150,22 @@ export default function JoinerClaimsGrouped({
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span
                             className={`${
-                              c.source === "go" ? "badge-pink" : "badge-mint"
-                            } text-[9px] font-bold uppercase px-2 py-0.5`}
+                              c.source === "go"
+                                ? "bg-[#f9d8e6] text-[#7a2648]"
+                                : "bg-[#d7f3ea] text-[#1c5946]"
+                            } text-[9px] font-bold uppercase px-2 py-0.5 rounded-full`}
                           >
                             {c.source === "go" ? "GO" : "SHOP"}
                           </span>
-                          <span className="badge-sky text-[9px] font-bold uppercase px-2 py-0.5">
+                          <span className="bg-[#d8ecfa] text-[#1e4e79] text-[9px] font-bold uppercase px-2 py-0.5 rounded-full">
                             {c.status}
                           </span>
                         </div>
 
-                        {/* Barra de progreso de pago */}
                         <div className="max-w-xs pt-1">
-                          <div className="w-full h-1.5 bg-[#f0f0f0] overflow-hidden">
+                          <div className="w-full h-1.5 bg-[#f0f0f0] rounded-full overflow-hidden">
                             <div
-                              className="h-full bg-[#68b89e]"
+                              className="h-full bg-[#68b89e] rounded-full"
                               style={{ width: `${percent}%` }}
                             />
                           </div>
@@ -178,7 +189,7 @@ export default function JoinerClaimsGrouped({
                           <button
                             type="button"
                             onClick={onOpenPayment}
-                            className="bg-[#f9d8e6] hover:bg-[#f2c2d6] text-[#7a2648] text-[10px] font-extrabold uppercase px-2.5 py-1"
+                            className="bg-[#f9d8e6] hover:bg-[#f2c2d6] text-[#7a2648] rounded-full text-[10px] font-extrabold uppercase px-3 py-1"
                           >
                             Pagar
                           </button>
@@ -186,7 +197,7 @@ export default function JoinerClaimsGrouped({
                         <button
                           type="button"
                           onClick={() => onOpenTransfer(c.id)}
-                          className="border border-[#dcdcdc] hover:border-[#141414] text-[10px] font-bold px-2.5 py-1 flex items-center gap-1"
+                          className="border border-[#dcdcdc] hover:border-[#141414] rounded-full text-[10px] font-bold px-3 py-1 flex items-center gap-1"
                         >
                           <Repeat className="w-3 h-3" />
                           <span>Ceder</span>
@@ -201,8 +212,7 @@ export default function JoinerClaimsGrouped({
         );
       })}
 
-      {/* BARRA RESUMEN INFERIOR (Igual a image_tXDl1C.png) */}
-      <div className="border border-[#eaeaea] bg-[#fafafa] p-4 flex flex-wrap items-center justify-between gap-4 text-xs">
+      <div className="border border-[#eaeaea] bg-[#fafafa] rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4 text-xs">
         <div className="flex items-center gap-2 font-extrabold text-[#141414]">
           <ShoppingBag className="w-4 h-4 text-[#e89bb9]" />
           <span>Total de items: {claims.length}</span>
