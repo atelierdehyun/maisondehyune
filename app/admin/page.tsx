@@ -480,7 +480,7 @@ export default function AdminPage() {
                         <p className="text-[#8c5a6e] truncate">
                           {pay.method || "Transferencia"}
                           {pay.receiptUrl && (
-                            <>
+                            <span>
                               {" · "}
                               <a
                                 href={pay.receiptUrl}
@@ -490,7 +490,7 @@ export default function AdminPage() {
                               >
                                 Ver recibo
                               </a>
-                            </>
+                            </span>
                           )}
                         </p>
                       </div>
@@ -509,7 +509,6 @@ export default function AdminPage() {
             </div>
           </div>
         )}
-
         {activeTab === "joiners" && (
           <div className="space-y-4">
             <div>
@@ -580,13 +579,12 @@ export default function AdminPage() {
                 <p className="text-xs text-[#8c5a6e]">Administra y da seguimiento a los GOs.</p>
               </div>
               <Link
-  href="/gos"
-  className="bg-[#f9d8e6] hover:bg-[#e89bb9] hover:text-white text-[#7a2648] text-xs font-extrabold px-3.5 py-2.5 rounded-xl flex items-center gap-1"
->
-  <Plus className="w-4 h-4" />
-  <span>Ver GOs</span>
-</Link>
-
+                href="/gos"
+                className="bg-[#f9d8e6] hover:bg-[#e89bb9] hover:text-white text-[#7a2648] text-xs font-extrabold px-3.5 py-2.5 rounded-xl flex items-center gap-1"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Ver GOs</span>
+              </Link>
             </div>
 
             <div className="relative">
@@ -652,13 +650,12 @@ export default function AdminPage() {
                 <p className="text-xs text-[#8c5a6e]">Productos en stock, reservas y ventas.</p>
               </div>
               <Link
-  href="/tienda"
-  className="bg-[#f9d8e6] hover:bg-[#e89bb9] hover:text-white text-[#7a2648] text-xs font-extrabold px-3.5 py-2.5 rounded-xl flex items-center gap-1"
->
-  <Plus className="w-4 h-4" />
-  <span>Ver tienda</span>
-</Link>
-
+                href="/tienda"
+                className="bg-[#f9d8e6] hover:bg-[#e89bb9] hover:text-white text-[#7a2648] text-xs font-extrabold px-3.5 py-2.5 rounded-xl flex items-center gap-1"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Ver tienda</span>
+              </Link>
             </div>
 
             <div className="space-y-2.5">
@@ -751,7 +748,6 @@ export default function AdminPage() {
           </div>
         )}
         {activeTab === "ajustes" && (
-
           <div className="space-y-4">
             <div>
               <h1 className="text-2xl font-extrabold text-[#4a2234]">Reportes y Ajustes ♡</h1>
@@ -781,10 +777,11 @@ export default function AdminPage() {
               <div className="p-4 flex items-center justify-between">
                 <span className="font-bold text-[#6e3b50]">Envíos registrados</span>
                 <span className="font-extrabold text-[#4a2234]">{shipments.length}</span>
-           </div>
-       </div>
-     )}
-   </div>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
 
       <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur border-t border-[#f0e3e8] px-1.5 py-1.5">
         <div className="grid grid-cols-6 gap-0.5">
