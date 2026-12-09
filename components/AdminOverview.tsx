@@ -93,7 +93,7 @@ export default function AdminOverview({
   }, {});
   return (
     <div className="space-y-5 text-[#141414]">
-      <button
+           <button
         type="button"
         onClick={() => onGoToTab("shop")}
         className="w-full text-left bg-gradient-to-r from-[#d7f3ea]/65 via-white to-[#f9d8e6]/45 border border-[#d6ece4] rounded-3xl p-4 sm:p-5 flex items-center justify-between gap-3 transition hover:border-[#68b89e]"
@@ -104,13 +104,14 @@ export default function AdminOverview({
           </div>
           <div className="min-w-0">
             <p className="text-xs font-bold text-[#1c5946]">
-              Ganancia única de Shop / Tienda ♡
+              Total generado en Shop / Tienda (Sin GOs) ♡
             </p>
             <p className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#141414] mt-0.5">
-              ${shopPaidTotal.toFixed(2)} USD
+              ${shopTotalSold.toFixed(2)} USD
             </p>
             <p className="text-[11px] font-semibold text-[#666666] mt-0.5">
-              Vendido en Shop: ${shopTotalSold.toFixed(2)} · Por cobrar Shop: ${shopPendingDebt.toFixed(2)}
+              Ya cobrado: <strong>${shopPaidTotal.toFixed(2)}</strong> · Por cobrar:{" "}
+              <strong className="text-[#7a2648]">${shopPendingDebt.toFixed(2)}</strong>
             </p>
           </div>
         </div>
@@ -118,6 +119,7 @@ export default function AdminOverview({
           <ChevronRight className="w-4 h-4" />
         </div>
       </button>
+
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <button
