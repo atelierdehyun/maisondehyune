@@ -208,7 +208,8 @@ export default function AdminDashboardPage() {
     { id: "site", label: "Ajustes", fullLabel: "Editar Sitio / Banco / Info", icon: Sliders },
   ];
 
-  const currentTabInfo = navTabs.find((t) => t.id === activeTab) || navTabs[0];
+    const currentTabInfo = navTabs.find((t) => t.id === activeTab) || navTabs[0];
+
   return (
     <div className="bg-[#fafafa]/80 min-h-screen text-[#141414] pb-12">
       <div className="max-w-7xl mx-auto px-4 sm:px-8 pt-5 pb-8 space-y-5">
@@ -327,7 +328,7 @@ export default function AdminDashboardPage() {
             </div>
           )}
 
-          {/* TIRA COMPACTA DESLIZABLE DE PESTAÑAS (SIN BARRA FIJA ABAJO) */}
+          {/* TIRA COMPACTA DESLIZABLE DE PESTAÑAS */}
           <div className="flex items-center gap-2 overflow-x-auto pb-1">
             {navTabs.map((tab) => {
               const Icon = tab.icon;
@@ -347,7 +348,7 @@ export default function AdminDashboardPage() {
                   <span>{tab.label}</span>
                   {typeof tab.badge === "number" && tab.badge > 0 && (
                     <span
-                      className={`text-[10px] px-1.5 py-0.2 rounded-full font-extrabold ${
+                      className={`text-[10px] px-1.5 py-0.5 rounded-full font-extrabold ${
                         active
                           ? "bg-[#f9d8e6] text-[#7a2648]"
                           : "bg-[#f9d8e6]/60 text-[#7a2648]"
@@ -433,7 +434,6 @@ export default function AdminDashboardPage() {
         )}
 
         {activeTab === "payments" && (
-                 {activeTab === "payments" && (
           <AdminPaymentVerifier
             payments={payments}
             claims={claims}
@@ -442,3 +442,9 @@ export default function AdminDashboardPage() {
             onOpenJoiner={openJoinerCard}
           />
         )}
+
+        {activeTab === "site" && <AdminSiteEditor />}
+      </div>
+    </div>
+  );
+}
