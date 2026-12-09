@@ -20,6 +20,7 @@ export interface BankAccountConfig {
 
 export interface SiteSettings {
   topBarText: string;
+  adminWhatsapp: string;
   heroSlides: HeroSlideConfig[];
   proxyBannerBadge: string;
   proxyBannerTitle: string;
@@ -47,6 +48,7 @@ export interface SiteSettings {
 export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   topBarText:
     "Envíos seguros a todo Ecuador (Quito $3.50 · Provincia $6.50 · Selva $7.50) ♡ Compras 100% originales en Corea",
+  adminWhatsapp: "593999530327",
   heroSlides: [
     {
       tag: "GO ABIERTO · CIERRA PRONTO",
