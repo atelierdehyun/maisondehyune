@@ -500,13 +500,15 @@ export default function JoinerDeskPage() {
       </div>
     );
   }
-  const pendingClaims = claims.filter(
-    (c) => c.status === "Pendiente de pago" || c.status === "Pagado parcial"
-  );
+    const pendingClaims = claims.filter((c) => {
+    const owed = Math.max(0, Number(c.totalPrice || 0) - Number(c.amountPaid || 0));
+    return owed > 0 && c.status !== "Abandonado";
+  });
   const totalOwed = pendingClaims.reduce(
     (acc, c) => acc + Math.max(0, Number(c.totalPrice || 0) - Number(c.amountPaid || 0)),
     0
   );
+
   const goClaimsCount = claims.filter((c) => c.source === "go").length;
   const warehouseCount = claims.filter(
     (c) => c.status === "En bodega" || c.status === "Listo para envío"
