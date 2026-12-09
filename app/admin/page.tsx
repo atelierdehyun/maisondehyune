@@ -166,33 +166,40 @@ export default function AdminPage() {
     return () => unsub();
   }, []);
 
-  const loadAllAdminData = async () => {
-    try {
-      const [uSnap, gSnap, pSnap, cSnap, paySnap, sSnap] = await Promise.all([
-        getDocs(collection(firebaseDb, "users")),
-        getDocs(collection(firebaseDb, "gos")),
-        getDocs(collection(firebaseDb, "products")),
-        getDocs(collection(firebaseDb, "claims")),
-        getDocs(collection(firebaseDb, "payments")),
-        getDocs(collection(firebaseDb, "shipments")),
-      ]);
+    const loadAllAdminData = async () => {
+    const safeFetch = async (colName: string) => {
+      try {
+        const snap = await getDocs(collection(firebaseDb, colName));
+        return { docs: snap.docs, error: null };
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.error(`Error en ${colName}:`, err);
+        return { docs: [], error: `${colName} (${msg})` };
+      }
+    };
 
-      setUsers(uSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AdminUser, "id">) })));
-      setGos(gSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AdminGO, "id">) })));
-      setProducts(
-        pSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AdminProduct, "id">) }))
-      );
-      setClaims(cSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AdminClaim, "id">) })));
-      setPayments(
-        paySnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AdminPayment, "id">) }))
-      );
-      setShipments(
-        sSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AdminShipment, "id">) }))
-      );
-    } catch (error) {
-      console.error("Error cargando datos admin:", error);
+    const [uRes, gRes, pRes, cRes, payRes, sRes] = await Promise.all([
+      safeFetch("users"),
+      safeFetch("gos"),
+      safeFetch("products"),
+      safeFetch("claims"),
+      safeFetch("payments"),
+      safeFetch("shipments"),
+    ]);
+
+    setUsers(uRes.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AdminUser, "id">) })));
+    setGos(gRes.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AdminGO, "id">) })));
+    setProducts(pRes.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AdminProduct, "id">) })));
+    setClaims(cRes.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AdminClaim, "id">) })));
+    setPayments(payRes.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AdminPayment, "id">) })));
+    setShipments(sRes.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AdminShipment, "id">) })));
+
+    const errors = [uRes.error, gRes.error, pRes.error, cRes.error, payRes.error, sRes.error].filter(Boolean);
+    if (errors.length > 0) {
+      setBannerMsg(`Firestore: ${errors.join(" | ")}`);
     }
   };
+
 
   const notify = (msg: string) => {
     setBannerMsg(msg);
