@@ -28,9 +28,13 @@ export default function GroupOrdersPage() {
     }
   };
 
-  const groupsTabs = ["Todos", ...Array.from(new Set(gos.map((g) => g.group)))];
+  const visiblePublicGos = gos.filter(
+    (g) => (g.status as string) !== "Guardado" && (g.status as string) !== "Cancelado"
+  );
 
-  const filteredGos = gos.filter(
+  const groupsTabs = ["Todos", ...Array.from(new Set(visiblePublicGos.map((g) => g.group)))];
+
+  const filteredGos = visiblePublicGos.filter(
     (g) => selectedGroup === "Todos" || g.group === selectedGroup
   );
 
@@ -67,7 +71,7 @@ export default function GroupOrdersPage() {
                 : "bg-white text-[#444444] border-[#eaeaea] hover:border-[#141414]"
             }`}
           >
-            {group === "Todos" ? `Todos (${gos.length})` : group}
+            {group === "Todos" ? `Todos (${visiblePublicGos.length})` : group}
           </button>
         ))}
       </div>
@@ -88,12 +92,12 @@ export default function GroupOrdersPage() {
               className="border border-[#eaeaea] bg-white flex flex-col justify-between group"
             >
               <div>
-                                  <div className="relative aspect-square bg-[#fafafa] border-b border-[#eaeaea] overflow-hidden flex items-center justify-center">
-                    <img
-                      src={go.coverImage}
-                      alt={go.title}
-                      className="w-full h-full object-contain p-2 group-hover:scale-105 transition-transform duration-500"
-                    />
+                <div className="relative aspect-square bg-[#fafafa] border-b border-[#eaeaea] overflow-hidden flex items-center justify-center">
+                  <img
+                    src={go.coverImage}
+                    alt={go.title}
+                    className="w-full h-full object-contain p-2 group-hover:scale-105 transition-transform duration-500"
+                  />
 
                   <span className="absolute top-3 left-3 badge-mint text-[10px] font-extrabold uppercase px-2.5 py-1">
                     {go.status}
