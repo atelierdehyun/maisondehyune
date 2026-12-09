@@ -47,27 +47,46 @@ export default function GoDetailClient({ goId }: { goId: string }) {
   const [postingUpdate, setPostingUpdate] = useState(false);
 
   useEffect(() => {
+    let active = true;
     const unsub = onAuthStateChanged(firebaseAuth, async (user) => {
+      if (!active) return;
       setAuthUser(user);
+      setProfile(null);
       if (user) {
         try {
           const snap = await getDoc(doc(firebaseDb, "users", user.uid));
-          if (snap.exists()) setProfile(snap.data() as JoinerProfile);
-        } catch {}
+          if (active && snap.exists()) setProfile(snap.data() as JoinerProfile);
+        } catch {
+          // La autorización de la sala se valida en el servidor con el token.
+        }
       }
+      if (active) await loadGoData(user);
     });
-    loadGoData();
-    return () => unsub();
+    return () => {
+      active = false;
+      unsub();
+    };
   }, [goId]);
 
-  const loadGoData = async () => {
+  const loadGoData = async (user: User | null = authUser) => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/gos/${goId}`, { cache: "no-store" });
+      const headers: HeadersInit = {};
+      if (user) {
+        const token = await user.getIdToken();
+        headers.Authorization = `Bearer ${token}`;
+      }
+      const res = await fetch(`/api/gos/${goId}`, {
+        cache: "no-store",
+        headers,
+      });
       if (res.ok) {
         const data = await res.json();
         setGo(data.go);
         setGoClaims(data.claims || []);
+      } else {
+        setGo(null);
+        setGoClaims([]);
       }
     } finally {
       setLoading(false);
