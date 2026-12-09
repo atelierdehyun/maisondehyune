@@ -12,7 +12,6 @@ import {
   Search,
   Users,
   ExternalLink,
-  Calendar,
   CheckCircle2,
   FolderOpen,
   ShoppingCart,
@@ -22,6 +21,7 @@ import {
   Send,
   Edit3,
   LayoutGrid,
+  Archive,
 } from "lucide-react";
 
 interface Props {
@@ -37,6 +37,8 @@ const GO_STAGES = [
   { key: "Comprado en Corea", label: "En compra" },
   { key: "En camino a Ecuador", label: "En tránsito" },
   { key: "En bodega Ecuador", label: "Recibido" },
+  { key: "Cancelado", label: "Cancelado" },
+  { key: "Guardado", label: "Guardado" },
 ];
 
 export default function AdminGosManager({
@@ -47,39 +49,53 @@ export default function AdminGosManager({
 }: Props) {
   const [viewMode, setViewMode] = useState<"manage" | "create">("manage");
   const [statusFilter, setStatusFilter] = useState<string>("Todos");
+  const [groupFilter, setGroupFilter] = useState<string>("TODOS");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedGoId, setSelectedGoId] = useState<string>(gos[0]?.id || "");
   const [detailTab, setDetailTab] = useState<"resumen" | "claims" | "updates">("resumen");
   const [feedback, setFeedback] = useState("");
 
-  // Notas y actualizaciones rápidas del GO seleccionado
   const [editingNote, setEditingNote] = useState(false);
   const [adminNote, setAdminNote] = useState("");
   const [proofText, setProofText] = useState("");
   const [proofImg, setProofImg] = useState("");
   const [postingProof, setPostingProof] = useState(false);
 
-  // Formulario Nuevo GO
   const [goGroup, setGoGroup] = useState("Stray Kids");
   const [goTitle, setGoTitle] = useState("");
   const [goCover, setGoCover] = useState("");
   const [goDeadline, setGoDeadline] = useState("");
-  const [goStatus, setGoStatus] = useState<GroupOrder["status"]>("Abierto");
+  const [goStatus, setGoStatus] = useState<string>("Abierto");
   const [goDesc, setGoDesc] = useState("");
   const [goVariants, setGoVariants] = useState([
     { id: "v1", label: "", price: "", stock: "1", image: "" },
   ]);
   const [saving, setSaving] = useState(false);
 
-  // Contadores para las 6 tarjetas superiores
+  const uniqueGroups = Array.from(
+    new Set(
+      gos
+        .filter((g) => (g.status as string) !== "Guardado")
+        .map((g) => (g.group || "OTROS GRUPOS").trim().toUpperCase())
+    )
+  ).sort((a, b) => a.localeCompare(b));
+
+  const visibleBaseGos = gos.filter((g) => (g.status as string) !== "Guardado");
   const activeCount = gos.filter((g) => g.status === "Abierto").length;
   const closingCount = gos.filter((g) => g.status === "Cerrado").length;
   const buyingCount = gos.filter((g) => g.status === "Comprado en Corea").length;
   const transitCount = gos.filter((g) => g.status === "En camino a Ecuador").length;
   const receivedCount = gos.filter((g) => g.status === "En bodega Ecuador").length;
+  const savedCount = gos.filter((g) => (g.status as string) === "Guardado").length;
 
   const filteredGos = gos.filter((g) => {
-    if (statusFilter !== "Todos" && g.status !== statusFilter) return false;
+    const st = (g.status as string) || "Abierto";
+    if (statusFilter === "Todos" && st === "Guardado") return false;
+    if (statusFilter !== "Todos" && st !== statusFilter) return false;
+
+    const normalizedGrp = (g.group || "OTROS GRUPOS").trim().toUpperCase();
+    if (groupFilter !== "TODOS" && normalizedGrp !== groupFilter) return false;
+
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
       return (
@@ -92,7 +108,6 @@ export default function AdminGosManager({
 
   const currentGo: any =
     filteredGos.find((g) => g.id === selectedGoId) || filteredGos[0] || null;
-
   const currentGoClaims = currentGo
     ? claims.filter(
         (c) =>
@@ -113,7 +128,11 @@ export default function AdminGosManager({
     try {
       await updateDoc(doc(firebaseDb, "group_orders", currentGo.id), { status: newStatus });
     } catch {}
-    setFeedback(`Estado actualizado a "${newStatus}" ♡`);
+    setFeedback(
+      newStatus === "Guardado"
+        ? "GO archivado en Guardados (ya no aparece en la lista activa) ♡"
+        : `Estado actualizado a "${newStatus}" ♡`
+    );
     await onRefresh();
   };
 
@@ -194,15 +213,15 @@ export default function AdminGosManager({
     }
   };
   return (
-    <div className="space-y-6">
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+    <div className="space-y-5 text-[#141414]">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
         <button
           type="button"
           onClick={() => {
             setViewMode("manage");
             setStatusFilter("Abierto");
           }}
-          className="border border-[#eaeaea] bg-[#f9d8e6]/35 hover:border-[#e89bb9] p-3.5 text-left"
+          className="rounded-2xl border border-[#eaeaea] bg-[#f9d8e6]/35 hover:border-[#e89bb9] p-3.5 text-left transition"
         >
           <p className="text-[11px] font-bold text-[#7a2648] flex items-center gap-1">
             <FolderOpen className="w-3.5 h-3.5" />
@@ -217,7 +236,7 @@ export default function AdminGosManager({
             setViewMode("manage");
             setStatusFilter("Cerrado");
           }}
-          className="border border-[#eaeaea] bg-[#fff8e6] hover:border-[#e6b84c] p-3.5 text-left"
+          className="rounded-2xl border border-[#eaeaea] bg-[#fff8e6] hover:border-[#e6b84c] p-3.5 text-left transition"
         >
           <p className="text-[11px] font-bold text-[#8a5a00] flex items-center gap-1">
             <Clock className="w-3.5 h-3.5" />
@@ -232,7 +251,7 @@ export default function AdminGosManager({
             setViewMode("manage");
             setStatusFilter("Comprado en Corea");
           }}
-          className="border border-[#eaeaea] bg-[#f9d8e6]/20 hover:border-[#e89bb9] p-3.5 text-left"
+          className="rounded-2xl border border-[#eaeaea] bg-[#f9d8e6]/20 hover:border-[#e89bb9] p-3.5 text-left transition"
         >
           <p className="text-[11px] font-bold text-[#7a2648] flex items-center gap-1">
             <ShoppingCart className="w-3.5 h-3.5" />
@@ -247,7 +266,7 @@ export default function AdminGosManager({
             setViewMode("manage");
             setStatusFilter("En camino a Ecuador");
           }}
-          className="border border-[#eaeaea] bg-[#d8ecfa]/40 hover:border-[#6ba5d6] p-3.5 text-left"
+          className="rounded-2xl border border-[#eaeaea] bg-[#d8ecfa]/40 hover:border-[#6ba5d6] p-3.5 text-left transition"
         >
           <p className="text-[11px] font-bold text-[#1e4e79] flex items-center gap-1">
             <Truck className="w-3.5 h-3.5" />
@@ -262,7 +281,7 @@ export default function AdminGosManager({
             setViewMode("manage");
             setStatusFilter("En bodega Ecuador");
           }}
-          className="border border-[#eaeaea] bg-[#d7f3ea]/40 hover:border-[#68b89e] p-3.5 text-left"
+          className="rounded-2xl border border-[#eaeaea] bg-[#d7f3ea]/40 hover:border-[#68b89e] p-3.5 text-left transition"
         >
           <p className="text-[11px] font-bold text-[#1c5946] flex items-center gap-1">
             <PackageCheck className="w-3.5 h-3.5" />
@@ -277,20 +296,25 @@ export default function AdminGosManager({
             setViewMode("manage");
             setStatusFilter("Todos");
           }}
-          className="border border-[#eaeaea] bg-[#fafafa] hover:border-[#141414] p-3.5 text-left"
+          className="rounded-2xl border border-[#eaeaea] bg-white hover:border-[#141414] p-3.5 text-left transition"
         >
           <p className="text-[11px] font-bold text-[#555555] flex items-center gap-1">
             <CheckCircle2 className="w-3.5 h-3.5" />
-            <span>Total GOs</span>
+            <span>Total visibles</span>
           </p>
-          <p className="text-2xl font-black mt-1">{gos.length}</p>
+          <p className="text-2xl font-black mt-1">{visibleBaseGos.length}</p>
         </button>
       </div>
 
       {feedback && (
-        <div className="bg-[#d7f3ea] border border-[#68b89e] text-[#1c5946] px-4 py-2.5 text-xs font-bold flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4" />
-          <span>{feedback}</span>
+        <div className="bg-[#d7f3ea] border border-[#68b89e] text-[#1c5946] rounded-2xl px-4 py-2.5 text-xs font-bold flex items-center justify-between gap-2">
+          <span className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4" />
+            <span>{feedback}</span>
+          </span>
+          <button type="button" onClick={() => setFeedback("")} className="underline">
+            Cerrar
+          </button>
         </div>
       )}
       {viewMode === "create" ? (
@@ -305,7 +329,7 @@ export default function AdminGosManager({
 
           <form
             onSubmit={handleCreateGo}
-            className="max-w-3xl mx-auto border border-[#eaeaea] bg-[#fafafa] p-6 sm:p-8 space-y-5 text-xs"
+            className="max-w-3xl mx-auto border border-[#eaeaea] bg-white rounded-3xl p-6 sm:p-8 space-y-5 text-xs"
           >
             <h3 className="text-base font-extrabold uppercase border-b border-[#eaeaea] pb-3">
               Publicar Nuevo Group Order ♡
@@ -319,19 +343,21 @@ export default function AdminGosManager({
                   required
                   value={goGroup}
                   onChange={(e) => setGoGroup(e.target.value)}
-                  className="w-full bg-white border border-[#dcdcdc] px-3 py-2"
+                  className="w-full bg-[#fafafa] border border-[#dcdcdc] rounded-xl px-3 py-2"
                 />
               </div>
               <div>
                 <label className="block font-bold mb-1">Estado inicial</label>
                 <select
                   value={goStatus}
-                  onChange={(e) => setGoStatus(e.target.value as any)}
-                  className="w-full bg-white border border-[#dcdcdc] px-3 py-2"
+                  onChange={(e) => setGoStatus(e.target.value)}
+                  className="w-full bg-[#fafafa] border border-[#dcdcdc] rounded-xl px-3 py-2"
                 >
                   <option value="Abierto">Abierto</option>
                   <option value="Cerrado">Cerrado</option>
                   <option value="Comprado en Corea">Comprado en Corea</option>
+                  <option value="Cancelado">Cancelado</option>
+                  <option value="Guardado">Guardado</option>
                 </select>
               </div>
             </div>
@@ -343,7 +369,7 @@ export default function AdminGosManager({
                 required
                 value={goTitle}
                 onChange={(e) => setGoTitle(e.target.value)}
-                className="w-full bg-white border border-[#dcdcdc] px-3 py-2"
+                className="w-full bg-[#fafafa] border border-[#dcdcdc] rounded-xl px-3 py-2"
               />
             </div>
 
@@ -355,7 +381,7 @@ export default function AdminGosManager({
                   required
                   value={goCover}
                   onChange={(e) => setGoCover(e.target.value)}
-                  className="w-full bg-white border border-[#dcdcdc] px-3 py-2 mb-2"
+                  className="w-full bg-[#fafafa] border border-[#dcdcdc] rounded-xl px-3 py-2 mb-2"
                 />
                 <PhotoUploader
                   label="Subir foto de galería"
@@ -369,7 +395,7 @@ export default function AdminGosManager({
                   required
                   value={goDeadline}
                   onChange={(e) => setGoDeadline(e.target.value)}
-                  className="w-full bg-white border border-[#e89bb9] px-3 py-2 font-bold"
+                  className="w-full bg-[#fafafa] border border-[#e89bb9] rounded-xl px-3 py-2 font-bold"
                 />
               </div>
             </div>
@@ -380,7 +406,7 @@ export default function AdminGosManager({
                 rows={3}
                 value={goDesc}
                 onChange={(e) => setGoDesc(e.target.value)}
-                className="w-full bg-white border border-[#dcdcdc] px-3 py-2"
+                className="w-full bg-[#fafafa] border border-[#dcdcdc] rounded-xl px-3 py-2"
               />
             </div>
 
@@ -395,14 +421,17 @@ export default function AdminGosManager({
                       { id: Date.now().toString(), label: "", price: "", stock: "1", image: "" },
                     ])
                   }
-                  className="bg-white border border-[#141414] px-2.5 py-1 text-[11px] font-bold"
+                  className="bg-white border border-[#141414] rounded-full px-3 py-1 text-[11px] font-bold"
                 >
                   + Añadir opción
                 </button>
               </div>
 
               {goVariants.map((v, idx) => (
-                <div key={v.id} className="grid grid-cols-12 gap-2 bg-white p-2 border border-[#eaeaea]">
+                <div
+                  key={v.id}
+                  className="grid grid-cols-12 gap-2 bg-[#fafafa] p-2 rounded-xl border border-[#eaeaea]"
+                >
                   <input
                     type="text"
                     required
@@ -413,7 +442,7 @@ export default function AdminGosManager({
                       copy[idx].label = e.target.value;
                       setGoVariants(copy);
                     }}
-                    className="col-span-5 border border-[#dcdcdc] px-2 py-1"
+                    className="col-span-5 bg-white border border-[#dcdcdc] rounded-lg px-2 py-1"
                   />
                   <input
                     type="number"
@@ -426,7 +455,7 @@ export default function AdminGosManager({
                       copy[idx].price = e.target.value;
                       setGoVariants(copy);
                     }}
-                    className="col-span-2 border border-[#dcdcdc] px-2 py-1"
+                    className="col-span-2 bg-white border border-[#dcdcdc] rounded-lg px-2 py-1"
                   />
                   <input
                     type="number"
@@ -438,7 +467,7 @@ export default function AdminGosManager({
                       copy[idx].stock = e.target.value;
                       setGoVariants(copy);
                     }}
-                    className="col-span-2 border border-[#dcdcdc] px-2 py-1"
+                    className="col-span-2 bg-white border border-[#dcdcdc] rounded-lg px-2 py-1"
                   />
                   <input
                     type="url"
@@ -449,7 +478,7 @@ export default function AdminGosManager({
                       copy[idx].image = e.target.value;
                       setGoVariants(copy);
                     }}
-                    className="col-span-2 border border-[#dcdcdc] px-2 py-1"
+                    className="col-span-2 bg-white border border-[#dcdcdc] rounded-lg px-2 py-1"
                   />
                   <button
                     type="button"
@@ -465,22 +494,21 @@ export default function AdminGosManager({
             <button
               type="submit"
               disabled={saving}
-              className="w-full bg-[#141414] text-white font-extrabold uppercase py-3"
+              className="w-full bg-[#141414] hover:bg-[#b84c78] text-white rounded-full font-extrabold uppercase tracking-widest py-3 transition"
             >
               {saving ? "Publicando..." : "Publicar Group Order ♡"}
             </button>
           </form>
         </div>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* COLUMNA IZQUIERDA (5 cols): LISTA DE MIS GROUP ORDERS */}
-          <div className="lg:col-span-5 border border-[#eaeaea] bg-white p-4 space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-extrabold">Mis Group Orders</h3>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          <div className="lg:col-span-5 border border-[#eaeaea] bg-white rounded-3xl p-4 sm:p-5 space-y-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-base font-extrabold">Mis Group Orders ♡</h3>
               <button
                 type="button"
                 onClick={() => setViewMode("create")}
-                className="bg-[#e89bb9] hover:bg-[#dc84a7] text-white text-xs font-extrabold px-3.5 py-1.5 rounded-full flex items-center gap-1"
+                className="bg-[#d67a9e] hover:bg-[#c5678b] text-white text-xs font-extrabold px-3.5 py-1.5 rounded-full flex items-center gap-1"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Crear GO</span>
@@ -488,146 +516,209 @@ export default function AdminGosManager({
             </div>
 
             <div className="relative">
-              <Search className="w-3.5 h-3.5 text-[#888888] absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <Search className="w-4 h-4 text-[#888888] absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Buscar GO por grupo, nombre o era..."
-                className="w-full bg-[#fafafa] border border-[#dcdcdc] rounded-full pl-9 pr-3 py-1.5 text-xs"
+                className="w-full bg-[#fafafa] border border-[#dcdcdc] rounded-full pl-9 pr-3 py-2 text-xs"
               />
             </div>
 
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-              {["Todos", "Abierto", "Cerrado", "Comprado en Corea"].map((st) => (
+            {/* PÍLDORAS DE GRUPOS VISIBLES ARRIBA */}
+            <div className="flex gap-1.5 overflow-x-auto pb-1">
+              <button
+                type="button"
+                onClick={() => setGroupFilter("TODOS")}
+                className={`px-3 py-1 rounded-full text-[10px] font-extrabold border whitespace-nowrap ${
+                  groupFilter === "TODOS"
+                    ? "bg-[#141414] border-[#141414] text-white"
+                    : "bg-[#fafafa] border-[#eaeaea] text-[#555555]"
+                }`}
+              >
+                Todos los grupos ({uniqueGroups.length})
+              </button>
+              {uniqueGroups.map((grp) => (
                 <button
-                  key={st}
+                  key={grp}
                   type="button"
-                  onClick={() => setStatusFilter(st)}
-                  className={`px-2.5 py-1 rounded-full text-[10px] font-bold border whitespace-nowrap ${
-                    statusFilter === st
-                      ? "bg-[#f9d8e6] border-[#e89bb9] text-[#7a2648]"
-                      : "bg-white border-[#eaeaea] text-[#555555]"
+                  onClick={() => setGroupFilter(grp)}
+                  className={`px-3 py-1 rounded-full text-[10px] font-extrabold border whitespace-nowrap ${
+                    groupFilter === grp
+                      ? "bg-[#7a2648] border-[#7a2648] text-white"
+                      : "bg-white border-[#eaeaea] text-[#555555] hover:border-[#e89bb9]"
                   }`}
                 >
-                  {st === "Abierto" ? "Activos" : st === "Cerrado" ? "Por cerrar" : st}
+                  {grp}
                 </button>
               ))}
             </div>
 
-                        <div className="max-h-[70vh] overflow-y-auto space-y-4 pr-1">
-              {Object.entries(
-                filteredGos.reduce((acc: Record<string, GroupOrder[]>, go) => {
-                  const grp = (go.group || "OTROS GRUPOS").trim().toUpperCase();
-                  if (!acc[grp]) acc[grp] = [];
-                  acc[grp].push(go);
-                  return acc;
-                }, {})
-              )
-                .sort(([a], [b]) => a.localeCompare(b))
-                .map(([groupName, groupGos]) => (
-                  <div key={groupName} className="border border-[#eaeaea] bg-white">
-                    <div className="bg-[#fafafa] border-b border-[#eaeaea] px-3 py-2 flex items-center justify-between">
-                      <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#7a2648]">
-                        {groupName}
-                      </span>
-                      <span className="badge-pink text-[9px] font-bold px-2 py-0.5 rounded-full">
-                        {groupGos.length} GO{groupGos.length > 1 ? "s" : ""}
-                      </span>
-                    </div>
+            {/* PÍLDORAS DE ESTADO (INCLUYE CANCELADO Y GUARDADO) */}
+            <div className="flex gap-1.5 overflow-x-auto pb-1">
+              {[
+                { key: "Todos", label: "Todos" },
+                { key: "Abierto", label: "Activos" },
+                { key: "Cerrado", label: "Por cerrar" },
+                { key: "Comprado en Corea", label: "Comprado" },
+                { key: "Cancelado", label: "Cancelado" },
+                { key: "Guardado", label: `Guardados (${savedCount})` },
+              ].map((st) => (
+                <button
+                  key={st.key}
+                  type="button"
+                  onClick={() => setStatusFilter(st.key)}
+                  className={`px-2.5 py-1 rounded-full text-[10px] font-bold border whitespace-nowrap ${
+                    statusFilter === st.key
+                      ? "bg-[#f9d8e6] border-[#e89bb9] text-[#7a2648]"
+                      : "bg-white border-[#eaeaea] text-[#555555]"
+                  }`}
+                >
+                  {st.label}
+                </button>
+              ))}
+            </div>
 
-                    <div className="divide-y divide-[#f2f2f2]">
-                      {groupGos.map((go) => {
-                        const isSelected = currentGo?.id === go.id;
-                        const count = claims.filter(
-                          (c) =>
-                            c.goId === go.id ||
-                            (c.source === "go" &&
-                              c.itemTitle
-                                .toUpperCase()
-                                .includes((go.title || "").toUpperCase()))
-                        ).length;
+            <div className="space-y-3.5 max-h-[65vh] overflow-y-auto pr-0.5">
+              {filteredGos.length === 0 ? (
+                <p className="text-xs text-[#888888] text-center py-6">
+                  No hay Group Orders con este filtro ♡
+                </p>
+              ) : (
+                Object.entries(
+                  filteredGos.reduce((acc: Record<string, GroupOrder[]>, go) => {
+                    const grp = (go.group || "OTROS GRUPOS").trim().toUpperCase();
+                    if (!acc[grp]) acc[grp] = [];
+                    acc[grp].push(go);
+                    return acc;
+                  }, {})
+                )
+                  .sort(([a], [b]) => a.localeCompare(b))
+                  .map(([groupName, groupGos]) => (
+                    <div
+                      key={groupName}
+                      className="border border-[#eaeaea] bg-white rounded-2xl overflow-hidden"
+                    >
+                      <div className="bg-[#fafafa] border-b border-[#eaeaea] px-3.5 py-2 flex items-center justify-between">
+                        <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#7a2648]">
+                          {groupName}
+                        </span>
+                        <span className="bg-[#f9d8e6] text-[#7a2648] text-[10px] font-extrabold px-2.5 py-0.5 rounded-full">
+                          {groupGos.length} GO{groupGos.length > 1 ? "s" : ""}
+                        </span>
+                      </div>
 
-                        return (
-                          <button
-                            key={go.id}
-                            type="button"
-                            onClick={() => {
-                              setSelectedGoId(go.id);
-                              setAdminNote((go as any).adminNotes || "");
-                            }}
-                            className={`w-full p-3 flex items-center justify-between gap-3 text-left transition-colors ${
-                              isSelected ? "bg-[#f9d8e6]/25" : "hover:bg-[#fafafa]"
-                            }`}
-                          >
-                            <div className="flex items-center gap-3 min-w-0">
-                              <img
-                                src={go.coverImage}
-                                alt={go.title}
-                                className="w-11 h-12 object-contain border border-[#eaeaea] bg-[#fafafa] flex-shrink-0"
-                              />
-                              <div className="min-w-0">
-                                <p className="text-xs font-extrabold text-[#141414] truncate">
-                                  {go.title}
-                                </p>
-                                <p className="text-[10px] text-[#777777] truncate">
-                                  {go.group}
-                                </p>
+                      <div className="divide-y divide-[#f2f2f2]">
+                        {groupGos.map((go) => {
+                          const isSelected = currentGo?.id === go.id;
+                          const count = claims.filter(
+                            (c) =>
+                              c.goId === go.id ||
+                              (c.source === "go" &&
+                                c.itemTitle
+                                  .toUpperCase()
+                                  .includes((go.title || "").toUpperCase()))
+                          ).length;
+                          const st = (go.status as string) || "Abierto";
+
+                          return (
+                            <button
+                              key={go.id}
+                              type="button"
+                              onClick={() => {
+                                setSelectedGoId(go.id);
+                                setAdminNote((go as any).adminNotes || "");
+                              }}
+                              className={`w-full p-3 flex items-center justify-between gap-3 text-left transition-colors ${
+                                isSelected ? "bg-[#f9d8e6]/25" : "hover:bg-[#fafafa]"
+                              }`}
+                            >
+                              <div className="flex items-center gap-3 min-w-0">
+                                <img
+                                  src={go.coverImage}
+                                  alt={go.title}
+                                  className="w-11 h-12 rounded-xl object-contain border border-[#eaeaea] bg-[#fafafa] flex-shrink-0"
+                                />
+                                <div className="min-w-0">
+                                  <p className="text-xs font-extrabold text-[#141414] truncate">
+                                    {go.title}
+                                  </p>
+                                  <p className="text-[10px] text-[#777777] truncate">
+                                    {go.group}
+                                  </p>
+                                </div>
                               </div>
-                            </div>
 
-                            <div className="flex items-center gap-2 flex-shrink-0">
-                              <span className="text-[11px] font-bold text-[#555555] flex items-center gap-1">
-                                <Users className="w-3 h-3" />
-                                <span>{count}</span>
-                              </span>
-                              <span className="badge-mint text-[9px] font-bold px-2 py-0.5 rounded-full">
-                                {go.status === "Abierto" ? "Activo" : go.status}
-                              </span>
-                            </div>
-                          </button>
-                        );
-                      })}
-                                       </div>
-                  </div>
-                ))}
+                              <div className="flex items-center gap-2 flex-shrink-0">
+                                <span className="text-[11px] font-bold text-[#555555] flex items-center gap-1">
+                                  <Users className="w-3 h-3" />
+                                  <span>{count}</span>
+                                </span>
+                                <span
+                                  className={`text-[9px] font-extrabold px-2.5 py-0.5 rounded-full ${
+                                    st === "Cancelado"
+                                      ? "bg-[#fff3d6] text-[#8a5a00]"
+                                      : st === "Guardado"
+                                      ? "bg-[#eaeaea] text-[#555555]"
+                                      : "bg-[#d7f3ea] text-[#1c5946]"
+                                  }`}
+                                >
+                                  {st === "Abierto" ? "Activo" : st}
+                                </span>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))
+              )}
             </div>
           </div>
-
-          {/* COLUMNA DERECHA (7 cols): CABECERA + PESTAÑAS + ESTADO GENERAL */}
-
           <div className="lg:col-span-7">
             {!currentGo ? (
-              <div className="border border-[#eaeaea] bg-white p-14 text-center text-xs text-[#888888]">
+              <div className="border border-[#eaeaea] bg-white rounded-3xl p-14 text-center text-xs text-[#888888]">
                 Selecciona un Group Order de la izquierda.
               </div>
             ) : (
-              <div className="border border-[#eaeaea] bg-white p-5 sm:p-6 space-y-5 text-xs">
+              <div className="border border-[#eaeaea] bg-white rounded-3xl p-5 sm:p-6 space-y-5 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#f0f0f0] pb-4">
                   <div className="flex items-center gap-3.5 min-w-0">
                     <img
                       src={currentGo.coverImage}
                       alt={currentGo.title}
-                      className="w-14 h-16 object-contain border border-[#eaeaea] bg-[#fafafa]"
+                      className="w-14 h-16 rounded-xl object-contain border border-[#eaeaea] bg-[#fafafa]"
                     />
                     <div className="min-w-0">
                       <h3 className="text-base font-extrabold truncate">{currentGo.title} ♡</h3>
                       <div className="flex items-center gap-2 mt-1">
                         <span className="text-[#666666]">{currentGo.group}</span>
-                        <span className="badge-mint text-[10px] font-bold px-2.5 py-0.5 rounded-full">
+                        <span className="bg-[#d7f3ea] text-[#1c5946] text-[10px] font-bold px-2.5 py-0.5 rounded-full">
                           {currentGo.status}
                         </span>
                       </div>
                     </div>
                   </div>
 
-                  <Link
-                    href={`/gos/${currentGo.id}`}
-                    className="border border-[#141414] hover:bg-[#141414] hover:text-white px-3 py-1.5 text-[11px] font-bold flex items-center gap-1.5"
-                  >
-                    <span>Ver vista pública</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </Link>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleStatusChange("Guardado")}
+                      className="border border-[#eaeaea] hover:border-[#141414] rounded-full px-3 py-1.5 text-[11px] font-extrabold inline-flex items-center gap-1"
+                    >
+                      <Archive className="w-3.5 h-3.5 text-[#7a2648]" />
+                      <span>Guardar GO</span>
+                    </button>
+
+                    <Link
+                      href={`/gos/${currentGo.id}`}
+                      className="border border-[#141414] hover:bg-[#141414] hover:text-white rounded-full px-3 py-1.5 text-[11px] font-bold flex items-center gap-1.5"
+                    >
+                      <span>Vista pública</span>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </Link>
+                  </div>
                 </div>
 
                 <div className="flex items-center gap-2 border-b border-[#eaeaea] pb-2">
@@ -647,10 +738,10 @@ export default function AdminGosManager({
                         key={t.id}
                         type="button"
                         onClick={() => setDetailTab(t.id as any)}
-                        className={`px-3 py-1.5 font-bold flex items-center gap-1.5 border-b-2 ${
+                        className={`px-3 py-1.5 rounded-full font-bold flex items-center gap-1.5 ${
                           active
-                            ? "border-[#e89bb9] bg-[#f9d8e6]/30 text-[#7a2648]"
-                            : "border-transparent text-[#666666]"
+                            ? "bg-[#f9d8e6] text-[#7a2648]"
+                            : "text-[#666666] hover:bg-[#fafafa]"
                         }`}
                       >
                         <Icon className="w-3.5 h-3.5" />
@@ -661,9 +752,9 @@ export default function AdminGosManager({
                 </div>
                 {detailTab === "resumen" && (
                   <div className="space-y-4">
-                    <div className="border border-[#eaeaea] p-4 space-y-3">
+                    <div className="border border-[#eaeaea] rounded-2xl p-4 space-y-3">
                       <p className="font-extrabold">Estado general del GO (toca para cambiar)</p>
-                      <div className="grid grid-cols-5 gap-1.5">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                         {GO_STAGES.map((st) => {
                           const active = currentGo.status === st.key;
                           return (
@@ -671,9 +762,9 @@ export default function AdminGosManager({
                               key={st.key}
                               type="button"
                               onClick={() => handleStatusChange(st.key)}
-                              className={`py-2 px-1 text-center border text-[10px] font-bold transition-colors ${
+                              className={`py-2 px-2 rounded-xl text-center border text-[10px] font-extrabold transition-colors ${
                                 active
-                                  ? "bg-[#e89bb9] text-white border-[#e89bb9]"
+                                  ? "bg-[#b84c78] text-white border-[#b84c78]"
                                   : "bg-[#fafafa] text-[#555555] border-[#eaeaea] hover:border-[#141414]"
                               }`}
                             >
@@ -685,51 +776,44 @@ export default function AdminGosManager({
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <div className="border border-[#eaeaea] p-4 space-y-3">
+                      <div className="border border-[#eaeaea] rounded-2xl p-4 space-y-2">
                         <p className="font-extrabold">Resumen de participación</p>
-                        <div className="grid grid-cols-3 gap-2 text-center">
-                          <div className="bg-[#fafafa] p-2">
-                            <p className="text-base font-black text-[#7a2648]">
-                              {uniqueJoinersCount}
-                            </p>
-                            <p className="text-[10px] text-[#666666]">Joiners</p>
+                        <div className="grid grid-cols-3 text-center pt-1">
+                          <div>
+                            <p className="text-base font-black">{uniqueJoinersCount}</p>
+                            <p className="text-[10px] text-[#777777]">Joiners</p>
                           </div>
-                          <div className="bg-[#fafafa] p-2">
-                            <p className="text-base font-black text-[#7a2648]">
-                              {currentGoClaims.length}
-                            </p>
-                            <p className="text-[10px] text-[#666666]">Claims</p>
+                          <div>
+                            <p className="text-base font-black">{currentGoClaims.length}</p>
+                            <p className="text-[10px] text-[#777777]">Claims</p>
                           </div>
-                          <div className="bg-[#fafafa] p-2">
-                            <p className="text-sm font-black text-[#141414]">
-                              ${goTotalUsd.toFixed(2)}
-                            </p>
-                            <p className="text-[10px] text-[#666666]">Total GO</p>
+                          <div>
+                            <p className="text-base font-black">${goTotalUsd.toFixed(2)}</p>
+                            <p className="text-[10px] text-[#777777]">Total GO</p>
                           </div>
                         </div>
                       </div>
 
-                      <div className="border border-[#eaeaea] p-4 space-y-2">
+                      <div className="border border-[#eaeaea] rounded-2xl p-4 space-y-1.5">
                         <p className="font-extrabold">Fechas del GO</p>
-                        <div className="flex justify-between text-[11px] py-1 border-b border-[#f5f5f5]">
-                          <span className="text-[#666666]">Cierre límite</span>
-                          <span className="font-bold text-[#7a2648]">
+                        <p className="text-[11px] flex justify-between">
+                          <span className="text-[#777777]">Cierre límite</span>
+                          <span className="font-bold">
                             {new Date(currentGo.deadline).toLocaleDateString("es-EC", {
                               day: "2-digit",
                               month: "short",
                               year: "numeric",
                             })}
                           </span>
-                        </div>
-                        <div className="flex justify-between text-[11px] py-1">
-                          <span className="text-[#666666]">Estado actual</span>
-                          <span className="font-bold">{currentGo.status}</span>
-                        </div>
+                        </p>
+                        <p className="text-[11px] flex justify-between">
+                          <span className="text-[#777777]">Estado actual</span>
+                          <span className="font-bold text-[#7a2648]">{currentGo.status}</span>
+                        </p>
                       </div>
                     </div>
-
-                    <div className="border border-[#eaeaea] p-4 space-y-2.5">
-                      <div className="flex justify-between items-center">
+                    <div className="border border-[#eaeaea] rounded-2xl p-4 space-y-2">
+                      <div className="flex items-center justify-between">
                         <p className="font-extrabold">Progreso de pagos</p>
                         <button
                           type="button"
@@ -739,24 +823,24 @@ export default function AdminGosManager({
                           Ver detalle →
                         </button>
                       </div>
-                      <div className="w-full h-2.5 bg-[#f0f0f0] overflow-hidden">
+                      <div className="w-full h-2.5 bg-[#f2f2f2] rounded-full overflow-hidden">
                         <div
-                          className="h-full bg-[#e89bb9]"
+                          className="h-full bg-[#e89bb9] rounded-full"
                           style={{ width: `${goPaidPct}%` }}
                         />
                       </div>
-                      <div className="flex justify-between text-[11px]">
-                        <span className="font-bold text-[#1c5946]">
+                      <div className="flex justify-between text-[11px] font-bold">
+                        <span className="text-[#1c5946]">
                           ✓ Pagado: ${goPaidUsd.toFixed(2)} USD ({goPaidPct}%)
                         </span>
-                        <span className="font-bold text-[#7a2648]">
+                        <span className="text-[#7a2648]">
                           Pendiente: ${goPendingUsd.toFixed(2)} USD
                         </span>
                       </div>
                     </div>
 
-                    <div className="border border-[#eaeaea] p-4 space-y-2">
-                      <div className="flex justify-between items-center">
+                    <div className="border border-[#eaeaea] rounded-2xl p-4 space-y-2">
+                      <div className="flex items-center justify-between">
                         <p className="font-extrabold">Notas internas (solo admin)</p>
                         <button
                           type="button"
@@ -773,18 +857,18 @@ export default function AdminGosManager({
                             value={adminNote}
                             onChange={(e) => setAdminNote(e.target.value)}
                             placeholder="Ej: Compra en Weverse Global. Confirmar stock..."
-                            className="w-full border border-[#dcdcdc] p-2 text-xs"
+                            className="w-full border border-[#dcdcdc] rounded-xl p-2 text-xs"
                           />
                           <button
                             type="button"
                             onClick={handleSaveNote}
-                            className="bg-[#141414] text-white px-3 py-1 font-bold text-[11px]"
+                            className="bg-[#141414] text-white rounded-full px-3 py-1 text-[11px] font-bold"
                           >
                             Guardar nota
                           </button>
                         </div>
                       ) : (
-                        <p className="text-[#555555]">
+                        <p className="text-[11px] text-[#666666]">
                           {adminNote ||
                             currentGo.adminNotes ||
                             "Sin notas internas. Toca el lápiz para anotar recordatorios de compra."}
@@ -794,9 +878,9 @@ export default function AdminGosManager({
                   </div>
                 )}
                 {detailTab === "claims" && (
-                  <div className="border border-[#eaeaea] divide-y divide-[#f2f2f2] max-h-96 overflow-y-auto">
+                  <div className="space-y-2 max-h-96 overflow-y-auto">
                     {currentGoClaims.length === 0 ? (
-                      <p className="p-8 text-center text-[#888888]">
+                      <p className="text-[#888888] py-4 text-center">
                         Aún no hay claims registrados en este GO.
                       </p>
                     ) : (
@@ -805,7 +889,7 @@ export default function AdminGosManager({
                         return (
                           <div
                             key={c.id}
-                            className="p-3 flex items-center justify-between gap-3"
+                            className="border border-[#eaeaea] rounded-2xl p-3 flex items-center justify-between gap-2"
                           >
                             <div>
                               <button
@@ -815,11 +899,13 @@ export default function AdminGosManager({
                               >
                                 {c.joinerName} ({c.joinerCode})
                               </button>
-                              <p className="text-[11px] text-[#555555]">{c.itemTitle}</p>
+                              <p className="text-[11px] text-[#666666]">{c.itemTitle}</p>
                             </div>
                             <span
                               className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full ${
-                                pending <= 0 ? "badge-mint" : "badge-pink"
+                                pending <= 0
+                                  ? "bg-[#d7f3ea] text-[#1c5946]"
+                                  : "bg-[#f9d8e6] text-[#7a2648]"
                               }`}
                             >
                               {pending <= 0 ? "Pagado" : `Debe $${pending.toFixed(2)}`}
@@ -835,7 +921,7 @@ export default function AdminGosManager({
                   <div className="space-y-4">
                     <form
                       onSubmit={handlePublishUpdate}
-                      className="bg-[#fafafa] border border-[#eaeaea] p-3.5 space-y-2.5"
+                      className="bg-[#fafafa] border border-[#eaeaea] rounded-2xl p-3.5 space-y-2.5"
                     >
                       <textarea
                         rows={2}
@@ -843,7 +929,7 @@ export default function AdminGosManager({
                         placeholder="Publicar actualización o proof del GO..."
                         value={proofText}
                         onChange={(e) => setProofText(e.target.value)}
-                        className="w-full bg-white border border-[#dcdcdc] p-2"
+                        className="w-full bg-white border border-[#dcdcdc] rounded-xl p-2 text-xs"
                       />
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <PhotoUploader
@@ -853,25 +939,28 @@ export default function AdminGosManager({
                         <button
                           type="submit"
                           disabled={postingProof}
-                          className="bg-[#141414] text-white font-bold uppercase px-4 py-1.5"
+                          className="bg-[#141414] text-white rounded-full px-4 py-1.5 text-[11px] font-bold"
                         >
                           {postingProof ? "Publicando..." : "Publicar"}
                         </button>
                       </div>
                     </form>
 
-                    <div className="space-y-2.5">
+                    <div className="space-y-2">
                       {(currentGo.updates || []).map((u: any) => (
-                        <div key={u.id} className="border border-[#eaeaea] p-3 space-y-1.5">
+                        <div
+                          key={u.id}
+                          className="border border-[#eaeaea] rounded-2xl p-3 space-y-1.5"
+                        >
                           <p className="text-[10px] text-[#888888]">
                             {new Date(u.createdAt).toLocaleString("es-EC")}
                           </p>
-                          <p>{u.text}</p>
+                          <p className="text-xs font-medium">{u.text}</p>
                           {u.image && (
                             <img
                               src={u.image}
                               alt="Proof"
-                              className="max-h-48 object-contain border border-[#eaeaea]"
+                              className="w-24 h-24 object-cover rounded-xl border border-[#eaeaea]"
                             />
                           )}
                         </div>
