@@ -1,7 +1,6 @@
 "use client";
 
-import React from "react";
-import Link from "next/link";
+import React, { useState } from "react";
 import type {
   GroupOrder,
   ShopItem,
@@ -16,21 +15,24 @@ import {
   Store,
   Users,
   Truck,
-  Receipt,
+  CreditCard,
   Plus,
+  BarChart3,
   ChevronRight,
-  Eye,
+  Calendar,
+  CheckCircle2,
+  Activity,
 } from "lucide-react";
 
-interface Props {
+interface AdminOverviewProps {
   gos: GroupOrder[];
   shopItems: ShopItem[];
   claims: ClaimRecord[];
   payments: PaymentRecord[];
   shipments: ShipmentRequest[];
   users: JoinerProfile[];
-  onNavigateTab: (tab: "payments" | "gos" | "shop" | "shipments" | "joiners") => void;
-  onOpenJoiner: (uid: string) => void;
+  onNavigate: (tab: string) => void;
+  onSelectJoiner: (uid: string) => void;
 }
 
 export default function AdminOverview({
@@ -40,315 +42,410 @@ export default function AdminOverview({
   payments,
   shipments,
   users,
-  onNavigateTab,
-  onOpenJoiner,
-}: Props) {
+  onNavigate,
+  onSelectJoiner,
+}: AdminOverviewProps) {
+  const [goStatusTab, setGoStatusTab] = useState<"Activo" | "Por cerrar" | "En compra">("Activo");
+
+  // Cálculos reales desde tus colecciones
+  const totalDebt = claims.reduce((acc, c) => {
+    const total = Number((c as any).totalPrice ?? (c as any).price ?? 0);
+    const paid = Number((c as any).amountPaid ?? (c as any).paid ?? 0);
+    return acc + Math.max(0, total - paid);
+  }, 0);
+
+  const activeGos = gos.filter((g) => (g.status || "Activo") === "Activo");
+  const closingSoonGos = gos.filter((g) => g.status === "Por cerrar");
+  const buyingGos = gos.filter((g) => g.status === "En compra");
+
+  const inStockItems = shopItems.filter((i) => Number((i as any).stock ?? 1) > 0);
+  const pendingShipments = shipments.filter((s) => s.status !== "Enviado");
   const pendingPayments = payments.filter((p) => p.status === "Pendiente");
-  const pendingShipments = shipments.filter((s: any) => s.status !== "Enviado");
-  const activeGos = gos.filter((g) => g.status === "Abierto");
+  const recentVerifiedPayments = payments
+    .filter((p) => p.status === "Verificado" || p.status === "Aprobado")
+    .slice(0, 3);
 
-  // Solo ganancias y cobros de Shop (excluyendo GOs)
-  const shopClaims = claims.filter((c) => c.source === "shop");
-  const shopTotalRevenue = shopClaims.reduce((acc, c) => acc + Number(c.totalPrice || 0), 0);
-  const shopCollected = shopClaims.reduce((acc, c) => acc + Number(c.amountPaid || 0), 0);
-
-  const joinersSummary = users
-    .map((u) => {
-      const uClaims = claims.filter(
-        (c) =>
-          c.userId === u.uid ||
-          (u.email && c.joinerCode?.toLowerCase() === u.email.toLowerCase())
-      );
-      const goCount = uClaims.filter((c) => c.source === "go").length;
-      const shopCount = uClaims.filter((c) => c.source === "shop").length;
-      const debt = uClaims.reduce(
-        (acc, c) => acc + Math.max(0, c.totalPrice - c.amountPaid),
-        0
-      );
-      return { ...u, goCount, shopCount, debt };
-    })
-    .slice(0, 6);
+  const displayedGos =
+    goStatusTab === "Activo"
+      ? activeGos
+      : goStatusTab === "Por cerrar"
+      ? closingSoonGos
+      : buyingGos;
 
   return (
-    <div className="space-y-6">
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
-        <div className="border border-[#e89bb9] bg-[#f9d8e6]/35 p-4 flex items-center gap-3.5">
-          <div className="w-10 h-10 rounded-full bg-white flex items-center justify-center text-[#7a2648] flex-shrink-0">
-            <Wallet className="w-4 h-4" />
+    <div className="space-y-5 text-[#141414]">
+      {/* TARJETA HERO: DEUDA TOTAL CON GRADIENTE PASTEL HYUNEATELIER */}
+      <button
+        type="button"
+        onClick={() => onNavigate("joiners")}
+        className="w-full text-left bg-gradient-to-r from-[#f9d8e6]/60 via-white to-[#d8ecfa]/45 border border-[#eaeaea] hover:border-[#e89bb9] rounded-3xl p-5 flex items-center justify-between gap-4 transition-all shadow-xs"
+      >
+        <div className="flex items-center gap-4">
+          <div className="w-12 h-12 rounded-2xl bg-white border border-[#f9d8e6] flex items-center justify-center text-[#7a2648] flex-shrink-0">
+            <Wallet className="w-6 h-6" />
           </div>
           <div>
-            <p className="text-[11px] font-bold text-[#7a2648]">Ganancias / Ventas (Shop)</p>
-            <p className="text-xl font-black text-[#141414]">
-              ${shopTotalRevenue.toFixed(2)} USD
+            <p className="text-xs font-bold text-[#666666]">Deuda total por cobrar</p>
+            <p className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#141414] mt-0.5">
+              ${totalDebt.toFixed(2)} USD
             </p>
-            <p className="text-[10px] text-[#1c5946] font-bold">
-              Cobrado: ${shopCollected.toFixed(2)} USD
+            <p className="text-[11px] font-semibold text-[#7a2648] mt-0.5">
+              Shop & GOs · {users.length} joiners registrados
             </p>
           </div>
         </div>
+        <div className="w-9 h-9 rounded-full bg-white border border-[#eaeaea] flex items-center justify-center text-[#141414] flex-shrink-0">
+          <ChevronRight className="w-4 h-4" />
+        </div>
+      </button>
+
+      {/* CUADRÍCULA 2x2 DE MÉTRICAS CLAVE */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <button
           type="button"
-          onClick={() => onNavigateTab("gos")}
-          className="border border-[#eaeaea] bg-white hover:border-[#e89bb9] p-4 flex items-center gap-3.5 text-left transition-all"
+          onClick={() => onNavigate("gos")}
+          className="bg-white border border-[#eaeaea] hover:border-[#f9d8e6] rounded-2xl p-4 text-left transition"
         >
-          <div className="w-10 h-10 rounded-full bg-[#f9d8e6]/50 flex items-center justify-center text-[#7a2648] flex-shrink-0">
+          <div className="flex items-center gap-2 text-[#7a2648]">
             <Package className="w-4 h-4" />
+            <span className="text-xs font-bold text-[#666666]">GOs activos</span>
           </div>
-          <div>
-            <p className="text-[11px] font-bold text-[#666666]">GOs activos</p>
-            <p className="text-xl font-black text-[#141414]">{gos.length}</p>
-            <p className="text-[10px] text-[#7a2648] font-bold">{activeGos.length} abiertos</p>
-          </div>
+          <p className="text-2xl font-extrabold text-[#141414] mt-1.5">{activeGos.length}</p>
+          <span className="inline-block mt-1.5 bg-[#f9d8e6]/70 text-[#7a2648] text-[10px] font-extrabold px-2.5 py-0.5 rounded-full">
+            {closingSoonGos.length} por cerrar
+          </span>
         </button>
 
         <button
           type="button"
-          onClick={() => onNavigateTab("shop")}
-          className="border border-[#eaeaea] bg-white hover:border-[#68b89e] p-4 flex items-center gap-3.5 text-left transition-all"
+          onClick={() => onNavigate("shop")}
+          className="bg-white border border-[#eaeaea] hover:border-[#d7f3ea] rounded-2xl p-4 text-left transition"
         >
-          <div className="w-10 h-10 rounded-full bg-[#d7f3ea]/60 flex items-center justify-center text-[#1c5946] flex-shrink-0">
+          <div className="flex items-center gap-2 text-[#1c5946]">
             <Store className="w-4 h-4" />
+            <span className="text-xs font-bold text-[#666666]">Productos (Shop)</span>
           </div>
-          <div>
-            <p className="text-[11px] font-bold text-[#666666]">Productos (Shop)</p>
-            <p className="text-xl font-black text-[#141414]">{shopItems.length}</p>
-            <p className="text-[10px] text-[#1c5946] font-bold">En catálogo</p>
-          </div>
+          <p className="text-2xl font-extrabold text-[#141414] mt-1.5">{shopItems.length}</p>
+          <span className="inline-block mt-1.5 bg-[#d7f3ea] text-[#1c5946] text-[10px] font-extrabold px-2.5 py-0.5 rounded-full">
+            {inStockItems.length} en stock
+          </span>
         </button>
 
         <button
           type="button"
-          onClick={() => onNavigateTab("joiners")}
-          className="border border-[#eaeaea] bg-white hover:border-[#6ba5d6] p-4 flex items-center gap-3.5 text-left transition-all"
+          onClick={() => onNavigate("joiners")}
+          className="bg-white border border-[#eaeaea] hover:border-[#d8ecfa] rounded-2xl p-4 text-left transition"
         >
-          <div className="w-10 h-10 rounded-full bg-[#d8ecfa]/60 flex items-center justify-center text-[#1e4e79] flex-shrink-0">
+          <div className="flex items-center gap-2 text-[#235c85]">
             <Users className="w-4 h-4" />
+            <span className="text-xs font-bold text-[#666666]">Joiners</span>
           </div>
-          <div>
-            <p className="text-[11px] font-bold text-[#666666]">Joiners</p>
-            <p className="text-xl font-black text-[#141414]">{users.length}</p>
-            <p className="text-[10px] text-[#1e4e79] font-bold">Registradas</p>
-          </div>
+          <p className="text-2xl font-extrabold text-[#141414] mt-1.5">{users.length}</p>
+          <span className="inline-block mt-1.5 bg-[#d8ecfa]/80 text-[#235c85] text-[10px] font-extrabold px-2.5 py-0.5 rounded-full">
+            Activos ♡
+          </span>
         </button>
 
         <button
           type="button"
-          onClick={() => onNavigateTab("shipments")}
-          className="border border-[#eaeaea] bg-white hover:border-[#e6b84c] p-4 flex items-center gap-3.5 text-left transition-all"
+          onClick={() => onNavigate("shipments")}
+          className="bg-white border border-[#eaeaea] hover:border-[#f9d8e6] rounded-2xl p-4 text-left transition"
         >
-          <div className="w-10 h-10 rounded-full bg-[#fff8e6] flex items-center justify-center text-[#8a5a00] flex-shrink-0">
+          <div className="flex items-center gap-2 text-[#7a2648]">
             <Truck className="w-4 h-4" />
+            <span className="text-xs font-bold text-[#666666]">Envíos pendientes</span>
           </div>
-          <div>
-            <p className="text-[11px] font-bold text-[#666666]">Envíos pendientes</p>
-            <p className="text-xl font-black text-[#141414]">{pendingShipments.length}</p>
-            <p className="text-[10px] text-[#8a5a00] font-bold">Por gestionar</p>
-          </div>
+          <p className="text-2xl font-extrabold text-[#141414] mt-1.5">
+            {pendingShipments.length}
+          </p>
+          <span className="inline-block mt-1.5 bg-[#f9d8e6]/70 text-[#7a2648] text-[10px] font-extrabold px-2.5 py-0.5 rounded-full">
+            Por gestionar
+          </span>
         </button>
       </div>
 
-      <div className="border border-[#eaeaea] bg-white p-4 space-y-3">
-        <p className="text-xs font-extrabold uppercase tracking-wider text-[#555555]">
-          Accesos rápidos
-        </p>
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs">
+      {/* ACCESOS RÁPIDOS */}
+      <div className="space-y-2.5">
+        <h2 className="text-sm font-extrabold text-[#141414] px-1">Accesos rápidos ♡</h2>
+        <div className="grid grid-cols-4 gap-2.5">
           <button
             type="button"
-            onClick={() => onNavigateTab("payments")}
-            className="bg-[#f9d8e6]/45 hover:bg-[#f9d8e6] text-[#7a2648] font-extrabold py-2.5 px-3 flex items-center justify-center gap-1.5 border border-[#e89bb9]"
+            onClick={() => onNavigate("payments")}
+            className="bg-[#f9d8e6]/45 hover:bg-[#f9d8e6]/75 border border-[#f9d8e6] rounded-2xl p-3 flex flex-col items-center justify-center text-center gap-1.5 transition"
           >
-            <Receipt className="w-3.5 h-3.5" />
-            <span>Ver pagos ({pendingPayments.length})</span>
+            <CreditCard className="w-5 h-5 text-[#7a2648]" />
+            <span className="text-[11px] font-extrabold text-[#141414] leading-tight">
+              Ver pagos ({pendingPayments.length})
+            </span>
           </button>
 
           <button
             type="button"
-            onClick={() => onNavigateTab("gos")}
-            className="bg-[#fafafa] hover:border-[#141414] border border-[#eaeaea] font-bold py-2.5 px-3 flex items-center justify-center gap-1.5"
+            onClick={() => onNavigate("gos")}
+            className="bg-white hover:bg-[#fafafa] border border-[#eaeaea] rounded-2xl p-3 flex flex-col items-center justify-center text-center gap-1.5 transition"
           >
-            <Plus className="w-3.5 h-3.5 text-[#7a2648]" />
-            <span>Agregar GO</span>
+            <Plus className="w-5 h-5 text-[#141414]" />
+            <span className="text-[11px] font-extrabold text-[#141414] leading-tight">
+              Agregar GO
+            </span>
           </button>
 
           <button
             type="button"
-            onClick={() => onNavigateTab("shop")}
-            className="bg-[#fafafa] hover:border-[#141414] border border-[#eaeaea] font-bold py-2.5 px-3 flex items-center justify-center gap-1.5"
+            onClick={() => onNavigate("shop")}
+            className="bg-white hover:bg-[#fafafa] border border-[#eaeaea] rounded-2xl p-3 flex flex-col items-center justify-center text-center gap-1.5 transition"
           >
-            <Plus className="w-3.5 h-3.5 text-[#1c5946]" />
-            <span>Agregar producto</span>
+            <Store className="w-5 h-5 text-[#141414]" />
+            <span className="text-[11px] font-extrabold text-[#141414] leading-tight">
+              Agregar Shop
+            </span>
           </button>
 
           <button
             type="button"
-            onClick={() => onNavigateTab("joiners")}
-            className="bg-[#fafafa] hover:border-[#141414] border border-[#eaeaea] font-bold py-2.5 px-3 flex items-center justify-center gap-1.5"
+            onClick={() => onNavigate("site")}
+            className="bg-[#d8ecfa]/45 hover:bg-[#d8ecfa]/75 border border-[#d8ecfa] rounded-2xl p-3 flex flex-col items-center justify-center text-center gap-1.5 transition"
           >
-            <Users className="w-3.5 h-3.5 text-[#1e4e79]" />
-            <span>Gestionar joiners</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onNavigateTab("shipments")}
-            className="bg-[#fafafa] hover:border-[#141414] border border-[#eaeaea] font-bold py-2.5 px-3 flex items-center justify-center gap-1.5"
-          >
-            <Truck className="w-3.5 h-3.5 text-[#8a5a00]" />
-            <span>Ver envíos</span>
+            <BarChart3 className="w-5 h-5 text-[#235c85]" />
+            <span className="text-[11px] font-extrabold text-[#141414] leading-tight">
+              Ajustes
+            </span>
           </button>
         </div>
       </div>
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <div className="lg:col-span-8 space-y-6">
-          <div className="border border-[#eaeaea] bg-white p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-extrabold">Group Orders recientes</h3>
-              <button
-                type="button"
-                onClick={() => onNavigateTab("gos")}
-                className="text-xs font-bold text-[#7a2648] hover:underline"
-              >
-                Ver todos →
-              </button>
-            </div>
+      {/* SECCIÓN GROUP ORDERS CON TABS DE ESTADO */}
+      <div className="bg-white border border-[#eaeaea] rounded-3xl p-4 sm:p-5 space-y-3.5">
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-extrabold text-[#141414] flex items-center gap-2">
+            <Package className="w-4 h-4 text-[#7a2648]" />
+            <span>Group Orders ♡</span>
+          </h2>
+          <button
+            type="button"
+            onClick={() => onNavigate("gos")}
+            className="text-xs font-extrabold text-[#7a2648] hover:underline"
+          >
+            Ver todos →
+          </button>
+        </div>
 
-            <div className="divide-y divide-[#f2f2f2] border border-[#eaeaea]">
-              {gos.slice(0, 4).map((go) => (
-                <Link
+        <div className="flex gap-2 overflow-x-auto pb-1">
+          {[
+            { id: "Activo" as const, label: `Activos (${activeGos.length})` },
+            { id: "Por cerrar" as const, label: `Por cerrar (${closingSoonGos.length})` },
+            { id: "En compra" as const, label: `En compra (${buyingGos.length})` },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setGoStatusTab(tab.id)}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-extrabold flex-shrink-0 transition ${
+                goStatusTab === tab.id
+                  ? "bg-[#141414] text-white"
+                  : "bg-[#fafafa] border border-[#eaeaea] text-[#666666]"
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        {displayedGos.length === 0 ? (
+          <p className="text-xs text-[#888888] py-3 text-center">
+            No hay Group Orders en estado &ldquo;{goStatusTab}&rdquo;.
+          </p>
+        ) : (
+          <div className="space-y-2.5">
+            {displayedGos.slice(0, 4).map((go) => {
+              const goClaimsCount = claims.filter(
+                (c) => (c as any).goId === go.id || (c as any).itemTitle === (go as any).title
+              ).length;
+              return (
+                <div
                   key={go.id}
-                  href={`/gos/${go.id}`}
-                  className="p-3 flex items-center justify-between gap-3 hover:bg-[#fafafa] text-xs"
+                  onClick={() => onNavigate("gos")}
+                  className="bg-[#fafafa] hover:bg-[#f9d8e6]/25 border border-[#eaeaea] rounded-2xl p-3 flex items-center justify-between gap-3 cursor-pointer transition"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <img
-                      src={go.coverImage}
-                      alt={go.title}
-                      className="w-10 h-11 object-contain border border-[#eaeaea] bg-[#fafafa]"
-                    />
+                    {(go as any).image ? (
+                      <img
+                        src={(go as any).image}
+                        alt={(go as any).title || "GO"}
+                        className="w-12 h-12 rounded-xl object-cover border border-[#eaeaea] flex-shrink-0"
+                      />
+                    ) : (
+                      <div className="w-12 h-12 rounded-xl bg-[#f9d8e6]/50 flex items-center justify-center text-xs font-extrabold text-[#7a2648] flex-shrink-0">
+                        GO
+                      </div>
+                    )}
                     <div className="min-w-0">
-                      <p className="font-extrabold truncate">{go.title}</p>
-                      <p className="text-[10px] text-[#777777]">{go.group}</p>
+                      <p className="text-xs sm:text-sm font-extrabold text-[#141414] truncate">
+                        {(go as any).title || "Group Order"}
+                      </p>
+                      <p className="text-[11px] text-[#666666] truncate">
+                        {(go as any).group || "K-Pop"} {(go as any).type ? `· ${(go as any).type}` : ""}
+                      </p>
+                      <div className="flex items-center gap-3 mt-1 text-[10px] font-bold text-[#777777]">
+                        {(go as any).closeDate && (
+                          <span className="inline-flex items-center gap-1">
+                            <Calendar className="w-3 h-3 text-[#7a2648]" />
+                            Cierre: {(go as any).closeDate}
+                          </span>
+                        )}
+                        <span className="inline-flex items-center gap-1">
+                          <Users className="w-3 h-3" />
+                          {goClaimsCount}
+                        </span>
+                      </div>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2.5 flex-shrink-0">
-                    <span className="badge-mint text-[10px] font-bold px-2.5 py-0.5 rounded-full">
-                      {go.status}
+
+                  <div className="flex items-center gap-2 flex-shrink-0">
+                    <span className="bg-[#d7f3ea] text-[#1c5946] text-[10px] font-extrabold px-2.5 py-1 rounded-full">
+                      {go.status || "Activo"}
                     </span>
-                    <ChevronRight className="w-4 h-4 text-[#999999]" />
+                    <ChevronRight className="w-4 h-4 text-[#888888]" />
                   </div>
-                </Link>
-              ))}
-            </div>
+                </div>
+              );
+            })}
           </div>
+        )}
+      </div>
 
-          <div className="border border-[#eaeaea] bg-white p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-extrabold">Joiners y saldos</h3>
-              <button
-                type="button"
-                onClick={() => onNavigateTab("joiners")}
-                className="text-xs font-bold text-[#7a2648] hover:underline"
-              >
-                Ver directorio ({users.length}) →
-              </button>
-            </div>
-
-            <div className="overflow-x-auto border border-[#eaeaea]">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-[#fafafa] border-b border-[#eaeaea] text-[10px] uppercase text-[#777777]">
-                  <tr>
-                    <th className="py-2.5 px-3">Joiner</th>
-                    <th className="py-2.5 px-3 text-center">GOs</th>
-                    <th className="py-2.5 px-3 text-center">Shop</th>
-                    <th className="py-2.5 px-3 text-right">Saldo pendiente</th>
-                    <th className="py-2.5 px-3 text-center">Estado</th>
-                    <th className="py-2.5 px-3 text-right">Perfil</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#f2f2f2]">
-                  {joinersSummary.map((u) => (
-                    <tr key={u.uid} className="hover:bg-[#fafafa]">
-                      <td className="py-2.5 px-3 font-extrabold">{u.name || u.email}</td>
-                      <td className="py-2.5 px-3 text-center">{u.goCount}</td>
-                      <td className="py-2.5 px-3 text-center">{u.shopCount}</td>
-                      <td className="py-2.5 px-3 text-right font-extrabold text-[#7a2648]">
-                        ${u.debt.toFixed(2)}
-                      </td>
-                      <td className="py-2.5 px-3 text-center">
-                        <span
-                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                            u.debt > 0 ? "badge-pink" : "badge-mint"
-                          }`}
-                        >
-                          {u.debt > 0 ? "Con deuda" : "Al día"}
-                        </span>
-                      </td>
-                      <td className="py-2.5 px-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => onOpenJoiner(u.uid)}
-                          className="p-1 text-[#555555] hover:text-[#141414]"
-                        >
-                          <Eye className="w-4 h-4 inline" />
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
+      {/* PAGOS POR VERIFICAR */}
+      <div className="bg-white border border-[#eaeaea] rounded-3xl p-4 sm:p-5 space-y-3">
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-extrabold text-[#141414] flex items-center gap-2">
+            <CreditCard className="w-4 h-4 text-[#7a2648]" />
+            <span>Pagos por verificar ({pendingPayments.length})</span>
+          </h2>
+          <button
+            type="button"
+            onClick={() => onNavigate("payments")}
+            className="text-xs font-extrabold text-[#7a2648] hover:underline"
+          >
+            Ver todos →
+          </button>
         </div>
 
-        <div className="lg:col-span-4 space-y-5">
-          <div className="border border-[#eaeaea] bg-white p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-extrabold">
-                Pagos por verificar ({pendingPayments.length})
-              </h3>
-              <button
-                type="button"
-                onClick={() => onNavigateTab("payments")}
-                className="text-xs font-bold text-[#7a2648] hover:underline"
+        {pendingPayments.length === 0 ? (
+          <p className="text-xs text-[#888888]">No tienes comprobantes pendientes por revisar ♡</p>
+        ) : (
+          <div className="space-y-2">
+            {pendingPayments.slice(0, 3).map((pay) => (
+              <div
+                key={pay.id}
+                onClick={() => onNavigate("payments")}
+                className="bg-[#fafafa] hover:bg-[#f9d8e6]/25 border border-[#eaeaea] rounded-2xl p-3 flex items-center justify-between gap-3 cursor-pointer"
               >
-                Ver todos →
-              </button>
-            </div>
-
-            {pendingPayments.length === 0 ? (
-              <p className="text-xs text-[#888888] py-4 text-center">
-                ¡Todos los comprobantes están al día!
-              </p>
-            ) : (
-              <div className="divide-y divide-[#f2f2f2]">
-                {pendingPayments.slice(0, 5).map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => onNavigateTab("payments")}
-                    className="w-full py-3 flex items-center justify-between gap-2 text-left hover:bg-[#fafafa] text-xs"
-                  >
-                    <div className="min-w-0">
-                      <p className="font-extrabold truncate">{p.joinerName} ♡</p>
-                      <p className="text-[10px] text-[#777777] truncate">
-                        #{p.receiptNumber}
-                      </p>
-                    </div>
-                    <div className="text-right flex-shrink-0">
-                      <p className="font-black text-[#141414]">
-                        ${Number(p.amount).toFixed(2)}
-                      </p>
-                      <span className="badge-pink text-[9px] font-bold px-2 py-0.5 rounded-full">
-                        Por verificar
-                      </span>
-                    </div>
-                  </button>
-                ))}
+                <div className="min-w-0">
+                  <p className="text-xs font-extrabold text-[#141414] truncate">
+                    {(pay as any).userName || (pay as any).joinerName || "Joiner"}{" "}
+                    {(pay as any).joinerCode ? `(${(pay as any).joinerCode})` : ""}
+                  </p>
+                  <p className="text-[11px] text-[#666666] truncate">
+                    Comprobante #{(pay as any).receiptNumber || pay.id.slice(0, 6)}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 flex-shrink-0">
+                  <span className="text-xs font-extrabold text-[#141414]">
+                    ${Number((pay as any).amount || 0).toFixed(2)}
+                  </span>
+                  <span className="bg-[#f9d8e6] text-[#7a2648] text-[10px] font-extrabold px-2.5 py-1 rounded-full">
+                    Por verificar
+                  </span>
+                </div>
               </div>
-            )}
+            ))}
           </div>
+        )}
+      </div>
+      {/* JOINERS RECIENTES */}
+      <div className="bg-white border border-[#eaeaea] rounded-3xl p-4 sm:p-5 space-y-3">
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-extrabold text-[#141414] flex items-center gap-2">
+            <Users className="w-4 h-4 text-[#235c85]" />
+            <span>Joiners recientes</span>
+          </h2>
+          <button
+            type="button"
+            onClick={() => onNavigate("joiners")}
+            className="text-xs font-extrabold text-[#7a2648] hover:underline"
+          >
+            Ver todos →
+          </button>
+        </div>
+
+        <div className="divide-y divide-[#f2f2f2]">
+          {users.slice(0, 4).map((u) => {
+            const uClaims = claims.filter((c) => (c as any).uid === u.uid);
+            const uDebt = uClaims.reduce((acc, c) => {
+              const total = Number((c as any).totalPrice ?? (c as any).price ?? 0);
+              const paid = Number((c as any).amountPaid ?? (c as any).paid ?? 0);
+              return acc + Math.max(0, total - paid);
+            }, 0);
+
+            return (
+              <button
+                key={u.uid}
+                type="button"
+                onClick={() => onSelectJoiner(u.uid)}
+                className="w-full py-2.5 flex items-center justify-between gap-2 text-left hover:bg-[#fafafa] px-2 rounded-xl transition"
+              >
+                <div className="min-w-0">
+                  <p className="text-xs font-extrabold text-[#141414] truncate">{u.name}</p>
+                  <p className="text-[10px] text-[#777777]">
+                    {u.joinerCode} · {uClaims.length} ítems
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 flex-shrink-0">
+                  <span className="text-xs font-extrabold text-[#141414]">
+                    ${uDebt.toFixed(2)}
+                  </span>
+                  <span
+                    className={`text-[10px] font-extrabold px-2.5 py-0.5 rounded-full ${
+                      uDebt > 0
+                        ? "bg-[#f9d8e6]/80 text-[#7a2648]"
+                        : "bg-[#d7f3ea] text-[#1c5946]"
+                    }`}
+                  >
+                    {uDebt > 0 ? "Con deuda" : "Al día"}
+                  </span>
+                </div>
+              </button>
+            );
+          })}
         </div>
       </div>
+
+      {/* ACTIVIDAD RECIENTE */}
+      {recentVerifiedPayments.length > 0 && (
+        <div className="bg-white border border-[#eaeaea] rounded-3xl p-4 sm:p-5 space-y-2.5">
+          <h2 className="text-sm font-extrabold text-[#141414] flex items-center gap-2">
+            <Activity className="w-4 h-4 text-[#1c5946]" />
+            <span>Actividad reciente</span>
+          </h2>
+          <div className="space-y-2">
+            {recentVerifiedPayments.map((pay) => (
+              <div
+                key={pay.id}
+                className="flex items-center justify-between gap-2 text-xs bg-[#fafafa] rounded-xl px-3 py-2"
+              >
+                <span className="flex items-center gap-2 truncate">
+                  <CheckCircle2 className="w-4 h-4 text-[#1c5946] flex-shrink-0" />
+                  <span className="truncate font-semibold">
+                    Pago verificado — {(pay as any).userName || (pay as any).joinerCode || "Joiner"}
+                  </span>
+                </span>
+                <span className="font-extrabold text-[#1c5946] flex-shrink-0">
+                  +${Number((pay as any).amount || 0).toFixed(2)}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
