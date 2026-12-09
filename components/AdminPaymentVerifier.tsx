@@ -407,35 +407,76 @@ export default function AdminPaymentVerifier({
                     </span>
                   </div>
 
-                  {includedRows.length === 0 ? (
+            
+                   {includedRows.length === 0 ? (
                     <p className="text-[11px] text-[#777777]">Abono general a la cuenta.</p>
                   ) : (
-                    <div className="space-y-1.5">
+                    <div className="space-y-2">
                       {includedRows.map((row) => (
                         <div
                           key={row.id}
-                          className="bg-white border border-[#eaeaea] rounded-xl px-2.5 py-2 flex items-center justify-between gap-2 text-xs"
+                          className="bg-white border border-[#eaeaea] rounded-2xl p-2.5 flex items-center justify-between gap-2.5 text-xs"
                         >
-                          <div className="flex items-center gap-2 min-w-0">
-                            <span
-                              className={`text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded-full ${
-                                row.source === "go"
-                                  ? "bg-[#f9d8e6] text-[#7a2648]"
-                                  : "bg-[#d7f3ea] text-[#1c5946]"
-                              }`}
-                            >
-                              {row.source === "go" ? "GO" : "SHOP"}
-                            </span>
-                            <span className="font-bold truncate">{row.title}</span>
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            {row.image ? (
+                              <img
+                                src={row.image}
+                                alt={row.title}
+                                className="w-11 h-11 rounded-xl object-cover border border-[#eaeaea] flex-shrink-0"
+                              />
+                            ) : (
+                              <div className="w-11 h-11 rounded-xl bg-[#f9d8e6]/50 text-[#7a2648] text-[10px] font-extrabold flex items-center justify-center flex-shrink-0">
+                                {row.source === "go" ? "GO" : "SHOP"}
+                              </div>
+                            )}
+
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span
+                                  className={`text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded-full flex-shrink-0 ${
+                                    row.source === "go"
+                                      ? "bg-[#f9d8e6] text-[#7a2648]"
+                                      : "bg-[#d7f3ea] text-[#1c5946]"
+                                  }`}
+                                >
+                                  {row.source === "go" ? "GO" : "SHOP"}
+                                </span>
+                                {row.group && (
+                                  <span className="text-[10px] font-extrabold text-[#7a2648] truncate">
+                                    {row.group}
+                                  </span>
+                                )}
+                              </div>
+
+                              {row.parentName && (
+                                <p className="text-[11px] font-extrabold text-[#141414] truncate mt-0.5">
+                                  {row.parentName}
+                                </p>
+                              )}
+
+                              <p className="text-[11px] font-semibold text-[#555555] truncate">
+                                {row.title}
+                                {row.variant ? ` · ${row.variant}` : ""}
+                              </p>
+                            </div>
                           </div>
-                          <span className="font-extrabold flex-shrink-0">
-                            ${row.applied.toFixed(2)}
-                          </span>
+
+                          <div className="text-right flex-shrink-0">
+                            <p className="font-extrabold text-[#141414]">
+                              ${row.applied.toFixed(2)}
+                            </p>
+                            {row.total > row.applied && (
+                              <p className="text-[10px] text-[#888888]">
+                                de ${Number(row.total).toFixed(2)}
+                              </p>
+                            )}
+                          </div>
                         </div>
                       ))}
                     </div>
                   )}
                 </div>
+
 
                 <div className="bg-[#fafafa] border border-[#eaeaea] rounded-2xl p-3 space-y-1">
                   <p className="text-[11px] font-extrabold flex items-center gap-1.5 text-[#555555]">
