@@ -374,11 +374,12 @@ export default function AdminDashboardPage() {
             />
           )}
 
-          {activeTab === "shop" && authUser && (
+                    {activeTab === "shop" && (
             <AdminShopManager
-              authUser={authUser}
               shopItems={shopItems}
+              claims={claims}
               onRefresh={refreshAllData}
+              onOpenJoiner={openJoinerCard}
             />
           )}
 
