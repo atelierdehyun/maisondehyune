@@ -747,11 +747,15 @@ export default function JoinerDeskPage() {
               />
             )}
 
-            {activeTab === "bodega" && authUser && (
+                        {activeTab === "bodega" && authUser && profile && (
               <JoinerWarehouseShipments
+                uid={profile.uid || authUser.uid}
+                joinerCode={profile.joinerCode || "HYU-001"}
+                joinerName={profile.name || "Joiner"}
+                defaultEmail={profile.email || authUser.email || ""}
                 claims={claims}
                 shipments={shipments}
-                onSuccess={() => loadJoinerData(authUser, povUid)}
+                onRefresh={() => loadJoinerData(authUser, povUid)}
               />
             )}
 
@@ -866,4 +870,6 @@ export default function JoinerDeskPage() {
       )}
     </div>
   );
+}
+
 }
