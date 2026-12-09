@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { onAuthStateChanged, User } from "firebase/auth";
 import { doc, getDoc } from "firebase/firestore";
@@ -35,6 +35,8 @@ export default function GoDetailClient({ goId }: { goId: string }) {
   const [go, setGo] = useState<GroupOrder | null>(null);
   const [goClaims, setGoClaims] = useState<ClaimRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const loadRequestId = useRef(0);
 
   const [activeTab, setActiveTab] = useState<"participacion" | "detalles" | "joiners" | "updates">(
     "participacion"
@@ -48,20 +50,34 @@ export default function GoDetailClient({ goId }: { goId: string }) {
 
   useEffect(() => {
     let active = true;
-    const unsub = onAuthStateChanged(firebaseAuth, async (user) => {
+
+    // Cargar primero la información pública. No esperamos a Firebase ni al perfil
+    // para que la página no quede bloqueada en "Cargando Group Order".
+    void loadGoData(null);
+
+    const unsub = onAuthStateChanged(firebaseAuth, (user) => {
       if (!active) return;
       setAuthUser(user);
       setProfile(null);
-      if (user) {
-        try {
-          const snap = await getDoc(doc(firebaseDb, "users", user.uid));
-          if (active && snap.exists()) setProfile(snap.data() as JoinerProfile);
-        } catch {
-          // La autorización de la sala se valida en el servidor con el token.
-        }
+
+      if (!user) {
+        // La consulta pública ya está en curso o terminó.
+        return;
       }
-      if (active) await loadGoData(user);
+
+      // El perfil es complementario; nunca debe bloquear la carga del GO.
+      void getDoc(doc(firebaseDb, "users", user.uid))
+        .then((snap) => {
+          if (active && snap.exists()) setProfile(snap.data() as JoinerProfile);
+        })
+        .catch(() => {
+          // La autorización real se comprueba en el servidor.
+        });
+
+      // Cargar de nuevo con el token para obtener los datos privados si es miembro.
+      void loadGoData(user);
     });
+
     return () => {
       active = false;
       unsub();
@@ -69,29 +85,56 @@ export default function GoDetailClient({ goId }: { goId: string }) {
   }, [goId]);
 
   const loadGoData = async (user: User | null = authUser) => {
+    const requestId = ++loadRequestId.current;
     setLoading(true);
+    setLoadError("");
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15000);
+
     try {
       const headers: HeadersInit = {};
       if (user) {
-        const token = await user.getIdToken();
+        const token = await Promise.race([
+          user.getIdToken(),
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error("La sesión tardó demasiado en responder.")), 10000)
+          ),
+        ]);
         headers.Authorization = `Bearer ${token}`;
       }
-      const res = await fetch(`/api/gos/${goId}`, {
+
+      const res = await fetch(`/api/gos/${encodeURIComponent(goId)}`, {
         cache: "no-store",
         headers,
+        signal: controller.signal,
       });
-      if (res.ok) {
-        const data = await res.json();
-        setGo(data.go);
-        setGoClaims(data.claims || []);
-      } else {
-        setGo(null);
-        setGoClaims([]);
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `No se pudo cargar el GO (${res.status}).`);
       }
+      if (!data.go) {
+        throw new Error("La respuesta del servidor no contiene los datos del GO.");
+      }
+
+      if (requestId !== loadRequestId.current) return;
+      setGo(data.go);
+      setGoClaims(Array.isArray(data.claims) ? data.claims : []);
+    } catch (error: any) {
+      if (requestId !== loadRequestId.current) return;
+      setGo(null);
+      setGoClaims([]);
+      setLoadError(
+        error?.name === "AbortError"
+          ? "La carga tardó demasiado. Comprueba tu conexión e inténtalo nuevamente."
+          : String(error?.message || "No se pudo cargar el Group Order.")
+      );
     } finally {
-      setLoading(false);
+      clearTimeout(timeout);
+      if (requestId === loadRequestId.current) setLoading(false);
     }
   };
+
   const handleClaimSlot = async (itemId: string) => {
     if (!authUser) {
       setFeedback("Inicia sesión en Joiner Desk para reclamar un slot.");
@@ -159,8 +202,18 @@ export default function GoDetailClient({ goId }: { goId: string }) {
   if (!go) {
     return (
       <div className="max-w-4xl mx-auto px-6 py-24 text-center space-y-4">
-        <h1 className="text-2xl font-extrabold">Group Order no encontrado</h1>
-        <Link href="/gos" className="underline text-xs font-bold">
+        <h1 className="text-2xl font-extrabold">
+          {loadError ? "No se pudo cargar el Group Order" : "Group Order no encontrado"}
+        </h1>
+        {loadError && <p className="text-sm text-[#777777]">{loadError}</p>}
+        <button
+          type="button"
+          onClick={() => void loadGoData()}
+          className="inline-flex items-center justify-center border border-[#e5e5e5] px-5 py-2 text-xs font-bold"
+        >
+          Intentar nuevamente
+        </button>
+        <Link href="/gos" className="block underline text-xs font-bold">
           ← Volver a Group Orders
         </Link>
       </div>
@@ -637,3 +690,4 @@ export default function GoDetailClient({ goId }: { goId: string }) {
     </div>
   );
 }
+
