@@ -32,14 +32,35 @@ import {
 } from "lucide-react";
 
 interface Props {
-  users: JoinerProfile[];
-  claims: ClaimRecord[];
-  payments: PaymentRecord[];
-  shipments: ShipmentRequest[];
+  users?: JoinerProfile[];
+  claims?: ClaimRecord[];
+  payments?: PaymentRecord[];
+  shipments?: ShipmentRequest[];
   gos?: any[];
   selectedUserId: string | null;
   onSelectUser: (uid: string | null) => void;
   onAddLateFee: (uid: string, amount: number) => Promise<void>;
+}
+
+function safeStr(val: unknown, fallback = ""): string {
+  if (val === null || val === undefined) return fallback;
+  return String(val);
+}
+
+function safeNum(val: unknown, fallback = 0): number {
+  const n = Number(val);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function safeFormatDate(val: unknown, fallback = "Reciente"): string {
+  if (!val) return fallback;
+  const d = new Date(String(val));
+  if (Number.isNaN(d.getTime())) return fallback;
+  return d.toLocaleDateString("es-EC", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
 }
 
 function parseClaimDetails(c: ClaimRecord): {
@@ -47,11 +68,10 @@ function parseClaimDetails(c: ClaimRecord): {
   memberName: string;
   claimOption: string;
 } {
-  const anyClaim = c as any;
-  const rawTitle = String(c.itemTitle || "").trim();
+  const anyClaim = (c || {}) as any;
+  const rawTitle = safeStr(anyClaim.itemTitle || anyClaim.title).trim();
 
-  // 1. Intentar leer integrante desde campos explícitos del claim
-  let memberName = String(
+  let memberName = safeStr(
     anyClaim.member ||
       anyClaim.idol ||
       anyClaim.integrante ||
@@ -60,7 +80,7 @@ function parseClaimDetails(c: ClaimRecord): {
       ""
   ).trim();
 
-  let claimOption = String(
+  let claimOption = safeStr(
     anyClaim.option ||
       anyClaim.optionLabel ||
       anyClaim.variant ||
@@ -68,8 +88,10 @@ function parseClaimDetails(c: ClaimRecord): {
       ""
   ).trim();
 
-  // 2. Parsear títulos tipo: "OLIVE YOUNG POB [ THE SIN: PARALLEL WORLD ] — Sunoo (SOLO POB)"
-  const dashParts = rawTitle.split(/\s+[—–-]\s+/).map((p) => p.trim()).filter(Boolean);
+  const dashParts = rawTitle
+    .split(/\s+[—–-]\s+/)
+    .map((p) => p.trim())
+    .filter(Boolean);
   const goPart = dashParts[0] || rawTitle;
   const rightSide = dashParts.slice(1).join(" — ");
 
@@ -83,15 +105,16 @@ function parseClaimDetails(c: ClaimRecord): {
     }
   }
 
-  // 3. Si aún no hay integrante pero hay paréntesis en el título
   if (!memberName) {
     const fallbackParen = rawTitle.match(/\(([^)]+)\)/);
-    if (fallbackParen && fallbackParen[1].toUpperCase() !== claimOption.toUpperCase()) {
+    if (
+      fallbackParen &&
+      fallbackParen[1].toUpperCase() !== claimOption.toUpperCase()
+    ) {
       memberName = fallbackParen[1].trim();
     }
   }
 
-  // 4. Si en la vista antigua decía "SOLO POB" como claimOption pero memberName estaba vacío
   if (!claimOption && rightSide) {
     claimOption = rightSide;
   }
@@ -99,28 +122,34 @@ function parseClaimDetails(c: ClaimRecord): {
   return {
     goDisplayTitle: goPart || rawTitle || "GROUP ORDER",
     memberName,
-    claimOption: claimOption || rawTitle,
+    claimOption: claimOption || rawTitle || "Ítem",
   };
 }
 
 export default function AdminJoinerCRM({
-  users,
-  claims,
-  payments,
-  shipments,
+  users = [],
+  claims = [],
+  payments = [],
+  shipments = [],
   gos: gosProp,
   selectedUserId,
   onSelectUser,
   onAddLateFee,
 }: Props) {
+  const safeUsers = Array.isArray(users) ? users : [];
+  const safeClaims = Array.isArray(claims) ? claims : [];
+  const safePayments = Array.isArray(payments) ? payments : [];
+  const safeShipments = Array.isArray(shipments) ? shipments : [];
+
   const [searchQuery, setSearchQuery] = useState("");
   const [filterDebt, setFilterDebt] = useState<"all" | "debt" | "clear">("all");
 
-  // Estados internos del expediente
   const [profileTab, setProfileTab] = useState<
     "resumen" | "gos" | "tienda" | "finanzas" | "pagos" | "envios"
   >("gos");
-  const [statusPill, setStatusPill] = useState<"all" | "pending" | "partial" | "paid">("all");
+  const [statusPill, setStatusPill] = useState<
+    "all" | "pending" | "partial" | "paid"
+  >("all");
   const [goSearch, setGoSearch] = useState("");
   const [editingNote, setEditingNote] = useState(false);
   const [noteText, setNoteText] = useState("");
@@ -135,7 +164,9 @@ export default function AdminJoinerCRM({
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (!active || !data) return;
-        const list = Array.isArray(data) ? data : data.gos || data.items || [];
+        const list = Array.isArray(data)
+          ? data
+          : data.gos || data.items || [];
         if (Array.isArray(list)) setFetchedGos(list);
       })
       .catch(() => {});
@@ -144,11 +175,19 @@ export default function AdminJoinerCRM({
     };
   }, [gosProp]);
 
-  const allGos = gosProp && gosProp.length > 0 ? gosProp : fetchedGos;
+  const allGos =
+    gosProp && gosProp.length > 0
+      ? gosProp
+      : Array.isArray(fetchedGos)
+      ? fetchedGos
+      : [];
 
-  const resolveGoCoverImage = (c: ClaimRecord, goDisplayTitle: string): string => {
-    const anyClaim = c as any;
-    const directGoImg = String(
+  const resolveGoCoverImage = (
+    c: ClaimRecord,
+    goDisplayTitle: string
+  ): string => {
+    const anyClaim = (c || {}) as any;
+    const directGoImg = safeStr(
       anyClaim.goImage || anyClaim.goCover || anyClaim.coverImage || ""
     ).trim();
     if (directGoImg) return directGoImg;
@@ -159,12 +198,13 @@ export default function AdminJoinerCRM({
       .toLowerCase();
 
     const matchedGo = allGos.find((g: any) => {
-      const gId = String(g.id || g.goId || "").trim();
-      const gTitle = String(g.title || g.name || g.nombre || "")
+      if (!g) return false;
+      const gId = safeStr(g.id || g.goId || "").trim();
+      const gTitle = safeStr(g.title || g.name || g.nombre || "")
         .trim()
         .toLowerCase();
       return (
-        (c.goId && gId === String(c.goId).trim()) ||
+        (anyClaim.goId && gId && gId === safeStr(anyClaim.goId).trim()) ||
         (gTitle &&
           cleanTitle &&
           (gTitle === cleanTitle ||
@@ -174,7 +214,7 @@ export default function AdminJoinerCRM({
     });
 
     if (matchedGo) {
-      return String(
+      return safeStr(
         matchedGo.coverImage ||
           matchedGo.image ||
           matchedGo.imageUrl ||
@@ -187,45 +227,74 @@ export default function AdminJoinerCRM({
     return "";
   };
 
-  const resolveClaimDisplayImage = (c: ClaimRecord, goDisplayTitle: string): string => {
-    const anyClaim = c as any;
-    const personalImg = String(
-      c.itemImage || anyClaim.image || anyClaim.photo || ""
+  const resolveClaimDisplayImage = (
+    c: ClaimRecord,
+    goDisplayTitle: string
+  ): string => {
+    const anyClaim = (c || {}) as any;
+    const personalImg = safeStr(
+      anyClaim.itemImage || anyClaim.image || anyClaim.photo || ""
     ).trim();
     const goCover = resolveGoCoverImage(c, goDisplayTitle);
 
-    const personalKey = `personal-${c.id}`;
+    const personalKey = `personal-${safeStr(anyClaim.id)}`;
     if (personalImg && !brokenImages[personalKey]) {
       return personalImg;
     }
     return goCover;
   };
 
-  const enrichedUsers = users.map((u) => {
-    const userClaims = claims.filter(
-      (c) =>
-        c.userId === u.uid ||
-        (u.email && c.joinerCode?.toLowerCase() === u.email.toLowerCase()) ||
-        (u.joinerCode && c.joinerCode?.toLowerCase() === u.joinerCode.toLowerCase())
-    );
-    const goClaims = userClaims.filter((c) => c.source === "go");
-    const shopClaims = userClaims.filter((c) => c.source === "shop");
+  const claimBelongsToUser = (c: ClaimRecord, u: JoinerProfile): boolean => {
+    const anyClaim = (c || {}) as any;
+    const uid = safeStr(u?.uid).trim();
+    const email = safeStr(u?.email).trim().toLowerCase();
+    const code = safeStr(u?.joinerCode).trim().toLowerCase();
+    const name = safeStr(u?.name).trim().toLowerCase();
+
+    const cUid = safeStr(anyClaim.userId || anyClaim.uid).trim();
+    const cEmail = safeStr(anyClaim.userEmail || anyClaim.email)
+      .trim()
+      .toLowerCase();
+    const cCode = safeStr(anyClaim.joinerCode).trim().toLowerCase();
+    const cName = safeStr(anyClaim.joinerName).trim().toLowerCase();
+
+    if (uid && cUid && cUid === uid) return true;
+    if (email && cEmail && cEmail === email) return true;
+    if (code && cCode && cCode === code) return true;
+    if (name && cName && cName === name) return true;
+    return false;
+  };
+
+  const enrichedUsers = safeUsers.filter(Boolean).map((u) => {
+    const userClaims = safeClaims.filter((c) => c && claimBelongsToUser(c, u));
+    const goClaims = userClaims.filter((c) => (c as any).source === "go");
+    const shopClaims = userClaims.filter((c) => (c as any).source === "shop");
 
     const pendingGo = goClaims.reduce(
-      (acc, c) => acc + Math.max(0, Number(c.totalPrice || 0) - Number(c.amountPaid || 0)),
+      (acc, c) =>
+        acc +
+        Math.max(0, safeNum((c as any).totalPrice) - safeNum((c as any).amountPaid)),
       0
     );
     const pendingShop = shopClaims.reduce(
-      (acc, c) => acc + Math.max(0, Number(c.totalPrice || 0) - Number(c.amountPaid || 0)),
+      (acc, c) =>
+        acc +
+        Math.max(0, safeNum((c as any).totalPrice) - safeNum((c as any).amountPaid)),
       0
     );
-    const totalPaid = userClaims.reduce((acc, c) => acc + Number(c.amountPaid || 0), 0);
+    const totalPaid = userClaims.reduce(
+      (acc, c) => acc + safeNum((c as any).amountPaid),
+      0
+    );
+    const lateFees = safeNum((u as any).lateFees);
     const totalCharges =
-      userClaims.reduce((acc, c) => acc + Number(c.totalPrice || 0), 0) + (u.lateFees || 0);
-    const totalDebt = pendingGo + pendingShop + (u.lateFees || 0);
+      userClaims.reduce((acc, c) => acc + safeNum((c as any).totalPrice), 0) +
+      lateFees;
+    const totalDebt = pendingGo + pendingShop + lateFees;
 
     return {
       ...u,
+      lateFees,
       userClaims,
       goClaims,
       shopClaims,
@@ -247,9 +316,9 @@ export default function AdminJoinerCRM({
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
         return (
-          (u.name || "").toLowerCase().includes(q) ||
-          (u.email || "").toLowerCase().includes(q) ||
-          (u.joinerCode || "").toLowerCase().includes(q)
+          safeStr(u.name).toLowerCase().includes(q) ||
+          safeStr(u.email).toLowerCase().includes(q) ||
+          safeStr(u.joinerCode).toLowerCase().includes(q)
         );
       }
       return true;
@@ -257,7 +326,8 @@ export default function AdminJoinerCRM({
     .sort((a, b) => b.totalPaid - a.totalPaid);
 
   const activeUser: any = selectedUserId
-    ? enrichedUsers.find((u) => u.uid === selectedUserId) || null
+    ? enrichedUsers.find((u) => safeStr(u.uid) === safeStr(selectedUserId)) ||
+      null
     : null;
 
   if (!activeUser) {
@@ -267,7 +337,8 @@ export default function AdminJoinerCRM({
           <div>
             <h2 className="text-xl font-extrabold">Joiners &amp; clientes</h2>
             <p className="text-xs text-[#666666]">
-              Selecciona una joiner para abrir su expediente completo en 2 columnas.
+              Selecciona una joiner para abrir su expediente completo en 2
+              columnas.
             </p>
           </div>
           <span className="badge-mint text-[11px] font-bold px-3 py-1 rounded-full flex items-center gap-1">
@@ -297,8 +368,12 @@ export default function AdminJoinerCRM({
                 : "bg-[#f9d8e6]/20 border-[#eaeaea]"
             }`}
           >
-            <p className="text-2xl font-black text-[#7a2648]">{enrichedUsers.length}</p>
-            <p className="text-xs font-bold text-[#555555] mt-0.5">Registrados</p>
+            <p className="text-2xl font-black text-[#7a2648]">
+              {enrichedUsers.length}
+            </p>
+            <p className="text-xs font-bold text-[#555555] mt-0.5">
+              Registrados
+            </p>
           </button>
 
           <button
@@ -310,8 +385,12 @@ export default function AdminJoinerCRM({
                 : "bg-[#fff8e6]/60 border-[#eaeaea]"
             }`}
           >
-            <p className="text-2xl font-black text-[#8a5a00]">{withDebtCount}</p>
-            <p className="text-xs font-bold text-[#555555] mt-0.5">Con deuda</p>
+            <p className="text-2xl font-black text-[#8a5a00]">
+              {withDebtCount}
+            </p>
+            <p className="text-xs font-bold text-[#555555] mt-0.5">
+              Con deuda
+            </p>
           </button>
 
           <button
@@ -330,15 +409,16 @@ export default function AdminJoinerCRM({
 
         <div className="border border-[#eaeaea] divide-y divide-[#f0f0f0] bg-white">
           {filteredDirectory.map((u, idx) => {
-            const initial = (u.name || u.email || "J").charAt(0).toUpperCase();
+            const displayLabel = safeStr(u.name || u.email || "Joiner");
+            const initial = displayLabel.charAt(0).toUpperCase() || "J";
             return (
               <button
-                key={u.uid}
+                key={safeStr(u.uid) || `${displayLabel}-${idx}`}
                 type="button"
                 onClick={() => {
                   setProfileTab("gos");
-                  setNoteText(u.adminNotes || "");
-                  onSelectUser(u.uid);
+                  setNoteText(safeStr((u as any).adminNotes));
+                  onSelectUser(safeStr(u.uid));
                 }}
                 className="w-full p-4 flex items-center justify-between gap-4 hover:bg-[#fafafa] transition-colors text-left"
               >
@@ -349,7 +429,7 @@ export default function AdminJoinerCRM({
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <p className="text-sm font-extrabold text-[#141414] truncate">
-                        {u.name || u.email}
+                        {displayLabel}
                       </p>
                       {idx < 3 && u.totalPaid > 0 && (
                         <span className="badge-pink text-[9px] font-extrabold px-2 py-0.5 rounded-full">
@@ -358,7 +438,7 @@ export default function AdminJoinerCRM({
                       )}
                     </div>
                     <p className="text-[11px] text-[#777777]">
-                      {u.joinerCode} · {u.email}
+                      {safeStr(u.joinerCode)} · {safeStr(u.email)}
                     </p>
                     <p
                       className={`text-[11px] font-bold mt-0.5 ${
@@ -381,26 +461,52 @@ export default function AdminJoinerCRM({
     );
   }
 
-  const userPayments = payments.filter((p) => p.userId === activeUser.uid);
-  const userShipments = shipments.filter((s: any) => s.userId === activeUser.uid);
-
-  // Filtrar items de GO según píldora y buscador
-  const filteredGoClaims = activeUser.goClaims.filter((c: ClaimRecord) => {
-    const pending = Math.max(0, Number(c.totalPrice || 0) - Number(c.amountPaid || 0));
-    if (statusPill === "pending" && Number(c.amountPaid || 0) > 0) return false;
-    if (statusPill === "partial" && (Number(c.amountPaid || 0) <= 0 || pending <= 0)) return false;
-    if (statusPill === "paid" && pending > 0) return false;
-    if (goSearch.trim()) {
-      const q = goSearch.toLowerCase();
-      const parsed = parseClaimDetails(c);
-      const matchesTitle = c.itemTitle.toLowerCase().includes(q);
-      const matchesMember = parsed.memberName.toLowerCase().includes(q);
-      if (!matchesTitle && !matchesMember) return false;
-    }
-    return true;
+  const userPayments = safePayments.filter((p: any) => {
+    if (!p) return false;
+    const pUid = safeStr(p.userId || p.uid).trim();
+    const pEmail = safeStr(p.userEmail || p.email).trim().toLowerCase();
+    return (
+      (activeUser.uid && pUid && pUid === safeStr(activeUser.uid).trim()) ||
+      (activeUser.email &&
+        pEmail &&
+        pEmail === safeStr(activeUser.email).trim().toLowerCase())
+    );
   });
 
-  // Agrupar por GO conservando portada general del GO
+  const userShipments = safeShipments.filter((s: any) => {
+    if (!s) return false;
+    const sUid = safeStr(s.userId || s.uid).trim();
+    const sEmail = safeStr(s.userEmail || s.email).trim().toLowerCase();
+    return (
+      (activeUser.uid && sUid && sUid === safeStr(activeUser.uid).trim()) ||
+      (activeUser.email &&
+        sEmail &&
+        sEmail === safeStr(activeUser.email).trim().toLowerCase())
+    );
+  });
+
+  const filteredGoClaims = (activeUser.goClaims || []).filter(
+    (c: ClaimRecord) => {
+      if (!c) return false;
+      const total = safeNum((c as any).totalPrice);
+      const paid = safeNum((c as any).amountPaid);
+      const pending = Math.max(0, total - paid);
+      if (statusPill === "pending" && paid > 0) return false;
+      if (statusPill === "partial" && (paid <= 0 || pending <= 0)) return false;
+      if (statusPill === "paid" && pending > 0) return false;
+      if (goSearch.trim()) {
+        const q = goSearch.toLowerCase();
+        const parsed = parseClaimDetails(c);
+        const matchesTitle = safeStr((c as any).itemTitle)
+          .toLowerCase()
+          .includes(q);
+        const matchesMember = parsed.memberName.toLowerCase().includes(q);
+        if (!matchesTitle && !matchesMember) return false;
+      }
+      return true;
+    }
+  );
+
   const goGroupsMap = new Map<
     string,
     { title: string; coverImage: string; items: ClaimRecord[] }
@@ -408,7 +514,7 @@ export default function AdminJoinerCRM({
   filteredGoClaims.forEach((c: ClaimRecord) => {
     const parsed = parseClaimDetails(c);
     const title = `GO: ${parsed.goDisplayTitle}`;
-    const key = c.goId || title;
+    const key = safeStr((c as any).goId) || title;
     const coverImage = resolveGoCoverImage(c, parsed.goDisplayTitle);
     if (!goGroupsMap.has(key)) {
       goGroupsMap.set(key, { title, coverImage, items: [] });
@@ -423,12 +529,14 @@ export default function AdminJoinerCRM({
 
   const handleSaveNote = async () => {
     try {
-      await updateDoc(doc(firebaseDb, "users", activeUser.uid), {
+      await updateDoc(doc(firebaseDb, "users", safeStr(activeUser.uid)), {
         adminNotes: noteText.trim(),
       });
     } catch {}
     setEditingNote(false);
   };
+
+  const activeName = safeStr(activeUser.name || activeUser.email || "Joiner");
 
   return (
     <div className="space-y-5">
@@ -442,7 +550,7 @@ export default function AdminJoinerCRM({
           <span>Joiners</span>
         </button>
         <span>/</span>
-        <span className="font-extrabold text-[#141414]">{activeUser.name}</span>
+        <span className="font-extrabold text-[#141414]">{activeName}</span>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -450,31 +558,26 @@ export default function AdminJoinerCRM({
           <div className="border border-[#eaeaea] bg-white p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-4">
               <div className="w-16 h-16 rounded-full bg-[#f9d8e6] border-2 border-[#e89bb9] text-[#7a2648] font-black text-2xl flex items-center justify-center flex-shrink-0">
-                {(activeUser.name || "J").charAt(0).toUpperCase()}
+                {activeName.charAt(0).toUpperCase() || "J"}
               </div>
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="text-xl font-extrabold">{activeUser.name} ♡</h2>
+                  <h2 className="text-xl font-extrabold">{activeName} ♡</h2>
                   <span className="badge-mint text-[10px] font-bold px-2.5 py-0.5 rounded-full">
                     Cuenta activa
                   </span>
                 </div>
-                <p className="text-xs text-[#666666] font-bold">ID: {activeUser.joinerCode}</p>
+                <p className="text-xs text-[#666666] font-bold">
+                  ID: {safeStr(activeUser.joinerCode)}
+                </p>
                 <p className="text-xs text-[#666666] flex items-center gap-1.5">
                   <Mail className="w-3.5 h-3.5 text-[#888888]" />
-                  <span>{activeUser.email || "Sin correo"}</span>
+                  <span>{safeStr(activeUser.email) || "Sin correo"}</span>
                 </p>
                 <p className="text-xs text-[#666666] flex items-center gap-1.5">
                   <Calendar className="w-3.5 h-3.5 text-[#888888]" />
                   <span>
-                    Registrada:{" "}
-                    {activeUser.createdAt
-                      ? new Date(activeUser.createdAt).toLocaleDateString("es-EC", {
-                          day: "2-digit",
-                          month: "short",
-                          year: "numeric",
-                        })
-                      : "Reciente"}
+                    Registrada: {safeFormatDate(activeUser.createdAt)}
                   </span>
                 </p>
               </div>
@@ -485,7 +588,7 @@ export default function AdminJoinerCRM({
                 Deuda total (GOs + Shop)
               </p>
               <p className="text-2xl font-black text-[#141414] mt-1">
-                ${activeUser.totalDebt.toFixed(2)} USD
+                ${safeNum(activeUser.totalDebt).toFixed(2)} USD
               </p>
             </div>
           </div>
@@ -493,11 +596,27 @@ export default function AdminJoinerCRM({
           <div className="flex items-center gap-2 overflow-x-auto border-b border-[#eaeaea] pb-2 text-xs">
             {[
               { id: "resumen", label: "Resumen", icon: LayoutGrid },
-              { id: "gos", label: `GOs (${activeUser.goClaims.length})`, icon: Users },
-              { id: "tienda", label: `Tienda (${activeUser.shopClaims.length})`, icon: ShoppingBag },
+              {
+                id: "gos",
+                label: `GOs (${(activeUser.goClaims || []).length})`,
+                icon: Users,
+              },
+              {
+                id: "tienda",
+                label: `Tienda (${(activeUser.shopClaims || []).length})`,
+                icon: ShoppingBag,
+              },
               { id: "finanzas", label: "Finanzas", icon: Wallet },
-              { id: "pagos", label: `Pagos (${userPayments.length})`, icon: Receipt },
-              { id: "envios", label: `Envíos (${userShipments.length})`, icon: Truck },
+              {
+                id: "pagos",
+                label: `Pagos (${userPayments.length})`,
+                icon: Receipt,
+              },
+              {
+                id: "envios",
+                label: `Envíos (${userShipments.length})`,
+                icon: Truck,
+              },
             ].map((t) => {
               const Icon = t.icon;
               const active = profileTab === t.id;
@@ -524,7 +643,10 @@ export default function AdminJoinerCRM({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 overflow-x-auto">
                   {[
-                    { id: "all", label: `Todos (${activeUser.goClaims.length})` },
+                    {
+                      id: "all",
+                      label: `Todos (${(activeUser.goClaims || []).length})`,
+                    },
                     { id: "pending", label: "Pendientes" },
                     { id: "partial", label: "Parciales" },
                     { id: "paid", label: "Pagados" },
@@ -563,10 +685,18 @@ export default function AdminJoinerCRM({
               ) : (
                 groupedGos.map((g, i) => {
                   const gPending = g.items.reduce(
-                    (a, b) => a + Math.max(0, Number(b.totalPrice || 0) - Number(b.amountPaid || 0)),
+                    (a, b) =>
+                      a +
+                      Math.max(
+                        0,
+                        safeNum((b as any).totalPrice) -
+                          safeNum((b as any).amountPaid)
+                      ),
                     0
                   );
-                  const headerCoverBroken = Boolean(brokenImages[`go-header-${i}`]);
+                  const headerCoverBroken = Boolean(
+                    brokenImages[`go-header-${i}`]
+                  );
 
                   return (
                     <div key={i} className="border border-[#eaeaea] bg-white">
@@ -603,17 +733,20 @@ export default function AdminJoinerCRM({
 
                       <div className="divide-y divide-[#f2f2f2]">
                         {g.items.map((it) => {
-                          const total = Number(it.totalPrice || 0);
-                          const paid = Number(it.amountPaid || 0);
+                          const total = safeNum((it as any).totalPrice);
+                          const paid = safeNum((it as any).amountPaid);
                           const pending = Math.max(0, total - paid);
                           const parsed = parseClaimDetails(it);
-                          const displayImg = resolveClaimDisplayImage(it, parsed.goDisplayTitle);
-                          const rowImgKey = `row-img-${it.id}`;
+                          const displayImg = resolveClaimDisplayImage(
+                            it,
+                            parsed.goDisplayTitle
+                          );
+                          const rowImgKey = `row-img-${safeStr((it as any).id)}`;
                           const isRowImgBroken = Boolean(brokenImages[rowImgKey]);
 
                           return (
                             <div
-                              key={it.id}
+                              key={safeStr((it as any).id)}
                               className="p-3.5 flex items-center justify-between gap-3 text-xs"
                             >
                               <div className="flex items-center gap-3 min-w-0">
@@ -624,7 +757,8 @@ export default function AdminJoinerCRM({
                                     onError={() =>
                                       setBrokenImages((prev) => ({
                                         ...prev,
-                                        [`personal-${it.id}`]: true,
+                                        [`personal-${safeStr((it as any).id)}`]:
+                                          true,
                                         [rowImgKey]: true,
                                       }))
                                     }
@@ -650,7 +784,7 @@ export default function AdminJoinerCRM({
 
                                   {!parsed.memberName && (
                                     <p className="text-[11px] font-bold text-[#7a2648] truncate mt-0.5">
-                                      {it.itemTitle}
+                                      {safeStr((it as any).itemTitle)}
                                     </p>
                                   )}
 
@@ -659,7 +793,8 @@ export default function AdminJoinerCRM({
                                       GO
                                     </span>
                                     <span className="text-[10px] text-[#777777]">
-                                      Abonado: ${paid.toFixed(2)} de ${total.toFixed(2)}
+                                      Abonado: ${paid.toFixed(2)} de $
+                                      {total.toFixed(2)}
                                     </span>
                                   </div>
                                 </div>
@@ -667,8 +802,12 @@ export default function AdminJoinerCRM({
 
                               <div className="flex items-center gap-3 flex-shrink-0">
                                 <div className="text-right">
-                                  <p className="font-extrabold">${total.toFixed(2)} USD</p>
-                                  <p className="text-[10px] text-[#888888]">x1</p>
+                                  <p className="font-extrabold">
+                                    ${total.toFixed(2)} USD
+                                  </p>
+                                  <p className="text-[10px] text-[#888888]">
+                                    x1
+                                  </p>
                                 </div>
                                 <span
                                   className={`text-[10px] font-bold px-2.5 py-1 rounded-full ${
@@ -702,7 +841,11 @@ export default function AdminJoinerCRM({
                 <span className="font-extrabold">
                   Total: $
                   {filteredGoClaims
-                    .reduce((a: number, b: ClaimRecord) => a + Number(b.totalPrice || 0), 0)
+                    .reduce(
+                      (a: number, b: ClaimRecord) =>
+                        a + safeNum((b as any).totalPrice),
+                      0
+                    )
                     .toFixed(2)}{" "}
                   USD
                 </span>
@@ -711,7 +854,12 @@ export default function AdminJoinerCRM({
                   {filteredGoClaims
                     .reduce(
                       (a: number, b: ClaimRecord) =>
-                        a + Math.max(0, Number(b.totalPrice || 0) - Number(b.amountPaid || 0)),
+                        a +
+                        Math.max(
+                          0,
+                          safeNum((b as any).totalPrice) -
+                            safeNum((b as any).amountPaid)
+                        ),
                       0
                     )
                     .toFixed(2)}{" "}
@@ -723,16 +871,21 @@ export default function AdminJoinerCRM({
 
           {profileTab === "resumen" && (
             <div className="border border-[#eaeaea] bg-white p-6 space-y-4 text-xs">
-              <h3 className="text-sm font-extrabold">Ficha de contacto y recargos</h3>
+              <h3 className="text-sm font-extrabold">
+                Ficha de contacto y recargos
+              </h3>
               <ul className="space-y-2 text-[#333333]">
                 <li>
-                  • <strong>WhatsApp:</strong> {activeUser.whatsapp || "No registrado"}
+                  - <strong>WhatsApp:</strong>{" "}
+                  {safeStr(activeUser.whatsapp) || "No registrado"}
                 </li>
                 <li>
-                  • <strong>Correo:</strong> {activeUser.email || "No registrado"}
+                  - <strong>Correo:</strong>{" "}
+                  {safeStr(activeUser.email) || "No registrado"}
                 </li>
                 <li>
-                  • <strong>Recargos por atraso:</strong> ${(activeUser.lateFees || 0).toFixed(2)}
+                  - <strong>Recargos por atraso:</strong> $
+                  {safeNum(activeUser.lateFees).toFixed(2)}
                 </li>
               </ul>
               <div className="border-t border-[#eaeaea] pt-4 flex items-center gap-2">
@@ -748,7 +901,7 @@ export default function AdminJoinerCRM({
                   type="button"
                   onClick={async () => {
                     if (!feeInput) return;
-                    await onAddLateFee(activeUser.uid, Number(feeInput));
+                    await onAddLateFee(safeStr(activeUser.uid), Number(feeInput));
                     setFeeInput("");
                   }}
                   className="bg-[#141414] text-white px-3.5 py-1.5 font-bold flex items-center gap-1"
@@ -762,20 +915,25 @@ export default function AdminJoinerCRM({
 
           {profileTab === "tienda" && (
             <div className="border border-[#eaeaea] bg-white divide-y divide-[#f0f0f0] text-xs">
-              {activeUser.shopClaims.length === 0 ? (
-                <p className="p-10 text-center text-[#888888]">Sin compras en Tienda.</p>
+              {(activeUser.shopClaims || []).length === 0 ? (
+                <p className="p-10 text-center text-[#888888]">
+                  Sin compras en Tienda.
+                </p>
               ) : (
-                activeUser.shopClaims.map((it: ClaimRecord) => {
-                  const total = Number(it.totalPrice || 0);
-                  const paid = Number(it.amountPaid || 0);
+                (activeUser.shopClaims || []).map((it: ClaimRecord) => {
+                  const total = safeNum((it as any).totalPrice);
+                  const paid = safeNum((it as any).amountPaid);
                   const pending = Math.max(0, total - paid);
                   return (
-                    <div key={it.id} className="p-4 flex items-center justify-between gap-3">
+                    <div
+                      key={safeStr((it as any).id)}
+                      className="p-4 flex items-center justify-between gap-3"
+                    >
                       <div className="flex items-center gap-3 min-w-0">
-                        {it.itemImage ? (
+                        {(it as any).itemImage ? (
                           <img
-                            src={it.itemImage}
-                            alt={it.itemTitle}
+                            src={(it as any).itemImage}
+                            alt={safeStr((it as any).itemTitle)}
                             className="w-10 h-12 object-contain border border-[#eaeaea] bg-[#fafafa]"
                           />
                         ) : (
@@ -784,14 +942,18 @@ export default function AdminJoinerCRM({
                           </div>
                         )}
                         <div className="min-w-0">
-                          <p className="font-bold truncate">{it.itemTitle}</p>
+                          <p className="font-bold truncate">
+                            {safeStr((it as any).itemTitle)}
+                          </p>
                           <p className="text-[11px] text-[#777777]">
                             Abonado: ${paid.toFixed(2)} de ${total.toFixed(2)}
                           </p>
                         </div>
                       </div>
                       <div className="flex items-center gap-2.5 flex-shrink-0">
-                        <span className="font-extrabold">${total.toFixed(2)} USD</span>
+                        <span className="font-extrabold">
+                          ${total.toFixed(2)} USD
+                        </span>
                         <span
                           className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full ${
                             pending <= 0
@@ -801,7 +963,11 @@ export default function AdminJoinerCRM({
                               : "bg-[#f9d8e6] text-[#7a2648]"
                           }`}
                         >
-                          {pending <= 0 ? "Pagado" : paid > 0 ? "Parcial" : "Sin pagar"}
+                          {pending <= 0
+                            ? "Pagado"
+                            : paid > 0
+                            ? "Parcial"
+                            : "Sin pagar"}
                         </span>
                       </div>
                     </div>
@@ -813,23 +979,31 @@ export default function AdminJoinerCRM({
 
           {profileTab === "finanzas" && (
             <div className="border border-[#eaeaea] bg-white p-6 space-y-3 text-xs">
-              <h3 className="text-sm font-extrabold">Desglose financiero consolidado</h3>
+              <h3 className="text-sm font-extrabold">
+                Desglose financiero consolidado
+              </h3>
               <div className="divide-y divide-[#f0f0f0] border border-[#eaeaea] px-4">
                 <div className="py-3 flex justify-between">
                   <span>Pendiente en Group Orders</span>
-                  <span className="font-bold">${activeUser.pendingGo.toFixed(2)}</span>
+                  <span className="font-bold">
+                    ${safeNum(activeUser.pendingGo).toFixed(2)}
+                  </span>
                 </div>
                 <div className="py-3 flex justify-between">
                   <span>Pendiente en Tienda (Shop)</span>
-                  <span className="font-bold">${activeUser.pendingShop.toFixed(2)}</span>
+                  <span className="font-bold">
+                    ${safeNum(activeUser.pendingShop).toFixed(2)}
+                  </span>
                 </div>
                 <div className="py-3 flex justify-between">
                   <span>Recargos acumulados</span>
-                  <span className="font-bold">${(activeUser.lateFees || 0).toFixed(2)}</span>
+                  <span className="font-bold">
+                    ${safeNum(activeUser.lateFees).toFixed(2)}
+                  </span>
                 </div>
                 <div className="py-3 flex justify-between font-black text-sm text-[#7a2648]">
                   <span>Deuda Total</span>
-                  <span>${activeUser.totalDebt.toFixed(2)} USD</span>
+                  <span>${safeNum(activeUser.totalDebt).toFixed(2)} USD</span>
                 </div>
               </div>
             </div>
@@ -838,18 +1012,25 @@ export default function AdminJoinerCRM({
           {profileTab === "pagos" && (
             <div className="border border-[#eaeaea] bg-white divide-y divide-[#f0f0f0] text-xs">
               {userPayments.length === 0 ? (
-                <p className="p-10 text-center text-[#888888]">Sin comprobantes enviados.</p>
+                <p className="p-10 text-center text-[#888888]">
+                  Sin comprobantes enviados.
+                </p>
               ) : (
-                userPayments.map((p) => (
-                  <div key={p.id} className="p-4 flex items-center justify-between">
+                userPayments.map((p: any) => (
+                  <div
+                    key={safeStr(p.id)}
+                    className="p-4 flex items-center justify-between"
+                  >
                     <div>
-                      <p className="font-bold">Comprobante #{p.receiptNumber}</p>
+                      <p className="font-bold">
+                        Comprobante #{safeStr(p.receiptNumber)}
+                      </p>
                       <p className="text-[11px] text-[#777777]">
-                        {new Date(p.createdAt).toLocaleDateString("es-EC")} · {p.status}
+                        {safeFormatDate(p.createdAt, "")} · {safeStr(p.status)}
                       </p>
                     </div>
                     <span className="font-extrabold text-[#1c5946]">
-                      ${Number(p.amount || 0).toFixed(2)} USD
+                      ${safeNum(p.amount).toFixed(2)} USD
                     </span>
                   </div>
                 ))
@@ -860,18 +1041,26 @@ export default function AdminJoinerCRM({
           {profileTab === "envios" && (
             <div className="border border-[#eaeaea] bg-white divide-y divide-[#f0f0f0] text-xs">
               {userShipments.length === 0 ? (
-                <p className="p-10 text-center text-[#888888]">Sin solicitudes de envío.</p>
+                <p className="p-10 text-center text-[#888888]">
+                  Sin solicitudes de envío.
+                </p>
               ) : (
                 userShipments.map((s: any) => (
-                  <div key={s.id} className="p-4 flex items-center justify-between">
+                  <div
+                    key={safeStr(s.id)}
+                    className="p-4 flex items-center justify-between"
+                  >
                     <div>
                       <p className="font-bold">
-                        #ENV-{String(s.id).slice(-3).padStart(3, "0")} · {s.zone || "Ecuador"}
+                        #ENV-{safeStr(s.id).slice(-3).padStart(3, "0")} ·{" "}
+                        {safeStr(s.zone) || "Ecuador"}
                       </p>
-                      <p className="text-[11px] text-[#777777]">{s.address}</p>
+                      <p className="text-[11px] text-[#777777]">
+                        {safeStr(s.address)}
+                      </p>
                     </div>
                     <span className="badge-sky text-[10px] font-bold px-2.5 py-0.5 rounded-full">
-                      {s.status}
+                      {safeStr(s.status)}
                     </span>
                   </div>
                 ))
@@ -884,21 +1073,27 @@ export default function AdminJoinerCRM({
           <div className="border border-[#eaeaea] bg-white p-5 space-y-2.5">
             <div className="flex justify-between">
               <span className="text-[#666666]">GOs (pendiente)</span>
-              <span className="font-extrabold">${activeUser.pendingGo.toFixed(2)}</span>
+              <span className="font-extrabold">
+                ${safeNum(activeUser.pendingGo).toFixed(2)}
+              </span>
             </div>
             <div className="flex justify-between">
               <span className="text-[#666666]">Shop (pendiente)</span>
-              <span className="font-extrabold">${activeUser.pendingShop.toFixed(2)}</span>
+              <span className="font-extrabold">
+                ${safeNum(activeUser.pendingShop).toFixed(2)}
+              </span>
             </div>
             <div className="flex justify-between">
               <span className="text-[#666666]">Total pagado</span>
               <span className="font-extrabold text-[#1c5946]">
-                ${activeUser.totalPaid.toFixed(2)}
+                ${safeNum(activeUser.totalPaid).toFixed(2)}
               </span>
             </div>
             <div className="flex justify-between border-t border-[#f0f0f0] pt-2">
               <span className="font-bold">Total de cargos</span>
-              <span className="font-black">${activeUser.totalCharges.toFixed(2)}</span>
+              <span className="font-black">
+                ${safeNum(activeUser.totalCharges).toFixed(2)}
+              </span>
             </div>
           </div>
 
@@ -915,11 +1110,16 @@ export default function AdminJoinerCRM({
             </div>
 
             {userPayments.length === 0 ? (
-              <p className="text-[11px] text-[#888888]">Aún no registra comprobantes.</p>
+              <p className="text-[11px] text-[#888888]">
+                Aún no registra comprobantes.
+              </p>
             ) : (
               <div className="space-y-2.5">
-                {userPayments.slice(0, 3).map((p) => (
-                  <div key={p.id} className="flex items-center justify-between">
+                {userPayments.slice(0, 3).map((p: any) => (
+                  <div
+                    key={safeStr(p.id)}
+                    className="flex items-center justify-between"
+                  >
                     <div className="flex items-center gap-2">
                       {p.status === "Aprobado" ? (
                         <CheckCircle2 className="w-4 h-4 text-[#68b89e]" />
@@ -931,17 +1131,17 @@ export default function AdminJoinerCRM({
                           p.status === "Aprobado" ? "badge-mint" : "badge-pink"
                         }`}
                       >
-                        {p.status === "Aprobado" ? "Confirmado" : "Por verificar"}
+                        {p.status === "Aprobado"
+                          ? "Confirmado"
+                          : "Por verificar"}
                       </span>
                     </div>
                     <div className="text-right">
-                      <p className="font-extrabold">${Number(p.amount || 0).toFixed(2)} USD</p>
+                      <p className="font-extrabold">
+                        ${safeNum(p.amount).toFixed(2)} USD
+                      </p>
                       <p className="text-[10px] text-[#888888]">
-                        {new Date(p.createdAt).toLocaleDateString("es-EC", {
-                          day: "2-digit",
-                          month: "short",
-                          year: "numeric",
-                        })}
+                        {safeFormatDate(p.createdAt, "")}
                       </p>
                     </div>
                   </div>
@@ -982,7 +1182,7 @@ export default function AdminJoinerCRM({
             ) : (
               <p className="text-[#555555] leading-relaxed">
                 {noteText ||
-                  activeUser.adminNotes ||
+                  safeStr(activeUser.adminNotes) ||
                   "Sin notas internas todavía. Toca el lápiz para agregar preferencias de envío o @IG."}
               </p>
             )}
@@ -994,8 +1194,10 @@ export default function AdminJoinerCRM({
               {activeUser.whatsapp && (
                 <a
                   href={buildWhatsAppUrl(
-                    activeUser.whatsapp,
-                    `Hola ${activeUser.name} (${activeUser.joinerCode}) ♡ Te escribo de hyuneatelier:`
+                    safeStr(activeUser.whatsapp),
+                    `Hola ${activeName} (${safeStr(
+                      activeUser.joinerCode
+                    )}) ♡ Te escribo de hyuneatelier:`
                   )}
                   target="_blank"
                   rel="noopener noreferrer"
