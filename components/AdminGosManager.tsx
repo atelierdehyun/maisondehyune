@@ -51,6 +51,22 @@ const GO_STAGES = [
   { key: "Guardado", label: "Guardado" },
 ];
 
+function normalizeGoStatus(rawStatus: any): string {
+  const st = String(rawStatus || "Abierto").trim();
+  if (st === "Guardado" || st === "Guardados" || st === "Archivado") {
+    return "Guardado";
+  }
+  if (st === "Cancelado" || st === "Cancelados") {
+    return "Cancelado";
+  }
+  return st || "Abierto";
+}
+
+function isHiddenFromMainList(rawStatus: any): boolean {
+  const norm = normalizeGoStatus(rawStatus);
+  return norm === "Guardado" || norm === "Cancelado";
+}
+
 function toDatetimeLocalValue(iso?: string): string {
   if (!iso) return "";
   const d = new Date(iso);
@@ -103,6 +119,9 @@ export default function AdminGosManager({
     "resumen" | "claims" | "editar" | "updates"
   >("resumen");
   const [feedback, setFeedback] = useState("");
+  const [localStatusOverrides, setLocalStatusOverrides] = useState<
+    Record<string, string>
+  >({});
 
   const [editingNote, setEditingNote] = useState(false);
   const [adminNote, setAdminNote] = useState("");
@@ -131,25 +150,49 @@ export default function AdminGosManager({
   const [editVariants, setEditVariants] = useState<VariantDraft[]>([]);
   const [savingEdit, setSavingEdit] = useState(false);
 
+  const getEffectiveStatus = (go: any): string => {
+    if (localStatusOverrides[go.id]) {
+      return normalizeGoStatus(localStatusOverrides[go.id]);
+    }
+    return normalizeGoStatus(go.status ?? go.estado);
+  };
+
   const uniqueGroups = Array.from(
     new Set(
       gos
-        .filter((g) => (g.status as string) !== "Guardado")
+        .filter((g) => !isHiddenFromMainList(getEffectiveStatus(g)))
         .map((g) => (g.group || "OTROS GRUPOS").trim().toUpperCase())
     )
   ).sort((a, b) => a.localeCompare(b));
 
-  const visibleBaseGos = gos.filter((g) => (g.status as string) !== "Guardado");
-  const activeCount = gos.filter((g) => g.status === "Abierto").length;
-  const closingCount = gos.filter((g) => g.status === "Cerrado").length;
-  const buyingCount = gos.filter((g) => g.status === "Comprado en Corea").length;
-  const transitCount = gos.filter((g) => g.status === "En camino a Ecuador").length;
-  const receivedCount = gos.filter((g) => g.status === "En bodega Ecuador").length;
-  const savedCount = gos.filter((g) => (g.status as string) === "Guardado").length;
+  const visibleBaseGos = gos.filter(
+    (g) => !isHiddenFromMainList(getEffectiveStatus(g))
+  );
+  const activeCount = gos.filter(
+    (g) => getEffectiveStatus(g) === "Abierto"
+  ).length;
+  const closingCount = gos.filter(
+    (g) => getEffectiveStatus(g) === "Cerrado"
+  ).length;
+  const buyingCount = gos.filter(
+    (g) => getEffectiveStatus(g) === "Comprado en Corea"
+  ).length;
+  const transitCount = gos.filter(
+    (g) => getEffectiveStatus(g) === "En camino a Ecuador"
+  ).length;
+  const receivedCount = gos.filter(
+    (g) => getEffectiveStatus(g) === "En bodega Ecuador"
+  ).length;
+  const savedCount = gos.filter(
+    (g) => getEffectiveStatus(g) === "Guardado"
+  ).length;
+  const cancelledCount = gos.filter(
+    (g) => getEffectiveStatus(g) === "Cancelado"
+  ).length;
 
   const filteredGos = gos.filter((g) => {
-    const st = (g.status as string) || "Abierto";
-    if (statusFilter === "Todos" && st === "Guardado") return false;
+    const st = getEffectiveStatus(g);
+    if (statusFilter === "Todos" && isHiddenFromMainList(st)) return false;
     if (statusFilter !== "Todos" && st !== statusFilter) return false;
 
     const normalizedGrp = (g.group || "OTROS GRUPOS").trim().toUpperCase();
@@ -167,6 +210,7 @@ export default function AdminGosManager({
 
   const currentGo: any =
     filteredGos.find((g) => g.id === selectedGoId) || filteredGos[0] || null;
+  const currentGoStatus = currentGo ? getEffectiveStatus(currentGo) : "";
 
   const currentGoClaims = currentGo
     ? claims.filter(
@@ -259,29 +303,61 @@ export default function AdminGosManager({
   }, [currentGo?.id, claims.length]);
 
   const uniqueJoinersCount = new Set(currentGoClaims.map((c) => c.userId)).size;
-  const goTotalUsd = currentGoClaims.reduce((s, c) => s + Number(c.totalPrice || 0), 0);
-  const goPaidUsd = currentGoClaims.reduce((s, c) => s + Number(c.amountPaid || 0), 0);
+  const goTotalUsd = currentGoClaims.reduce(
+    (s, c) => s + Number(c.totalPrice || 0),
+    0
+  );
+  const goPaidUsd = currentGoClaims.reduce(
+    (s, c) => s + Number(c.amountPaid || 0),
+    0
+  );
   const goPendingUsd = Math.max(0, goTotalUsd - goPaidUsd);
   const goPaidPct =
     goTotalUsd > 0 ? Math.min(100, Math.round((goPaidUsd / goTotalUsd) * 100)) : 0;
 
   const handleStatusChange = async (newStatus: string) => {
     if (!currentGo) return;
+    const normalized = normalizeGoStatus(newStatus);
+
+    setLocalStatusOverrides((prev) => ({
+      ...prev,
+      [currentGo.id]: normalized,
+    }));
+
     try {
       await updateDoc(doc(firebaseDb, "group_orders", currentGo.id), {
-        status: newStatus,
+        status: normalized,
+        estado: normalized,
       });
     } catch {}
+
     try {
       await updateDoc(doc(firebaseDb, "gos", currentGo.id), {
-        status: newStatus,
-        estado: newStatus,
+        status: normalized,
+        estado: normalized,
       });
     } catch {}
+
+    try {
+      const token = await firebaseAuth.currentUser?.getIdToken().catch(() => undefined);
+      if (token) {
+        await fetch(`/api/gos/${currentGo.id}`, {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ status: normalized, estado: normalized }),
+        }).catch(() => {});
+      }
+    } catch {}
+
     setFeedback(
-      newStatus === "Guardado"
-        ? "GO archivado en Guardados (ya no aparece en la lista activa) ♡"
-        : `Estado actualizado a "${newStatus}" ♡`
+      normalized === "Guardado"
+        ? "GO marcado como Guardado (oculto de la lista principal) ♡"
+        : normalized === "Cancelado"
+        ? "GO marcado como Cancelado (oculto de la lista principal) ♡"
+        : `Estado actualizado a "${normalized}" ♡`
     );
     await onRefresh();
   };
@@ -348,7 +424,10 @@ export default function AdminGosManager({
       await Promise.all(
         currentGoClaims.map(async (c: any) => {
           if (!c.id) return;
-          const claimOpt = extractOptionFromClaim(c, currentGo.title || "").toLowerCase();
+          const claimOpt = extractOptionFromClaim(
+            c,
+            currentGo.title || ""
+          ).toLowerCase();
           const matchedOption = formattedItems.find(
             (it) =>
               it.label.toLowerCase() === claimOpt ||
@@ -357,7 +436,8 @@ export default function AdminGosManager({
           );
 
           const resolvedImg = matchedOption?.image || cleanCover;
-          const resolvedMember = matchedOption?.label || extractOptionFromClaim(c, cleanTitle);
+          const resolvedMember =
+            matchedOption?.label || extractOptionFromClaim(c, cleanTitle);
 
           const claimUpdates: Record<string, any> = {
             goTitle: cleanTitle,
@@ -386,7 +466,9 @@ export default function AdminGosManager({
         })
       );
 
-      setFeedback("¡Opciones, fotos y stock del GO guardados y sincronizados con los claims ♡!");
+      setFeedback(
+        "¡Opciones, fotos y stock del GO guardados y sincronizados con los claims ♡!"
+      );
       await onRefresh();
     } finally {
       setSavingEdit(false);
@@ -666,7 +748,13 @@ export default function AdminGosManager({
                   onClick={() =>
                     setGoVariants([
                       ...goVariants,
-                      { id: Date.now().toString(), label: "", price: "", stock: "1", image: "" },
+                      {
+                        id: Date.now().toString(),
+                        label: "",
+                        price: "",
+                        stock: "1",
+                        image: "",
+                      },
                     ])
                   }
                   className="bg-white border border-[#141414] rounded-full px-3 py-1 text-[11px] font-bold"
@@ -732,7 +820,7 @@ export default function AdminGosManager({
                     />
                   </div>
 
-                  <div className="flex items-center gap-2 flex-shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 flex-shrink-0">
                     <PhotoUploader
                       label="Foto"
                       onUploaded={(url) => {
@@ -741,9 +829,24 @@ export default function AdminGosManager({
                         setGoVariants(copy);
                       }}
                     />
+                    {goCover && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const copy = [...goVariants];
+                          copy[idx].image = goCover;
+                          setGoVariants(copy);
+                        }}
+                        className="border border-[#dcdcdc] bg-white hover:border-[#141414] rounded-full px-2.5 py-1 text-[10px] font-bold"
+                      >
+                        Usar foto del GO
+                      </button>
+                    )}
                     <button
                       type="button"
-                      onClick={() => setGoVariants(goVariants.filter((_, i) => i !== idx))}
+                      onClick={() =>
+                        setGoVariants(goVariants.filter((_, i) => i !== idx))
+                      }
                       className="text-red-500 p-1.5"
                     >
                       <Trash2 className="w-4 h-4" />
@@ -822,7 +925,7 @@ export default function AdminGosManager({
                 { key: "Abierto", label: "Activos" },
                 { key: "Cerrado", label: "Por cerrar" },
                 { key: "Comprado en Corea", label: "Comprado" },
-                { key: "Cancelado", label: "Cancelado" },
+                { key: "Cancelado", label: `Cancelado (${cancelledCount})` },
                 { key: "Guardado", label: `Guardados (${savedCount})` },
               ].map((st) => (
                 <button
@@ -880,7 +983,7 @@ export default function AdminGosManager({
                                   .toUpperCase()
                                   .includes((go.title || "").toUpperCase()))
                           ).length;
-                          const st = (go.status as string) || "Abierto";
+                          const st = getEffectiveStatus(go);
 
                           return (
                             <button
@@ -891,7 +994,9 @@ export default function AdminGosManager({
                                 setAdminNote((go as any).adminNotes || "");
                               }}
                               className={`w-full p-3 flex items-center justify-between gap-3 text-left transition-colors ${
-                                isSelected ? "bg-[#f9d8e6]/25" : "hover:bg-[#fafafa]"
+                                isSelected
+                                  ? "bg-[#f9d8e6]/25"
+                                  : "hover:bg-[#fafafa]"
                               }`}
                             >
                               <div className="flex items-center gap-3 min-w-0">
@@ -958,7 +1063,7 @@ export default function AdminGosManager({
                       <div className="flex items-center gap-2 mt-1">
                         <span className="text-[#666666]">{currentGo.group}</span>
                         <span className="bg-[#d7f3ea] text-[#1c5946] text-[10px] font-bold px-2.5 py-0.5 rounded-full">
-                          {currentGo.status}
+                          {currentGoStatus}
                         </span>
                       </div>
                     </div>
@@ -988,7 +1093,11 @@ export default function AdminGosManager({
                   {[
                     { id: "resumen", label: "Resumen", icon: LayoutGrid },
                     { id: "editar", label: "Editar GO / Opciones", icon: Edit3 },
-                    { id: "claims", label: `Claims (${currentGoClaims.length})`, icon: Users },
+                    {
+                      id: "claims",
+                      label: `Claims (${currentGoClaims.length})`,
+                      icon: Users,
+                    },
                     {
                       id: "updates",
                       label: `Actualizaciones (${currentGo.updates?.length || 0})`,
@@ -1018,10 +1127,12 @@ export default function AdminGosManager({
                 {detailTab === "resumen" && (
                   <div className="space-y-4">
                     <div className="border border-[#eaeaea] rounded-2xl p-4 space-y-3">
-                      <p className="font-extrabold">Estado general del GO (toca para cambiar)</p>
+                      <p className="font-extrabold">
+                        Estado general del GO (toca para cambiar)
+                      </p>
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                         {GO_STAGES.map((st) => {
-                          const active = currentGo.status === st.key;
+                          const active = currentGoStatus === st.key;
                           return (
                             <button
                               key={st.key}
@@ -1045,15 +1156,21 @@ export default function AdminGosManager({
                         <p className="font-extrabold">Resumen de participación</p>
                         <div className="grid grid-cols-3 text-center pt-1">
                           <div>
-                            <p className="text-base font-black">{uniqueJoinersCount}</p>
+                            <p className="text-base font-black">
+                              {uniqueJoinersCount}
+                            </p>
                             <p className="text-[10px] text-[#777777]">Joiners</p>
                           </div>
                           <div>
-                            <p className="text-base font-black">{currentGoClaims.length}</p>
+                            <p className="text-base font-black">
+                              {currentGoClaims.length}
+                            </p>
                             <p className="text-[10px] text-[#777777]">Claims</p>
                           </div>
                           <div>
-                            <p className="text-base font-black">${goTotalUsd.toFixed(2)}</p>
+                            <p className="text-base font-black">
+                              ${goTotalUsd.toFixed(2)}
+                            </p>
                             <p className="text-[10px] text-[#777777]">Total GO</p>
                           </div>
                         </div>
@@ -1064,16 +1181,21 @@ export default function AdminGosManager({
                         <p className="text-[11px] flex justify-between">
                           <span className="text-[#777777]">Cierre límite</span>
                           <span className="font-bold">
-                            {new Date(currentGo.deadline).toLocaleDateString("es-EC", {
-                              day: "2-digit",
-                              month: "short",
-                              year: "numeric",
-                            })}
+                            {new Date(currentGo.deadline).toLocaleDateString(
+                              "es-EC",
+                              {
+                                day: "2-digit",
+                                month: "short",
+                                year: "numeric",
+                              }
+                            )}
                           </span>
                         </p>
                         <p className="text-[11px] flex justify-between">
                           <span className="text-[#777777]">Estado actual</span>
-                          <span className="font-bold text-[#7a2648]">{currentGo.status}</span>
+                          <span className="font-bold text-[#7a2648]">
+                            {currentGoStatus}
+                          </span>
                         </p>
                       </div>
                     </div>
@@ -1210,7 +1332,9 @@ export default function AdminGosManager({
                     </div>
 
                     <div>
-                      <label className="block font-bold mb-1">Descripción y reglas</label>
+                      <label className="block font-bold mb-1">
+                        Descripción y reglas
+                      </label>
                       <textarea
                         rows={2}
                         value={editDesc}
@@ -1226,7 +1350,8 @@ export default function AdminGosManager({
                             Opciones / Integrantes del GO ({editVariants.length})
                           </p>
                           <p className="text-[10px] text-[#777777]">
-                            Al guardar, cada opción actualiza su foto en todos los claims de ese integrante.
+                            Al guardar, cada opción actualiza su foto en todos los
+                            claims de ese integrante.
                           </p>
                         </div>
                         <button
@@ -1239,7 +1364,7 @@ export default function AdminGosManager({
                                 label: "",
                                 price: "",
                                 stock: "1",
-                                image: "",
+                                image: editCover || "",
                               },
                             ])
                           }
@@ -1325,7 +1450,7 @@ export default function AdminGosManager({
                                 </div>
                               </div>
 
-                              <div className="flex items-center gap-2 flex-shrink-0">
+                              <div className="flex flex-wrap items-center gap-2 flex-shrink-0">
                                 <PhotoUploader
                                   label="Subir foto"
                                   onUploaded={(url) => {
@@ -1334,10 +1459,25 @@ export default function AdminGosManager({
                                     setEditVariants(copy);
                                   }}
                                 />
+                                {editCover && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const copy = [...editVariants];
+                                      copy[idx].image = editCover;
+                                      setEditVariants(copy);
+                                    }}
+                                    className="border border-[#dcdcdc] bg-white hover:border-[#141414] rounded-full px-2.5 py-1 text-[10px] font-bold"
+                                  >
+                                    Usar foto del GO
+                                  </button>
+                                )}
                                 <button
                                   type="button"
                                   onClick={() =>
-                                    setEditVariants(editVariants.filter((_, i) => i !== idx))
+                                    setEditVariants(
+                                      editVariants.filter((_, i) => i !== idx)
+                                    )
                                   }
                                   className="text-red-500 p-1.5"
                                   title="Eliminar opción"
