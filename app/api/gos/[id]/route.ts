@@ -3,6 +3,10 @@ import { adminAuth, db, requireAdmin } from '@/lib/firebaseAdmin';
 
 export const dynamic = 'force-dynamic';
 
+function cleanStr(v: unknown): string {
+  return String(v ?? '').trim();
+}
+
 function parseObject(value: unknown): Record<string, any> {
   if (value && typeof value === 'object' && !Array.isArray(value)) return value as Record<string, any>;
   if (typeof value === 'string' && value.trim()) {
@@ -276,6 +280,163 @@ export async function GET(
     const message = String(err?.message || 'Error interno');
     const status = message.includes('Firebase ID token') || message.includes('Decoding Firebase') ? 401 : 500;
     return NextResponse.json({ error: status === 401 ? 'La sesión no es válida. Vuelve a iniciar sesión.' : message }, { status });
+  }
+}
+
+export async function PATCH(
+  request: Request,
+  { params }: { params: { id: string } }
+) {
+  try {
+    await requireAdmin(request);
+    const id = cleanStr(params.id);
+    if (!id) {
+      return NextResponse.json({ error: 'ID de GO inválido.' }, { status: 400 });
+    }
+
+    const body = await request.json();
+    const goRef = db.collection('group_orders').doc(id);
+    const goSnap = await goRef.get();
+
+    let legacyDocRef: any = null;
+    let legacyData: Record<string, any> = {};
+    if (goSnap.exists) {
+      const lSnap = await db.collection('gos').doc(id).get();
+      if (lSnap.exists) {
+        legacyDocRef = lSnap.ref;
+        legacyData = lSnap.data() || {};
+      }
+    } else {
+      const byId = await db.collection('gos').doc(id).get();
+      if (byId.exists) {
+        legacyDocRef = byId.ref;
+        legacyData = byId.data() || {};
+      } else {
+        const qSnap = await db.collection('gos').where('id', 'in', idCandidates(id)).limit(1).get();
+        if (!qSnap.empty) {
+          legacyDocRef = qSnap.docs[0].ref;
+          legacyData = qSnap.docs[0].data() || {};
+        }
+      }
+    }
+
+    if (!goSnap.exists && !legacyDocRef) {
+      return NextResponse.json({ error: 'Group Order no encontrado.' }, { status: 404 });
+    }
+
+    const existingData = (goSnap.exists ? goSnap.data() : legacyData) || {};
+    const prevTitle = cleanStr(existingData.title || existingData.titulo || '');
+
+    const updates: Record<string, any> = {};
+    if (body.group !== undefined) updates.group = cleanStr(body.group) || 'OTROS GRUPOS';
+    if (body.title !== undefined) updates.title = cleanStr(body.title);
+    if (body.coverImage !== undefined) updates.coverImage = cleanStr(body.coverImage);
+    if (body.description !== undefined) updates.description = cleanStr(body.description);
+    if (body.deadline !== undefined && body.deadline) updates.deadline = cleanStr(body.deadline);
+    if (body.status !== undefined) {
+      updates.status = cleanStr(body.status);
+      updates.estado = cleanStr(body.status);
+    }
+    if (Array.isArray(body.items)) {
+      updates.items = body.items.map((it: any, idx: number) => ({
+        id: cleanStr(it.id || `${Date.now()}_${idx}`),
+        label: cleanStr(it.label),
+        price: Number(it.price || 0),
+        stock: Math.max(0, Number(it.stock || 0)),
+        image: cleanStr(it.image || body.coverImage || existingData.coverImage || ''),
+      }));
+    }
+
+    if (goSnap.exists) {
+      await goRef.set(updates, { merge: true });
+    }
+    if (legacyDocRef) {
+      const legacyUpdates: Record<string, any> = { ...updates };
+      if (updates.group) legacyUpdates.grupo = updates.group;
+      if (updates.title) legacyUpdates.titulo = updates.title;
+      if (updates.coverImage) legacyUpdates.imagen_general = updates.coverImage;
+      if (updates.description !== undefined) legacyUpdates.descripcion = updates.description;
+      await legacyDocRef.set(legacyUpdates, { merge: true });
+    }
+
+    if (body.syncClaims) {
+      const nextTitle = cleanStr(updates.title || prevTitle);
+      const nextCover = cleanStr(updates.coverImage ?? existingData.coverImage ?? '');
+      const itemsList: any[] = Array.isArray(updates.items)
+        ? updates.items
+        : Array.isArray(existingData.items)
+        ? existingData.items
+        : [];
+
+      const [claimsByGoId, allClaimsSnap] = await Promise.all([
+        db.collection('claims').where('goId', '==', id).get(),
+        prevTitle ? db.collection('claims').get() : Promise.resolve({ docs: [] } as any),
+      ]);
+
+      const claimDocsMap = new Map<string, any>();
+      claimsByGoId.docs.forEach((d: any) => claimDocsMap.set(d.id, d));
+      if (prevTitle) {
+        allClaimsSnap.docs.forEach((d: any) => {
+          const data = d.data();
+          const t = cleanStr(data.goTitle || data.itemTitle || '').toUpperCase();
+          if (t.includes(prevTitle.toUpperCase())) {
+            claimDocsMap.set(d.id, d);
+          }
+        });
+      }
+
+      const batch = db.batch();
+      let batchCount = 0;
+
+      claimDocsMap.forEach((docSnap) => {
+        const c = docSnap.data();
+        const rawMember = cleanStr(
+          c.member || c.integrante || c.variant || c.option || ''
+        ).toLowerCase();
+        const rawItemTitle = cleanStr(c.itemTitle || '').toLowerCase();
+
+        const matchedOpt = itemsList.find((it) => {
+          const lbl = cleanStr(it.label).toLowerCase();
+          if (!lbl) return false;
+          return (
+            lbl === rawMember ||
+            (rawMember && (lbl.includes(rawMember) || rawMember.includes(lbl))) ||
+            rawItemTitle.includes(lbl)
+          );
+        });
+
+        const resolvedImg = cleanStr(matchedOpt?.image || nextCover);
+        const resolvedMember = cleanStr(matchedOpt?.label || c.member || '');
+
+        const claimPatch: Record<string, any> = {
+          goId: id,
+          goTitle: nextTitle,
+        };
+        if (nextCover) claimPatch.goImage = nextCover;
+        if (resolvedImg) {
+          claimPatch.itemImage = resolvedImg;
+          claimPatch.image = resolvedImg;
+        }
+        if (resolvedMember) {
+          claimPatch.member = resolvedMember;
+          claimPatch.integrante = resolvedMember;
+        }
+
+        batch.update(docSnap.ref, claimPatch);
+        batchCount++;
+      });
+
+      if (batchCount > 0) {
+        await batch.commit();
+      }
+    }
+
+    return NextResponse.json({ ok: true });
+  } catch (err: any) {
+    return NextResponse.json(
+      { error: err?.message || 'Error al guardar el Group Order.' },
+      { status: 500 }
+    );
   }
 }
 
