@@ -64,6 +64,15 @@ function inferGroupFromText(text: string): string {
   return knownGroups.find((g) => upper.includes(g)) || "SIN GRUPO";
 }
 
+function normalizeItemTitle(rawTitle: string): string {
+  return String(rawTitle || "")
+    .toLowerCase()
+    .replace(/^\d+\s*x\s+/i, "")
+    .replace(/\s*\(\$[\d.]+\)\s*$/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function getPaymentBadge(total: number, paid: number): {
   label: "Pagado" | "Parcial" | "Sin pagar";
   className: string;
@@ -121,6 +130,13 @@ export default function AdminShopManager({
     joinerName: string;
     joinerCode: string;
     itemTitle: string;
+  } | null>(null);
+
+  // Modal opcional para confirmar si se devuelve o no +1 al stock al quitar duplicado
+  const [duplicateConfirm, setDuplicateConfirm] = useState<{
+    claim: ClaimRecord;
+    label: string;
+    matchedShopItem?: ShopItem;
   } | null>(null);
 
   // Modal de perfil del joiner estilo tercera captura
@@ -259,32 +275,55 @@ export default function AdminShopManager({
     0
   );
 
-  // Detectar ítems con múltiples pedidos cuando el stock era 1 o repetidos por mismo usuario/artículo
+  // Solo marca como duplicados los pedidos que exceden stock 1 (del 2.º en adelante)
+  // o cuando el mismo joiner pidió el mismo ítem más de una vez.
   const duplicateKeysSet = useMemo(() => {
-    const countsByItem: Record<string, number> = {};
-    const countsByUserItem: Record<string, number> = {};
-
-    shopClaims.forEach((c) => {
-      const itemKey = String(c.itemTitle || "").trim().toLowerCase();
-      const userKey = `${String(c.userId || c.joinerCode || c.joinerName || "").trim().toLowerCase()}__${itemKey}`;
-      if (itemKey) countsByItem[itemKey] = (countsByItem[itemKey] || 0) + 1;
-      if (userKey) countsByUserItem[userKey] = (countsByUserItem[userKey] || 0) + 1;
-    });
-
     const dupIds = new Set<string>();
-    shopClaims.forEach((c) => {
-      const itemKey = String(c.itemTitle || "").trim().toLowerCase();
-      const userKey = `${String(c.userId || c.joinerCode || c.joinerName || "").trim().toLowerCase()}__${itemKey}`;
-      const matchedItem = shopItems.find(
-        (it) => String(it.title || "").trim().toLowerCase() === itemKey
-      );
-      const itemStock = Number(matchedItem?.stock ?? 1);
-      const exceedsStock = itemKey && countsByItem[itemKey] > Math.max(1, itemStock);
-      const repeatedForSameUser = userKey && countsByUserItem[userKey] > 1;
-      if (exceedsStock || repeatedForSameUser) {
-        dupIds.add(String(c.id));
+    const sortedClaims = [...shopClaims].sort((a, b) =>
+      String(a.createdAt || "").localeCompare(String(b.createdAt || ""))
+    );
+
+    const byNormalizedItem: Record<string, ClaimRecord[]> = {};
+    const byUserAndItem: Record<string, ClaimRecord[]> = {};
+
+    sortedClaims.forEach((c) => {
+      const normTitle = normalizeItemTitle(c.itemTitle || "");
+      const userKey = `${String(
+        c.userId || c.joinerCode || c.joinerName || ""
+      )
+        .trim()
+        .toLowerCase()}__${normTitle}`;
+
+      if (normTitle) {
+        if (!byNormalizedItem[normTitle]) byNormalizedItem[normTitle] = [];
+        byNormalizedItem[normTitle].push(c);
+      }
+      if (normTitle && userKey && !userKey.startsWith("__")) {
+        if (!byUserAndItem[userKey]) byUserAndItem[userKey] = [];
+        byUserAndItem[userKey].push(c);
       }
     });
+
+    Object.entries(byNormalizedItem).forEach(([normTitle, list]) => {
+      const matchedItem = shopItems.find(
+        (it) => normalizeItemTitle(it.title || "") === normTitle
+      );
+      const allowedStock = Math.max(1, Number(matchedItem?.stock ?? 1));
+      if (list.length > allowedStock) {
+        list.slice(allowedStock).forEach((extraClaim) => {
+          dupIds.add(String(extraClaim.id));
+        });
+      }
+    });
+
+    Object.values(byUserAndItem).forEach((list) => {
+      if (list.length > 1) {
+        list.slice(1).forEach((extraClaim) => {
+          dupIds.add(String(extraClaim.id));
+        });
+      }
+    });
+
     return dupIds;
   }, [shopClaims, shopItems]);
 
@@ -366,6 +405,16 @@ export default function AdminShopManager({
     if (shopGroup) return shopGroup.toUpperCase();
 
     return inferGroupFromText(`${c.itemTitle || ""} ${anyClaim.details || ""}`);
+  };
+
+  const findMatchingShopItem = (c: ClaimRecord): ShopItem | undefined => {
+    const anyClaim = c as any;
+    const normTitle = normalizeItemTitle(c.itemTitle || "");
+    return shopItems.find(
+      (it) =>
+        (anyClaim.itemId && String(it.id) === String(anyClaim.itemId)) ||
+        (normTitle && normalizeItemTitle(it.title || "") === normTitle)
+    );
   };
 
   const expandClaimIntoRows = (c: ClaimRecord): ExpandedOrderRow[] => {
@@ -511,14 +560,15 @@ export default function AdminShopManager({
     }
   };
 
-  const handleRemoveDuplicateClaim = async (claim: ClaimRecord, label: string) => {
-    if (!window.confirm(`¿Quitar este pedido duplicado de "${label}"?`)) return;
+  const executeRemoveDuplicate = async (restoreStock: boolean) => {
+    if (!duplicateConfirm) return;
+    const { claim, label, matchedShopItem } = duplicateConfirm;
     setSaving(true);
     setMsg("");
     try {
       const token = await getToken();
       const targetCol = (claim as any).source === "shop" ? "pedidos" : "seguimiento_claims";
-      const res = await fetch(`/api/data/${targetCol}`, {
+      const delRes = await fetch(`/api/data/${targetCol}`, {
         method: "DELETE",
         headers: {
           "Content-Type": "application/json",
@@ -526,11 +576,32 @@ export default function AdminShopManager({
         },
         body: JSON.stringify({ filters: [["id", claim.id]] }),
       });
-      if (!res.ok) throw new Error("No se pudo eliminar el pedido duplicado.");
-      setMsg(`Pedido duplicado eliminado: ${label}`);
+      if (!delRes.ok) throw new Error("No se pudo eliminar el pedido duplicado.");
+
+      if (restoreStock && matchedShopItem) {
+        const currentStock = Number(matchedShopItem.stock ?? 0);
+        await fetch("/api/data/productos_tienda", {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            filters: [["id", matchedShopItem.id]],
+            values: { stock: currentStock + 1 },
+          }),
+        });
+      }
+
+      setMsg(
+        restoreStock && matchedShopItem
+          ? `Pedido quitado (${label}) y +1 devuelto al stock.`
+          : `Pedido quitado (${label}) sin modificar el stock.`
+      );
+      setDuplicateConfirm(null);
       await onRefresh();
     } catch (err: any) {
-      setMsg(err?.message || "Error al eliminar duplicado.");
+      setMsg(err?.message || "Error al quitar pedido.");
     } finally {
       setSaving(false);
     }
@@ -987,7 +1058,7 @@ export default function AdminShopManager({
               }`}
             >
               <AlertTriangle className="w-3 h-3" />
-              <span>Posibles duplicados ({duplicateKeysSet.size})</span>
+              <span>Excedentes / Duplicados ({duplicateKeysSet.size})</span>
             </button>
           </div>
 
@@ -1078,7 +1149,7 @@ export default function AdminShopManager({
                               </span>
                               {row.isDuplicateCandidate && (
                                 <span className="bg-amber-100 text-amber-900 text-[9px] font-black uppercase px-1.5 py-0.5 rounded-full">
-                                  Posible duplicado
+                                  Duplicado / Sobrante
                                 </span>
                               )}
                               {row.phone && (
@@ -1124,7 +1195,11 @@ export default function AdminShopManager({
                                 type="button"
                                 disabled={saving}
                                 onClick={() =>
-                                  handleRemoveDuplicateClaim(c, `${row.displayName} — ${row.subLabel}`)
+                                  setDuplicateConfirm({
+                                    claim: c,
+                                    label: `${row.displayName} — ${row.subLabel}`,
+                                    matchedShopItem: findMatchingShopItem(c),
+                                  })
                                 }
                                 className="border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 px-2 py-1 text-[10px] font-bold"
                                 title="Quitar pedido duplicado"
@@ -1143,6 +1218,52 @@ export default function AdminShopManager({
           </div>
         </div>
       </div>
+
+      {/* MODAL OPCIONAL PARA QUITAR DUPLICADO Y PREGUNTAR POR STOCK */}
+      {duplicateConfirm && (
+        <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4">
+          <div className="bg-white border border-[#eaeaea] max-w-md w-full p-5 space-y-4 text-xs shadow-xl">
+            <div className="flex items-center justify-between border-b border-[#eaeaea] pb-2.5">
+              <h4 className="text-sm font-black uppercase text-rose-800">
+                Quitar pedido duplicado
+              </h4>
+              <button
+                type="button"
+                onClick={() => setDuplicateConfirm(null)}
+                className="p-1 border border-[#eaeaea]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-[#333333] leading-relaxed">
+              Vas a quitar el pedido de <strong>{duplicateConfirm.label}</strong>.
+            </p>
+            <p className="text-[#666666] leading-relaxed">
+              ¿Quieres sumar <strong>+1 al stock</strong> disponible o quitarlo <strong>sin tocar el stock</strong>?
+            </p>
+
+            <div className="flex flex-col sm:flex-row justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => executeRemoveDuplicate(false)}
+                className="border border-[#dcdcdc] bg-[#fafafa] hover:bg-[#f0f0f0] px-3.5 py-2 font-bold"
+              >
+                Quitar sin sumar stock
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => executeRemoveDuplicate(true)}
+                className="bg-[#141414] text-white px-3.5 py-2 font-extrabold"
+              >
+                Quitar y sumar +1 al stock
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* MODAL PARA EDITAR GRUPO / NOMBRE / ARTÍCULO DE UN PEDIDO */}
       {editingOrder && (
@@ -1274,7 +1395,6 @@ export default function AdminShopManager({
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
-              {/* Tarjeta izquierda de perfil y resumen */}
               <div className="md:col-span-4 space-y-3">
                 <div className="bg-white border border-[#f0e3eb] rounded-3xl p-4 space-y-3">
                   <div className="flex items-center gap-3">
@@ -1354,7 +1474,6 @@ export default function AdminShopManager({
                 </div>
               </div>
 
-              {/* Columna derecha: Pestañas y bloques agrupados por GO o Tienda */}
               <div className="md:col-span-8 space-y-3">
                 <div className="flex flex-wrap items-center gap-2">
                   <button
