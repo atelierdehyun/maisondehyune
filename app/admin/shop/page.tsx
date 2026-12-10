@@ -67,15 +67,22 @@ const emptyForm: ProductForm = {
   destacado: false,
 };
 
+function limpiarNombrePedidoShop(rawNombre: string): string {
+  return String(rawNombre || '')
+    .replace(/^\[[^\]]+\]\s*/g, '')
+    .replace(/^\d+\s*x\s*/i, '')
+    .trim();
+}
+
 export default function ShopAdmin() {
   const [productoCompradores, setProductoCompradores] = useState<any | null>(null);
   const [vistaShop, setVistaShop] = useState<'catalogo' | 'pedidos'>('catalogo');
-  const [agrupacionPedidos, setAgrupacionPedidos] = useState<'cliente' | 'set'>('cliente');
   const [items, setItems] = useState<ShopProduct[]>([]);
   const [pedidosShop, setPedidosShop] = useState<any[]>([]);
   const [perfilesJoiners, setPerfilesJoiners] = useState<any[]>([]);
   const [comprobantesShop, setComprobantesShop] = useState<any[]>([]);
   const [revisandoProofId, setRevisandoProofId] = useState<string | null>(null);
+  const [fotosRotas, setFotosRotas] = useState<Record<string, boolean>>({});
   const [perfilModalShop, setPerfilModalShop] = useState<{
     correo: string;
     nombre: string;
@@ -107,7 +114,6 @@ export default function ShopAdmin() {
   const [editing, setEditing] = useState<ShopProduct | null>(null);
   const [form, setForm] = useState<ProductForm>(emptyForm);
   const [variants, setVariants] = useState<EditableVariant[]>([]);
-  const [fotosRotas, setFotosRotas] = useState<Record<string, boolean>>({});
 
   const marcarFotoRota = (key: string) => {
     setFotosRotas((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
@@ -169,35 +175,52 @@ export default function ShopAdmin() {
     load();
   }, [load]);
 
-  const obtenerMetaShop = (ped: any) => {
-    const rawProd = String(ped.producto_nombre || '').replace(/^\d+x\s*/i, '');
-    const baseNom = rawProd.split('[').at(0)?.split('(').at(0)?.trim().toLowerCase() || '';
-    const matchVar = rawProd.match(/\[([^\]]+)\]/);
-    const varNom = matchVar ? String(matchVar.at(1) || '').trim().toLowerCase() : '';
+  const buscarProductoCatalogo = useCallback(
+    (ped: any) => {
+      const rawProd = limpiarNombrePedidoShop(ped?.producto_nombre || ped?.detalles || '');
+      const baseNom = rawProd.split('[').at(0)?.split('(').at(0)?.trim().toLowerCase() || '';
+      const matchVar = rawProd.match(/\[([^\]]+)\]/);
+      const varNom = matchVar ? String(matchVar.at(1) || '').trim().toLowerCase() : '';
 
-    const prodCat =
-      items.find((it) => String(it.nombre_producto || '').trim().toLowerCase() === baseNom) ||
-      items.find((it) => {
-        const n = String(it.nombre_producto || '').trim().toLowerCase();
-        return n && baseNom && (n.includes(baseNom) || baseNom.includes(n));
-      });
+      const prodCat =
+        items.find((it) => String(it.nombre_producto || '').trim().toLowerCase() === baseNom) ||
+        items.find((it) => {
+          const n = String(it.nombre_producto || '').trim().toLowerCase();
+          return n && baseNom && (n.includes(baseNom) || baseNom.includes(n));
+        });
 
-    const varCat = prodCat?.variantes?.find(
-      (v) => String(v.nombre || '').trim().toLowerCase() === varNom
-    );
+      const varCat = prodCat?.variantes?.find(
+        (v) =>
+          String(v.nombre || '').trim().toLowerCase() === varNom ||
+          (varNom &&
+            String(v.integrante || '').trim().toLowerCase() &&
+            varNom.includes(String(v.integrante || '').trim().toLowerCase()))
+      );
 
-    const fotoDirecta = ped.imagen_producto ? String(ped.imagen_producto).trim() : '';
-    const foto = varCat?.imagen || prodCat?.imagen_producto || (fotoDirecta || null);
+      return { prodCat, varCat, baseNom, varNom };
+    },
+    [items]
+  );
 
-    return {
-      foto,
-      nombreBase: prodCat?.nombre_producto || (rawProd.split('[').at(0)?.trim() || 'Artículo Shop'),
-      integrante: varCat?.integrante || prodCat?.integrante || '',
-      era: prodCat?.era || '',
-      version: varCat?.nombre || prodCat?.tipo_pc || ped.detalles || '',
-      grupo: prodCat?.grupo || '',
-    };
-  };
+  const obtenerMetaShop = useCallback(
+    (ped: any) => {
+      const { prodCat, varCat } = buscarProductoCatalogo(ped);
+      const foto =
+        (varCat?.imagen && String(varCat.imagen).startsWith('http') ? varCat.imagen : null) ||
+        (prodCat?.imagen_producto && String(prodCat.imagen_producto).startsWith('http') ? prodCat.imagen_producto : null) ||
+        (ped.imagen_producto && String(ped.imagen_producto).startsWith('http') ? ped.imagen_producto : null) ||
+        null;
+
+      return {
+        foto,
+        integrante: varCat?.integrante || prodCat?.integrante || '',
+        era: prodCat?.era || '',
+        version: varCat?.nombre || prodCat?.tipo_pc || ped.detalles || '',
+        grupo: prodCat?.grupo || '',
+      };
+    },
+    [buscarProductoCatalogo]
+  );
 
   const abrirMiniPerfilShop = async (correoRaw: string, nombreFallback: string, telefonoFallback = '') => {
     const correo = correoRaw.toLowerCase().trim();
@@ -218,8 +241,14 @@ export default function ShopAdmin() {
       const [resGos, resProdsGo, resSegs, resPeds] = await Promise.all([
         fetch('/api/data/gos', { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' }),
         fetch('/api/data/productos', { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' }),
-        fetch(`/api/data/seguimiento_claims?filters=${encodeURIComponent(JSON.stringify([['user_email', correo]]))}`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' }),
-        fetch(`/api/data/pedidos?filters=${encodeURIComponent(JSON.stringify([['user_email', correo]]))}`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' }),
+        fetch(`/api/data/seguimiento_claims?filters=${encodeURIComponent(JSON.stringify([['user_email', correo]]))}`, {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: 'no-store',
+        }),
+        fetch(`/api/data/pedidos?filters=${encodeURIComponent(JSON.stringify([['user_email', correo]]))}`, {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: 'no-store',
+        }),
       ]);
 
       const gosList = (await resGos.json().catch(() => ({})))?.data || [];
@@ -228,7 +257,9 @@ export default function ShopAdmin() {
       const pedsList = (await resPeds.json().catch(() => ({})))?.data || [];
 
       const mapaSeg: Record<string, any> = {};
-      segsList.forEach((s: any) => { if (s?.claim_key) mapaSeg[s.claim_key] = s; });
+      segsList.forEach((s: any) => {
+        if (s?.claim_key) mapaSeg[s.claim_key] = s;
+      });
 
       const itemsCompletos: any[] = [];
       prodsGoList.forEach((p: any) => {
@@ -260,7 +291,7 @@ export default function ShopAdmin() {
               abonado,
               estadoPago: seg?.estado_pago || (abonado >= total && total > 0 ? 'Pagado' : 'Sin pagar'),
               estadoLogistica: goEstado,
-              imagenUrl: p.imagen_producto || null,
+              imagenUrl: p.imagen_producto || goInfo?.imagen_general || null,
             });
           }
         });
@@ -292,7 +323,9 @@ export default function ShopAdmin() {
         });
       });
 
-      setPerfilModalShop((prev) => (prev && prev.correo === correo ? { ...prev, cargando: false, items: itemsCompletos } : prev));
+      setPerfilModalShop((prev) =>
+        prev && prev.correo === correo ? { ...prev, cargando: false, items: itemsCompletos } : prev
+      );
     } catch {
       setPerfilModalShop((prev) => (prev ? { ...prev, cargando: false } : null));
     }
@@ -458,8 +491,9 @@ export default function ShopAdmin() {
     setNotice('');
     try {
       const token = await getToken();
+      const optimizada = await comprimirFotoShop(file);
       const data = new FormData();
-      data.append('file', file);
+      data.append('file', optimizada);
       data.append('folder', 'shop');
 
       const response = await fetch('/api/media/upload', {
@@ -637,19 +671,15 @@ export default function ShopAdmin() {
       if (!resDel.ok) throw new Error('No se pudo quitar el pedido.');
 
       if (devolverStock) {
-        const matchCant = String(ped.producto_nombre || '').match(/^(\d+)x\s*/i);
+        const matchCant = limpiarNombrePedidoShop(ped.producto_nombre || '').match(/^(\d+)x\s*/i);
         const cantDevuelta = matchCant ? Math.max(1, Number(matchCant[1])) : 1;
-        const rawProd = String(ped.producto_nombre || '').replace(/^\d+x\s*/i, '');
-        const baseNom = rawProd.split('[').at(0)?.split('(').at(0)?.trim().toLowerCase() || '';
-        const matchVar = rawProd.match(/\[([^\]]+)\]/);
-        const varNom = matchVar ? String(matchVar.at(1) || '').trim().toLowerCase() : '';
+        const { prodCat, varCat } = buscarProductoCatalogo(ped);
 
-        const prodCat = items.find((it) => String(it.nombre_producto || '').trim().toLowerCase() === baseNom);
         if (prodCat) {
           const vars = Array.isArray(prodCat.variantes) ? [...prodCat.variantes] : [];
           let nuevoStockTotal = Number(prodCat.cantidad_disponible || 0) + cantDevuelta;
-          if (vars.length > 0 && varNom) {
-            const idxV = vars.findIndex((v) => String(v.nombre || '').trim().toLowerCase() === varNom);
+          if (vars.length > 0 && varCat) {
+            const idxV = vars.findIndex((v) => v === varCat);
             if (idxV >= 0) {
               vars[idxV] = { ...vars[idxV], stock: Number(vars[idxV].stock || 0) + cantDevuelta };
               nuevoStockTotal = vars.reduce((s, v) => s + Math.max(0, Number(v.stock || 0)), 0);
@@ -719,13 +749,17 @@ export default function ShopAdmin() {
 
   const pedidosActivosShop = pedidosShop.filter((ped) => ped.estado_confirmacion !== 'Cancelado');
   const productosConPedidos = new Set(
-    pedidosActivosShop.map((ped) => {
-      const raw = String(ped.producto_nombre || '').replace(/^\d+x\s*/i, '');
-      return raw.split('[')[0]?.split('(')[0]?.trim().toLowerCase() || '';
-    }).filter(Boolean)
+    pedidosActivosShop
+      .map((ped) => {
+        const raw = limpiarNombrePedidoShop(ped.producto_nombre || '');
+        return raw.split('[')[0]?.split('(')[0]?.trim().toLowerCase() || '';
+      })
+      .filter(Boolean)
   ).size;
   const pedidosPagadosShop = pedidosActivosShop.filter((ped) => ped.estado_pago === 'Pagado').length;
-  const pedidosPorEntregar = pedidosActivosShop.filter((ped) => !['Enviado', 'Entregado'].includes(String(ped.estado_envio || '').trim()));
+  const pedidosPorEntregar = pedidosActivosShop.filter(
+    (ped) => !['Enviado', 'Entregado'].includes(String(ped.estado_envio || '').trim())
+  );
 
   return (
     <main className="min-h-screen bg-[#fff9fc] px-3 py-4 pb-24 text-[#594653] sm:px-6 sm:py-6 lg:px-9">
@@ -857,7 +891,7 @@ export default function ShopAdmin() {
                     {(() => {
                       const nomProd = String(item.nombre_producto || '').trim().toLowerCase();
                       const compradores = pedidosActivosShop.filter((ped) => {
-                        const rawP = String(ped.producto_nombre || '').replace(/^\d+x\s*/i, '');
+                        const rawP = limpiarNombrePedidoShop(ped.producto_nombre || '');
                         const baseP = rawP.split('[')[0]?.split('(')[0]?.trim().toLowerCase() || '';
                         return baseP === nomProd || (nomProd && baseP && (baseP.includes(nomProd) || nomProd.includes(baseP)));
                       });
@@ -884,225 +918,152 @@ export default function ShopAdmin() {
 
         {vistaShop === 'pedidos' && (
           <section className="rounded-[28px] border border-[#f0e3eb] bg-white p-5 sm:p-7 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-xl font-black">📋 Pedidos realizados en Shop ({pedidosShop.length} artículos)</h2>
-              <div className="flex gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setAgrupacionPedidos('cliente')}
-                  className={`rounded-xl px-3 py-1.5 text-xs font-black ${agrupacionPedidos === 'cliente' ? 'bg-[#b34c80] text-white' : 'bg-[#f8e8f0] text-[#a4567d]'}`}
-                >
-                  👤 Por cliente
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAgrupacionPedidos('set')}
-                  className={`rounded-xl px-3 py-1.5 text-xs font-black ${agrupacionPedidos === 'set' ? 'bg-[#b34c80] text-white' : 'bg-[#f8e8f0] text-[#a4567d]'}`}
-                >
-                  📦 Por set / producto
-                </button>
-              </div>
-            </div>
+            {(() => {
+              const agrupados: Record<string, { correo: string; pedidos: any[]; total: number; pagado: boolean }> = {};
+              pedidosShop.forEach((ped) => {
+                const c = String(ped.user_email || '').toLowerCase().trim() || 'sin-correo';
+                if (!agrupados[c]) agrupados[c] = { correo: c, pedidos: [], total: 0, pagado: true };
+                agrupados[c].pedidos.push(ped);
+                agrupados[c].total += Number(ped.total_pagar || 0);
+                if (ped.estado_pago !== 'Pagado') agrupados[c].pagado = false;
+              });
+              const listaClientes = Object.values(agrupados);
 
-            {pedidosShop.length === 0 ? (
-              <p className="text-sm text-zinc-400 py-8 text-center">Aún no hay pedidos registrados en la tienda.</p>
-            ) : agrupacionPedidos === 'cliente' ? (
-              (() => {
-                const agrupados: Record<string, { correo: string; pedidos: any[]; total: number; pagado: boolean }> = {};
-                pedidosShop.forEach((ped) => {
-                  const c = String(ped.user_email || '').toLowerCase().trim() || 'sin-correo';
-                  if (!agrupados[c]) agrupados[c] = { correo: c, pedidos: [], total: 0, pagado: true };
-                  agrupados[c].pedidos.push(ped);
-                  agrupados[c].total += Number(ped.total_pagar || 0);
-                  if (ped.estado_pago !== 'Pagado') agrupados[c].pagado = false;
-                });
-                const listaClientes = Object.values(agrupados);
+              return (
+                <>
+                  <h2 className="text-xl font-black">📋 Compras realizadas en Shop ({listaClientes.length} clientes · {pedidosShop.length} artículos)</h2>
+                  {listaClientes.length === 0 ? (
+                    <p className="text-sm text-zinc-400 py-8 text-center">Aún no hay pedidos registrados en la tienda.</p>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                      {listaClientes.map((grupo) => {
+                        const correo = grupo.correo;
+                        const perfil = perfilesJoiners.find((pf) => String(pf.user_email || '').toLowerCase().trim() === correo);
+                        const nombreCliente = perfil?.nombre_completo || correo.split('@').at(0) || 'Cliente';
+                        const tel = perfil?.telefono || '';
+                        const digitos = tel.replace(/\D/g, '');
+                        const numWsp = digitos.startsWith('0') ? '593' + digitos.slice(1) : digitos.startsWith('593') ? digitos : digitos ? '593' + digitos : '';
+                        const proofsCliente = comprobantesShop.filter((c) => String(c.owner_email || '').toLowerCase().trim() === correo);
 
-                return (
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                    {listaClientes.map((grupo) => {
-                      const correo = grupo.correo;
-                      const perfil = perfilesJoiners.find((pf) => String(pf.user_email || '').toLowerCase().trim() === correo);
-                      const nombreCliente = perfil?.nombre_completo || correo.split('@').at(0) || 'Cliente';
-                      const tel = perfil?.telefono || '';
-                      const digitos = tel.replace(/\D/g, '');
-                      const numWsp = digitos.startsWith('0') ? '593' + digitos.slice(1) : digitos.startsWith('593') ? digitos : digitos ? '593' + digitos : '';
-                      const proofsCliente = comprobantesShop.filter((c) => String(c.owner_email || '').toLowerCase().trim() === correo);
-
-                      return (
-                        <article key={correo} className="rounded-3xl border border-[#f0e3eb] bg-[#fffcfd] p-4 space-y-3">
-                          <div className="flex justify-between items-start gap-2 border-b pb-2.5">
-                            <div>
-                              <button
-                                type="button"
-                                onClick={() => abrirMiniPerfilShop(correo, nombreCliente, tel)}
-                                className="text-left text-sm font-black text-zinc-900 hover:text-[#b34c80] underline decoration-pink-300"
-                              >
-                                {nombreCliente} ↗
-                              </button>
-                              {tel ? (
-                                <div className="flex items-center gap-1.5 mt-1">
-                                  <span className="text-xs font-extrabold text-emerald-700">📱 {tel}</span>
-                                  {numWsp && (
-                                    <a
-                                      href={'https://wa.me/' + numWsp + '?text=' + encodeURIComponent('¡Holis, ' + nombreCliente + '! 🎀 Te escribo de *hyuneatelier* sobre tus compras en Shop ✨')}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className="rounded-lg bg-emerald-600 px-2 py-0.5 text-[10px] font-extrabold text-white"
-                                    >
-                                      💬 WhatsApp
-                                    </a>
-                                  )}
-                                </div>
-                              ) : (
-                                <p className="text-[11px] text-zinc-400 mt-0.5">Sin teléfono registrado</p>
-                              )}
-                            </div>
-                            <div className="text-right">
-                              <span className="text-xs font-black text-[#b34c80] block">${grupo.total.toFixed(2)}</span>
-                              <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black ${grupo.pagado ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'}`}>
-                                {grupo.pagado ? 'Pagado' : 'Pendiente'}
-                              </span>
-                            </div>
-                          </div>
-
-                          <div className="space-y-2">
-                            {grupo.pedidos.map((ped) => {
-                              const meta = obtenerMetaShop(ped);
-                              const fotoKey = `ped-${ped.id}`;
-                              return (
-                                <div key={ped.id} className="flex items-center gap-3 bg-white border rounded-2xl p-2.5">
-                                  {meta.foto && !fotosRotas[fotoKey] ? (
-                                    <img
-                                      src={meta.foto}
-                                      alt=""
-                                      onError={() => marcarFotoRota(fotoKey)}
-                                      className="w-12 h-12 rounded-xl object-contain border shrink-0 bg-white"
-                                    />
-                                  ) : (
-                                    <div className="w-12 h-12 rounded-xl bg-pink-50 flex items-center justify-center text-lg shrink-0">🛍️</div>
-                                  )}
-                                  <div className="min-w-0 flex-1 space-y-0.5">
-                                    <p className="text-xs font-black text-zinc-900">{ped.producto_nombre}</p>
-                                    <div className="flex flex-wrap gap-1">
-                                      {meta.integrante && <span className="rounded bg-pink-50 px-1.5 py-0.5 text-[10px] font-extrabold text-pink-700">🎤 {meta.integrante}</span>}
-                                      {meta.era && <span className="rounded bg-purple-50 px-1.5 py-0.5 text-[10px] font-bold text-purple-700">💿 {meta.era}</span>}
-                                      {meta.version && <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">✨ {meta.version}</span>}
-                                    </div>
-                                    {ped.created_at && (
-                                      <p className="text-[10px] text-zinc-400">
-                                        🕒 {new Date(ped.created_at).toLocaleString('es-EC', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
-                                      </p>
+                        return (
+                          <article key={correo} className="rounded-3xl border border-[#f0e3eb] bg-[#fffcfd] p-4 space-y-3">
+                            <div className="flex justify-between items-start gap-2 border-b pb-2.5">
+                              <div>
+                                <button
+                                  type="button"
+                                  onClick={() => abrirMiniPerfilShop(correo, nombreCliente, tel)}
+                                  className="text-left text-sm font-black text-zinc-900 hover:text-[#b34c80] underline decoration-pink-300"
+                                >
+                                  {nombreCliente} ↗
+                                </button>
+                                {tel ? (
+                                  <div className="flex items-center gap-1.5 mt-1">
+                                    <span className="text-xs font-extrabold text-emerald-700">📱 {tel}</span>
+                                    {numWsp && (
+                                      <a
+                                        href={'https://wa.me/' + numWsp + '?text=' + encodeURIComponent('¡Holis, ' + nombreCliente + '! 🎀 Te escribo de *hyuneatelier* sobre tus compras en Shop ✨')}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="rounded-lg bg-emerald-600 px-2 py-0.5 text-[10px] font-extrabold text-white"
+                                      >
+                                        💬 WhatsApp
+                                      </a>
                                     )}
-                                    <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
-                                      <p className="text-xs font-black text-[#b34c80]">${Number(ped.total_pagar || 0).toFixed(2)} USD · <span className="text-[10px] font-bold text-zinc-500">{ped.estado_pago}</span></p>
-                                      <div className="flex gap-1">
-                                        <button
-                                          type="button"
-                                          disabled={saving}
-                                          onClick={() => quitarPedidoShop(ped, nombreCliente, false)}
-                                          className="rounded-lg border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-extrabold text-rose-600 hover:bg-rose-100 disabled:opacity-50"
-                                        >
-                                          🗑️ Duplicado
-                                        </button>
-                                        <button
-                                          type="button"
-                                          disabled={saving}
-                                          onClick={() => quitarPedidoShop(ped, nombreCliente, true)}
-                                          className="rounded-lg border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-extrabold text-amber-800 hover:bg-amber-100 disabled:opacity-50"
-                                        >
-                                          ↩️ +Stock
-                                        </button>
+                                  </div>
+                                ) : (
+                                  <p className="text-[11px] text-zinc-400 mt-0.5">Sin teléfono registrado</p>
+                                )}
+                              </div>
+                              <div className="text-right">
+                                <span className="text-xs font-black text-[#b34c80] block">${grupo.total.toFixed(2)}</span>
+                                <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black ${grupo.pagado ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'}`}>
+                                  {grupo.pagado ? 'Pagado' : 'Pendiente'}
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="space-y-2">
+                              {grupo.pedidos.map((ped) => {
+                                const meta = obtenerMetaShop(ped);
+                                const fotoKey = `ped-${ped.id}`;
+                                return (
+                                  <div key={ped.id} className="flex items-center gap-3 bg-white border rounded-2xl p-2.5">
+                                    {meta.foto && !fotosRotas[fotoKey] ? (
+                                      <img
+                                        src={meta.foto}
+                                        alt=""
+                                        onError={() => marcarFotoRota(fotoKey)}
+                                        className="w-12 h-12 rounded-xl object-contain border shrink-0 bg-white"
+                                      />
+                                    ) : (
+                                      <div className="w-12 h-12 rounded-xl bg-pink-50 flex items-center justify-center text-lg shrink-0">🛍️</div>
+                                    )}
+                                    <div className="min-w-0 flex-1 space-y-0.5">
+                                      <p className="text-xs font-black text-zinc-900">{ped.producto_nombre}</p>
+                                      <div className="flex flex-wrap gap-1">
+                                        {meta.integrante && <span className="rounded bg-pink-50 px-1.5 py-0.5 text-[10px] font-extrabold text-pink-700">🎤 {meta.integrante}</span>}
+                                        {meta.era && <span className="rounded bg-purple-50 px-1.5 py-0.5 text-[10px] font-bold text-purple-700">💿 {meta.era}</span>}
+                                        {meta.version && <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">✨ {meta.version}</span>}
+                                      </div>
+                                      {ped.created_at && (
+                                        <p className="text-[10px] text-zinc-400">
+                                          🕒 {new Date(ped.created_at).toLocaleString('es-EC', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
+                                        </p>
+                                      )}
+                                      <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
+                                        <p className="text-xs font-black text-[#b34c80]">${Number(ped.total_pagar || 0).toFixed(2)} USD · <span className="text-[10px] font-bold text-zinc-500">{ped.estado_pago}</span></p>
+                                        <div className="flex gap-1">
+                                          <button
+                                            type="button"
+                                            disabled={saving}
+                                            onClick={() => quitarPedidoShop(ped, nombreCliente, false)}
+                                            className="rounded-lg border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-extrabold text-rose-600 hover:bg-rose-100 disabled:opacity-50"
+                                          >
+                                            🗑️ Duplicado
+                                          </button>
+                                          <button
+                                            type="button"
+                                            disabled={saving}
+                                            onClick={() => quitarPedidoShop(ped, nombreCliente, true)}
+                                            className="rounded-lg border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-extrabold text-amber-800 hover:bg-amber-100 disabled:opacity-50"
+                                          >
+                                            ↩️ +Stock
+                                          </button>
+                                        </div>
                                       </div>
                                     </div>
                                   </div>
-                                </div>
-                              );
-                            })}
-                          </div>
+                                );
+                              })}
+                            </div>
 
-                          {proofsCliente.length > 0 && (
-                            <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-2.5 space-y-2">
-                              <p className="text-[10px] font-black uppercase text-amber-900">💳 Comprobantes ({proofsCliente.length})</p>
-                              {proofsCliente.map((pr) => (
-                                <div key={pr.id} className="rounded-xl bg-white border p-2 flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
-                                  <div>
-                                    <p className="font-black">${Number(pr.amount || 0).toFixed(2)} USD</p>
-                                    <p className="text-[10px] text-zinc-500">{pr.status}</p>
+                            {proofsCliente.length > 0 && (
+                              <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-2.5 space-y-2">
+                                <p className="text-[10px] font-black uppercase text-amber-900">💳 Comprobantes ({proofsCliente.length})</p>
+                                {proofsCliente.map((pr) => (
+                                  <div key={pr.id} className="rounded-xl bg-white border p-2 flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+                                    <div>
+                                      <p className="font-black">${Number(pr.amount || 0).toFixed(2)} USD</p>
+                                      <p className="text-[10px] text-zinc-500">{pr.status}</p>
+                                    </div>
+                                    <div className="flex gap-1">
+                                      <button type="button" onClick={() => verComprobanteShop(pr.id)} className="rounded-lg bg-zinc-100 px-2 py-1 text-[10px] font-bold">👁️ Ver</button>
+                                      {pr.status !== 'Verificado' && (
+                                        <button type="button" disabled={revisandoProofId === pr.id} onClick={() => aprobarComprobanteShop(pr.id, 'Verificado')} className="rounded-lg bg-emerald-600 text-white px-2 py-1 text-[10px] font-bold">✅ Verificado</button>
+                                      )}
+                                    </div>
                                   </div>
-                                  <div className="flex gap-1">
-                                    <button type="button" onClick={() => verComprobanteShop(pr.id)} className="rounded-lg bg-zinc-100 px-2 py-1 text-[10px] font-bold">👁️ Ver</button>
-                                    {pr.status !== 'Verificado' && (
-                                      <button type="button" disabled={revisandoProofId === pr.id} onClick={() => aprobarComprobanteShop(pr.id, 'Verificado')} className="rounded-lg bg-emerald-600 text-white px-2 py-1 text-[10px] font-bold">✅ Verificado</button>
-                                    )}
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
-                          )}
-                        </article>
-                      );
-                    })}
-                  </div>
-                );
-              })()
-            ) : (
-              (() => {
-                const porSet: Record<string, { titulo: string; grupo: string; foto: string | null; pedidos: any[] }> = {};
-                pedidosShop.forEach((ped) => {
-                  const meta = obtenerMetaShop(ped);
-                  const clave = meta.nombreBase.toLowerCase();
-                  if (!porSet[clave]) {
-                    porSet[clave] = { titulo: meta.nombreBase, grupo: meta.grupo || 'SHOP', foto: meta.foto, pedidos: [] };
-                  }
-                  if (!porSet[clave].foto && meta.foto) porSet[clave].foto = meta.foto;
-                  porSet[clave].pedidos.push(ped);
-                });
-                return (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {Object.entries(porSet).map(([clave, grupoSet]) => {
-                      const fotoKey = `set-${clave}`;
-                      return (
-                        <article key={clave} className="rounded-3xl border border-[#f0e3eb] bg-[#fffcfd] p-4 space-y-3">
-                          <div className="flex items-center gap-3 border-b pb-2.5">
-                            {grupoSet.foto && !fotosRotas[fotoKey] ? (
-                              <img
-                                src={grupoSet.foto}
-                                alt=""
-                                onError={() => marcarFotoRota(fotoKey)}
-                                className="w-12 h-12 rounded-xl object-contain border shrink-0 bg-white"
-                              />
-                            ) : (
-                              <div className="w-12 h-12 rounded-xl bg-pink-50 flex items-center justify-center text-lg shrink-0">📦</div>
+                                ))}
+                              </div>
                             )}
-                            <div>
-                              <span className="rounded-full bg-pink-100 px-2 py-0.5 text-[10px] font-black uppercase text-pink-700">{grupoSet.grupo}</span>
-                              <h3 className="text-sm font-black text-zinc-900 mt-0.5">{grupoSet.titulo} ({grupoSet.pedidos.length})</h3>
-                            </div>
-                          </div>
-                          <div className="space-y-1.5">
-                            {grupoSet.pedidos.map((ped) => {
-                              const correo = String(ped.user_email || '').toLowerCase().trim();
-                              const perfil = perfilesJoiners.find((pf) => String(pf.user_email || '').toLowerCase().trim() === correo);
-                              const nombreCli = perfil?.nombre_completo || correo.split('@').at(0) || 'Cliente';
-                              return (
-                                <div key={ped.id} className="flex items-center justify-between gap-2 rounded-xl bg-white border px-3 py-2 text-xs">
-                                  <div className="min-w-0">
-                                    <p className="font-black text-zinc-900 truncate">{nombreCli}</p>
-                                    <p className="text-[11px] text-zinc-500 truncate">{ped.producto_nombre}</p>
-                                  </div>
-                                  <span className="font-black text-[#b34c80] shrink-0">${Number(ped.total_pagar || 0).toFixed(2)}</span>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </article>
-                      );
-                    })}
-                  </div>
-                );
-              })()
-            )}
+                          </article>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
+              );
+            })()}
           </section>
         )}
 
@@ -1148,7 +1109,7 @@ export default function ShopAdmin() {
                       <div className="space-y-2">
                         <p className="text-xs font-black text-zinc-800">📦 Todos sus GOs y compras en Shop ({perfilModalShop.items.length})</p>
                         {perfilModalShop.items.map((it, idx) => {
-                          const fotoKey = `modal-${idx}`;
+                          const fotoKey = `smodal-${idx}`;
                           return (
                             <div key={idx} className="rounded-2xl border p-3 flex items-center justify-between gap-3 bg-[#fffcfd]">
                               <div className="flex items-center gap-3 min-w-0">
@@ -1189,6 +1150,7 @@ export default function ShopAdmin() {
           </div>
         )}
       </div>
+
       {showForm && (
         <div className="fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-[#352532]/40 p-0 backdrop-blur-sm sm:items-center sm:p-3">
           <div className="my-auto w-full max-w-2xl rounded-t-[28px] border border-[#f0e3eb] bg-white p-4 pb-8 shadow-2xl sm:rounded-[28px] sm:p-7 max-h-[94vh] overflow-y-auto">
@@ -1301,6 +1263,7 @@ export default function ShopAdmin() {
           </div>
         </div>
       )}
+
       <ShopCompradoresModal
         producto={productoCompradores}
         onClose={() => setProductoCompradores(null)}
