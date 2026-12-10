@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { doc, updateDoc } from "firebase/firestore";
 import { firebaseDb } from "@/lib/firebaseClient";
 import type {
@@ -36,9 +36,71 @@ interface Props {
   claims: ClaimRecord[];
   payments: PaymentRecord[];
   shipments: ShipmentRequest[];
+  gos?: any[];
   selectedUserId: string | null;
   onSelectUser: (uid: string | null) => void;
   onAddLateFee: (uid: string, amount: number) => Promise<void>;
+}
+
+function parseClaimDetails(c: ClaimRecord): {
+  goDisplayTitle: string;
+  memberName: string;
+  claimOption: string;
+} {
+  const anyClaim = c as any;
+  const rawTitle = String(c.itemTitle || "").trim();
+
+  // 1. Intentar leer integrante desde campos explícitos del claim
+  let memberName = String(
+    anyClaim.member ||
+      anyClaim.idol ||
+      anyClaim.integrante ||
+      anyClaim.selectedMember ||
+      anyClaim.memberName ||
+      ""
+  ).trim();
+
+  let claimOption = String(
+    anyClaim.option ||
+      anyClaim.optionLabel ||
+      anyClaim.variant ||
+      anyClaim.tipo ||
+      ""
+  ).trim();
+
+  // 2. Parsear títulos tipo: "OLIVE YOUNG POB [ THE SIN: PARALLEL WORLD ] — Sunoo (SOLO POB)"
+  const dashParts = rawTitle.split(/\s+[—–-]\s+/).map((p) => p.trim()).filter(Boolean);
+  const goPart = dashParts[0] || rawTitle;
+  const rightSide = dashParts.slice(1).join(" — ");
+
+  if (rightSide) {
+    const parenMatch = rightSide.match(/^([^(]+?)\s*\(([^)]+)\)\s*$/);
+    if (parenMatch) {
+      if (!memberName) memberName = parenMatch[1].trim();
+      if (!claimOption) claimOption = parenMatch[2].trim();
+    } else if (!memberName) {
+      memberName = rightSide;
+    }
+  }
+
+  // 3. Si aún no hay integrante pero hay paréntesis en el título
+  if (!memberName) {
+    const fallbackParen = rawTitle.match(/\(([^)]+)\)/);
+    if (fallbackParen && fallbackParen[1].toUpperCase() !== claimOption.toUpperCase()) {
+      memberName = fallbackParen[1].trim();
+    }
+  }
+
+  // 4. Si en la vista antigua decía "SOLO POB" como claimOption pero memberName estaba vacío
+  if (!claimOption && rightSide) {
+    claimOption = rightSide;
+  }
+
+  return {
+    goDisplayTitle: goPart || rawTitle || "GROUP ORDER",
+    memberName,
+    claimOption: claimOption || rawTitle,
+  };
 }
 
 export default function AdminJoinerCRM({
@@ -46,6 +108,7 @@ export default function AdminJoinerCRM({
   claims,
   payments,
   shipments,
+  gos: gosProp,
   selectedUserId,
   onSelectUser,
   onAddLateFee,
@@ -53,7 +116,7 @@ export default function AdminJoinerCRM({
   const [searchQuery, setSearchQuery] = useState("");
   const [filterDebt, setFilterDebt] = useState<"all" | "debt" | "clear">("all");
 
-  // Estados internos del expediente (igual a tu captura image_cfOlMf.png)
+  // Estados internos del expediente
   const [profileTab, setProfileTab] = useState<
     "resumen" | "gos" | "tienda" | "finanzas" | "pagos" | "envios"
   >("gos");
@@ -62,26 +125,103 @@ export default function AdminJoinerCRM({
   const [editingNote, setEditingNote] = useState(false);
   const [noteText, setNoteText] = useState("");
   const [feeInput, setFeeInput] = useState("");
+  const [fetchedGos, setFetchedGos] = useState<any[]>([]);
+  const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    if (gosProp && gosProp.length > 0) return;
+    let active = true;
+    fetch("/api/gos", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data) return;
+        const list = Array.isArray(data) ? data : data.gos || data.items || [];
+        if (Array.isArray(list)) setFetchedGos(list);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [gosProp]);
+
+  const allGos = gosProp && gosProp.length > 0 ? gosProp : fetchedGos;
+
+  const resolveGoCoverImage = (c: ClaimRecord, goDisplayTitle: string): string => {
+    const anyClaim = c as any;
+    const directGoImg = String(
+      anyClaim.goImage || anyClaim.goCover || anyClaim.coverImage || ""
+    ).trim();
+    if (directGoImg) return directGoImg;
+
+    const cleanTitle = goDisplayTitle
+      .replace(/^GO:\s*/i, "")
+      .trim()
+      .toLowerCase();
+
+    const matchedGo = allGos.find((g: any) => {
+      const gId = String(g.id || g.goId || "").trim();
+      const gTitle = String(g.title || g.name || g.nombre || "")
+        .trim()
+        .toLowerCase();
+      return (
+        (c.goId && gId === String(c.goId).trim()) ||
+        (gTitle &&
+          cleanTitle &&
+          (gTitle === cleanTitle ||
+            gTitle.includes(cleanTitle) ||
+            cleanTitle.includes(gTitle)))
+      );
+    });
+
+    if (matchedGo) {
+      return String(
+        matchedGo.coverImage ||
+          matchedGo.image ||
+          matchedGo.imageUrl ||
+          matchedGo.portada ||
+          matchedGo.banner ||
+          ""
+      ).trim();
+    }
+
+    return "";
+  };
+
+  const resolveClaimDisplayImage = (c: ClaimRecord, goDisplayTitle: string): string => {
+    const anyClaim = c as any;
+    const personalImg = String(
+      c.itemImage || anyClaim.image || anyClaim.photo || ""
+    ).trim();
+    const goCover = resolveGoCoverImage(c, goDisplayTitle);
+
+    const personalKey = `personal-${c.id}`;
+    if (personalImg && !brokenImages[personalKey]) {
+      return personalImg;
+    }
+    return goCover;
+  };
 
   const enrichedUsers = users.map((u) => {
     const userClaims = claims.filter(
       (c) =>
         c.userId === u.uid ||
-        (u.email && c.joinerCode?.toLowerCase() === u.email.toLowerCase())
+        (u.email && c.joinerCode?.toLowerCase() === u.email.toLowerCase()) ||
+        (u.joinerCode && c.joinerCode?.toLowerCase() === u.joinerCode.toLowerCase())
     );
     const goClaims = userClaims.filter((c) => c.source === "go");
     const shopClaims = userClaims.filter((c) => c.source === "shop");
 
     const pendingGo = goClaims.reduce(
-      (acc, c) => acc + Math.max(0, c.totalPrice - c.amountPaid),
+      (acc, c) => acc + Math.max(0, Number(c.totalPrice || 0) - Number(c.amountPaid || 0)),
       0
     );
     const pendingShop = shopClaims.reduce(
-      (acc, c) => acc + Math.max(0, c.totalPrice - c.amountPaid),
+      (acc, c) => acc + Math.max(0, Number(c.totalPrice || 0) - Number(c.amountPaid || 0)),
       0
     );
-    const totalPaid = userClaims.reduce((acc, c) => acc + c.amountPaid, 0);
-    const totalCharges = userClaims.reduce((acc, c) => acc + c.totalPrice, 0) + (u.lateFees || 0);
+    const totalPaid = userClaims.reduce((acc, c) => acc + Number(c.amountPaid || 0), 0);
+    const totalCharges =
+      userClaims.reduce((acc, c) => acc + Number(c.totalPrice || 0), 0) + (u.lateFees || 0);
     const totalDebt = pendingGo + pendingShop + (u.lateFees || 0);
 
     return {
@@ -119,6 +259,7 @@ export default function AdminJoinerCRM({
   const activeUser: any = selectedUserId
     ? enrichedUsers.find((u) => u.uid === selectedUserId) || null
     : null;
+
   if (!activeUser) {
     return (
       <div className="space-y-6">
@@ -245,25 +386,38 @@ export default function AdminJoinerCRM({
 
   // Filtrar items de GO según píldora y buscador
   const filteredGoClaims = activeUser.goClaims.filter((c: ClaimRecord) => {
-    const pending = Math.max(0, c.totalPrice - c.amountPaid);
-    if (statusPill === "pending" && c.amountPaid > 0) return false;
-    if (statusPill === "partial" && (c.amountPaid <= 0 || pending <= 0)) return false;
+    const pending = Math.max(0, Number(c.totalPrice || 0) - Number(c.amountPaid || 0));
+    if (statusPill === "pending" && Number(c.amountPaid || 0) > 0) return false;
+    if (statusPill === "partial" && (Number(c.amountPaid || 0) <= 0 || pending <= 0)) return false;
     if (statusPill === "paid" && pending > 0) return false;
-    if (goSearch.trim() && !c.itemTitle.toLowerCase().includes(goSearch.toLowerCase())) {
-      return false;
+    if (goSearch.trim()) {
+      const q = goSearch.toLowerCase();
+      const parsed = parseClaimDetails(c);
+      const matchesTitle = c.itemTitle.toLowerCase().includes(q);
+      const matchesMember = parsed.memberName.toLowerCase().includes(q);
+      if (!matchesTitle && !matchesMember) return false;
     }
     return true;
   });
 
-  // Agrupar por GO (igual a image_cfOlMf.png)
-  const goGroupsMap = new Map<string, { title: string; items: ClaimRecord[] }>();
+  // Agrupar por GO conservando portada general del GO
+  const goGroupsMap = new Map<
+    string,
+    { title: string; coverImage: string; items: ClaimRecord[] }
+  >();
   filteredGoClaims.forEach((c: ClaimRecord) => {
-    const title = c.itemTitle.includes("—")
-      ? `GO: ${c.itemTitle.split("—")[0].trim()}`
-      : "GO: GROUP ORDERS";
+    const parsed = parseClaimDetails(c);
+    const title = `GO: ${parsed.goDisplayTitle}`;
     const key = c.goId || title;
-    if (!goGroupsMap.has(key)) goGroupsMap.set(key, { title, items: [] });
-    goGroupsMap.get(key)!.items.push(c);
+    const coverImage = resolveGoCoverImage(c, parsed.goDisplayTitle);
+    if (!goGroupsMap.has(key)) {
+      goGroupsMap.set(key, { title, coverImage, items: [] });
+    }
+    const existing = goGroupsMap.get(key)!;
+    if (!existing.coverImage && coverImage) {
+      existing.coverImage = coverImage;
+    }
+    existing.items.push(c);
   });
   const groupedGos = Array.from(goGroupsMap.values());
 
@@ -275,6 +429,7 @@ export default function AdminJoinerCRM({
     } catch {}
     setEditingNote(false);
   };
+
   return (
     <div className="space-y-5">
       <div className="flex items-center gap-2 text-xs text-[#777777]">
@@ -363,6 +518,7 @@ export default function AdminJoinerCRM({
               );
             })}
           </div>
+
           {profileTab === "gos" && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -388,13 +544,13 @@ export default function AdminJoinerCRM({
                   ))}
                 </div>
 
-                <div className="relative w-full sm:w-48">
+                <div className="relative w-full sm:w-52">
                   <Search className="w-3.5 h-3.5 text-[#888888] absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
                     value={goSearch}
                     onChange={(e) => setGoSearch(e.target.value)}
-                    placeholder="Buscar GO..."
+                    placeholder="Buscar GO o integrante..."
                     className="w-full bg-[#fafafa] border border-[#dcdcdc] rounded-full pl-8 pr-3 py-1.5 text-xs"
                   />
                 </div>
@@ -407,20 +563,37 @@ export default function AdminJoinerCRM({
               ) : (
                 groupedGos.map((g, i) => {
                   const gPending = g.items.reduce(
-                    (a, b) => a + Math.max(0, b.totalPrice - b.amountPaid),
+                    (a, b) => a + Math.max(0, Number(b.totalPrice || 0) - Number(b.amountPaid || 0)),
                     0
                   );
+                  const headerCoverBroken = Boolean(brokenImages[`go-header-${i}`]);
+
                   return (
                     <div key={i} className="border border-[#eaeaea] bg-white">
-                      <div className="bg-[#fafafa] border-b border-[#eaeaea] px-4 py-2.5 flex items-center justify-between">
-                        <span className="text-xs font-extrabold uppercase flex items-center gap-1.5">
-                          <Package className="w-3.5 h-3.5 text-[#e89bb9]" />
-                          <span>
-                            {g.title} ({g.items.length} items)
+                      <div className="bg-[#fafafa] border-b border-[#eaeaea] px-4 py-2.5 flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          {g.coverImage && !headerCoverBroken ? (
+                            <img
+                              src={g.coverImage}
+                              alt={g.title}
+                              onError={() =>
+                                setBrokenImages((prev) => ({
+                                  ...prev,
+                                  [`go-header-${i}`]: true,
+                                }))
+                              }
+                              className="w-7 h-7 rounded object-cover border border-[#eaeaea] bg-white flex-shrink-0"
+                            />
+                          ) : (
+                            <Package className="w-4 h-4 text-[#e89bb9] flex-shrink-0" />
+                          )}
+                          <span className="text-xs font-extrabold uppercase truncate">
+                            {g.title} ({g.items.length}{" "}
+                            {g.items.length === 1 ? "item" : "items"})
                           </span>
-                        </span>
+                        </div>
                         <span
-                          className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full ${
+                          className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full flex-shrink-0 ${
                             gPending <= 0 ? "badge-mint" : "badge-pink"
                           }`}
                         >
@@ -430,49 +603,86 @@ export default function AdminJoinerCRM({
 
                       <div className="divide-y divide-[#f2f2f2]">
                         {g.items.map((it) => {
-                          const pending = Math.max(0, it.totalPrice - it.amountPaid);
+                          const total = Number(it.totalPrice || 0);
+                          const paid = Number(it.amountPaid || 0);
+                          const pending = Math.max(0, total - paid);
+                          const parsed = parseClaimDetails(it);
+                          const displayImg = resolveClaimDisplayImage(it, parsed.goDisplayTitle);
+                          const rowImgKey = `row-img-${it.id}`;
+                          const isRowImgBroken = Boolean(brokenImages[rowImgKey]);
+
                           return (
                             <div
                               key={it.id}
                               className="p-3.5 flex items-center justify-between gap-3 text-xs"
                             >
                               <div className="flex items-center gap-3 min-w-0">
-                                <img
-                                  src={it.itemImage}
-                                  alt={it.itemTitle}
-                                  className="w-11 h-12 object-contain border border-[#eaeaea] bg-[#fafafa]"
-                                />
+                                {displayImg && !isRowImgBroken ? (
+                                  <img
+                                    src={displayImg}
+                                    alt={parsed.memberName || parsed.claimOption}
+                                    onError={() =>
+                                      setBrokenImages((prev) => ({
+                                        ...prev,
+                                        [`personal-${it.id}`]: true,
+                                        [rowImgKey]: true,
+                                      }))
+                                    }
+                                    className="w-12 h-12 rounded-lg object-cover border border-[#eaeaea] bg-[#fafafa] flex-shrink-0"
+                                  />
+                                ) : (
+                                  <div className="w-12 h-12 rounded-lg border border-[#eaeaea] bg-[#fafafa] flex items-center justify-center text-[10px] font-extrabold text-[#777777] flex-shrink-0">
+                                    GO
+                                  </div>
+                                )}
+
                                 <div className="min-w-0">
-                                  <p className="font-extrabold truncate">{it.itemTitle}</p>
-                                  <div className="flex items-center gap-1.5 mt-1">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <p className="font-extrabold text-[#141414] truncate">
+                                      {parsed.claimOption}
+                                    </p>
+                                    {parsed.memberName && (
+                                      <span className="bg-[#f9d8e6] text-[#7a2648] text-[10px] font-black px-2.5 py-0.5 rounded-full">
+                                        {parsed.memberName}
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  {!parsed.memberName && (
+                                    <p className="text-[11px] font-bold text-[#7a2648] truncate mt-0.5">
+                                      {it.itemTitle}
+                                    </p>
+                                  )}
+
+                                  <div className="flex flex-wrap items-center gap-1.5 mt-1">
                                     <span className="badge-pink text-[9px] font-bold px-2 py-0.5 rounded-full">
                                       GO
                                     </span>
                                     <span className="text-[10px] text-[#777777]">
-                                      Abonado: ${it.amountPaid.toFixed(2)}
+                                      Abonado: ${paid.toFixed(2)} de ${total.toFixed(2)}
                                     </span>
                                   </div>
                                 </div>
                               </div>
 
-                              <div className="flex items-center gap-4 flex-shrink-0">
+                              <div className="flex items-center gap-3 flex-shrink-0">
                                 <div className="text-right">
-                                  <p className="font-extrabold">${it.totalPrice.toFixed(2)} USD</p>
+                                  <p className="font-extrabold">${total.toFixed(2)} USD</p>
                                   <p className="text-[10px] text-[#888888]">x1</p>
                                 </div>
                                 <span
                                   className={`text-[10px] font-bold px-2.5 py-1 rounded-full ${
                                     pending <= 0
                                       ? "badge-mint"
-                                      : it.amountPaid > 0
+                                      : paid > 0
                                       ? "badge-sky"
                                       : "bg-[#f9d8e6] text-[#7a2648]"
                                   }`}
                                 >
                                   {pending <= 0
                                     ? "Pagado"
-                                    : it.amountPaid > 0
-                                    ? "Abonado"
+                                    : paid > 0
+                                    ? "Parcial"
                                     : "Sin pagar"}
                                 </span>
                               </div>
@@ -491,13 +701,17 @@ export default function AdminJoinerCRM({
                 </span>
                 <span className="font-extrabold">
                   Total: $
-                  {filteredGoClaims.reduce((a: number, b: ClaimRecord) => a + b.totalPrice, 0).toFixed(2)} USD
+                  {filteredGoClaims
+                    .reduce((a: number, b: ClaimRecord) => a + Number(b.totalPrice || 0), 0)
+                    .toFixed(2)}{" "}
+                  USD
                 </span>
                 <span className="bg-[#f9d8e6] text-[#7a2648] font-extrabold px-3 py-1 rounded-full">
                   Saldo pendiente: $
                   {filteredGoClaims
                     .reduce(
-                      (a: number, b: ClaimRecord) => a + Math.max(0, b.totalPrice - b.amountPaid),
+                      (a: number, b: ClaimRecord) =>
+                        a + Math.max(0, Number(b.totalPrice || 0) - Number(b.amountPaid || 0)),
                       0
                     )
                     .toFixed(2)}{" "}
@@ -506,13 +720,20 @@ export default function AdminJoinerCRM({
               </div>
             </div>
           )}
+
           {profileTab === "resumen" && (
             <div className="border border-[#eaeaea] bg-white p-6 space-y-4 text-xs">
               <h3 className="text-sm font-extrabold">Ficha de contacto y recargos</h3>
               <ul className="space-y-2 text-[#333333]">
-                <li>• <strong>WhatsApp:</strong> {activeUser.whatsapp || "No registrado"}</li>
-                <li>• <strong>Correo:</strong> {activeUser.email || "No registrado"}</li>
-                <li>• <strong>Recargos por atraso:</strong> ${(activeUser.lateFees || 0).toFixed(2)}</li>
+                <li>
+                  • <strong>WhatsApp:</strong> {activeUser.whatsapp || "No registrado"}
+                </li>
+                <li>
+                  • <strong>Correo:</strong> {activeUser.email || "No registrado"}
+                </li>
+                <li>
+                  • <strong>Recargos por atraso:</strong> ${(activeUser.lateFees || 0).toFixed(2)}
+                </li>
               </ul>
               <div className="border-t border-[#eaeaea] pt-4 flex items-center gap-2">
                 <input
@@ -544,22 +765,48 @@ export default function AdminJoinerCRM({
               {activeUser.shopClaims.length === 0 ? (
                 <p className="p-10 text-center text-[#888888]">Sin compras en Tienda.</p>
               ) : (
-                activeUser.shopClaims.map((it: ClaimRecord) => (
-                  <div key={it.id} className="p-4 flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <img
-                        src={it.itemImage}
-                        alt={it.itemTitle}
-                        className="w-10 h-12 object-contain border border-[#eaeaea]"
-                      />
-                      <div className="min-w-0">
-                        <p className="font-bold truncate">{it.itemTitle}</p>
-                        <p className="text-[11px] text-[#777777]">{it.status}</p>
+                activeUser.shopClaims.map((it: ClaimRecord) => {
+                  const total = Number(it.totalPrice || 0);
+                  const paid = Number(it.amountPaid || 0);
+                  const pending = Math.max(0, total - paid);
+                  return (
+                    <div key={it.id} className="p-4 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        {it.itemImage ? (
+                          <img
+                            src={it.itemImage}
+                            alt={it.itemTitle}
+                            className="w-10 h-12 object-contain border border-[#eaeaea] bg-[#fafafa]"
+                          />
+                        ) : (
+                          <div className="w-10 h-12 border border-[#eaeaea] bg-[#fafafa] flex items-center justify-center">
+                            🛍️
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <p className="font-bold truncate">{it.itemTitle}</p>
+                          <p className="text-[11px] text-[#777777]">
+                            Abonado: ${paid.toFixed(2)} de ${total.toFixed(2)}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2.5 flex-shrink-0">
+                        <span className="font-extrabold">${total.toFixed(2)} USD</span>
+                        <span
+                          className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full ${
+                            pending <= 0
+                              ? "badge-mint"
+                              : paid > 0
+                              ? "badge-sky"
+                              : "bg-[#f9d8e6] text-[#7a2648]"
+                          }`}
+                        >
+                          {pending <= 0 ? "Pagado" : paid > 0 ? "Parcial" : "Sin pagar"}
+                        </span>
                       </div>
                     </div>
-                    <span className="font-extrabold">${it.totalPrice.toFixed(2)} USD</span>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           )}
@@ -602,7 +849,7 @@ export default function AdminJoinerCRM({
                       </p>
                     </div>
                     <span className="font-extrabold text-[#1c5946]">
-                      ${p.amount.toFixed(2)} USD
+                      ${Number(p.amount || 0).toFixed(2)} USD
                     </span>
                   </div>
                 ))
@@ -632,6 +879,7 @@ export default function AdminJoinerCRM({
             </div>
           )}
         </div>
+
         <div className="lg:col-span-4 space-y-4 text-xs">
           <div className="border border-[#eaeaea] bg-white p-5 space-y-2.5">
             <div className="flex justify-between">
@@ -687,7 +935,7 @@ export default function AdminJoinerCRM({
                       </span>
                     </div>
                     <div className="text-right">
-                      <p className="font-extrabold">${p.amount.toFixed(2)} USD</p>
+                      <p className="font-extrabold">${Number(p.amount || 0).toFixed(2)} USD</p>
                       <p className="text-[10px] text-[#888888]">
                         {new Date(p.createdAt).toLocaleDateString("es-EC", {
                           day: "2-digit",
