@@ -5,6 +5,45 @@ import Link from "next/link";
 import type { GroupOrder } from "@/lib/types";
 import { Clock, Share2, Check, ArrowRight, Users } from "lucide-react";
 
+function formatGoDeadline(deadline: unknown): string {
+  if (!deadline) return "Sin fecha";
+
+  let parsed: Date | null = null;
+
+  if (deadline instanceof Date) {
+    parsed = deadline;
+  } else if (typeof deadline === "number") {
+    parsed = new Date(deadline);
+  } else if (typeof deadline === "string") {
+    const trimmed = deadline.trim();
+    if (!trimmed) return "Sin fecha";
+    parsed = new Date(trimmed);
+  } else if (typeof deadline === "object") {
+    const obj = deadline as {
+      toDate?: () => Date;
+      seconds?: number;
+      _seconds?: number;
+    };
+    if (typeof obj.toDate === "function") {
+      parsed = obj.toDate();
+    } else if (typeof obj.seconds === "number") {
+      parsed = new Date(obj.seconds * 1000);
+    } else if (typeof obj._seconds === "number") {
+      parsed = new Date(obj._seconds * 1000);
+    }
+  }
+
+  if (!parsed || Number.isNaN(parsed.getTime())) {
+    return "Sin fecha";
+  }
+
+  return parsed.toLocaleDateString("es-EC", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+}
+
 export default function GroupOrdersPage() {
   const [gos, setGos] = useState<GroupOrder[]>([]);
   const [loading, setLoading] = useState(true);
@@ -19,10 +58,18 @@ export default function GroupOrdersPage() {
     setLoading(true);
     try {
       const res = await fetch("/api/datos-reales", { cache: "no-store" });
+      if (!res.ok) {
+        setGos([]);
+        return;
+      }
       const data = await res.json();
       if (Array.isArray(data.gos)) {
         setGos(data.gos);
+      } else {
+        setGos([]);
       }
+    } catch {
+      setGos([]);
     } finally {
       setLoading(false);
     }
@@ -117,11 +164,7 @@ export default function GroupOrdersPage() {
                       <span>Cierre:</span>
                     </span>
                     <span className="text-xs font-extrabold text-[#7a2648]">
-                      {new Date(go.deadline).toLocaleDateString("es-EC", {
-                        day: "2-digit",
-                        month: "short",
-                        year: "numeric",
-                      })}
+                      {formatGoDeadline(go.deadline)}
                     </span>
                   </div>
                 </div>
