@@ -120,6 +120,10 @@ export async function GET(request: Request) {
       paymentsByEmailSnap,
       paymentsByUserEmailSnap,
       paymentsByCodeSnap,
+      compsByOwnerSnap,
+      compsByUserEmailSnap,
+      compsByEmailSnap,
+      compsByCodeSnap,
     ] = await Promise.all([
       db.collection('claims').where('userId', '==', targetUid).get(),
       db.collection('claims').where('uid', '==', targetUid).get(),
@@ -160,6 +164,18 @@ export async function GET(request: Request) {
         : Promise.resolve({ docs: [] } as any),
       codeUpper
         ? db.collection('payments').where('joinerCode', '==', codeUpper).get()
+        : Promise.resolve({ docs: [] } as any),
+      email
+        ? db.collection('comprobantes_pago').where('owner_email', '==', email).get()
+        : Promise.resolve({ docs: [] } as any),
+      email
+        ? db.collection('comprobantes_pago').where('user_email', '==', email).get()
+        : Promise.resolve({ docs: [] } as any),
+      email
+        ? db.collection('comprobantes_pago').where('email', '==', email).get()
+        : Promise.resolve({ docs: [] } as any),
+      codeUpper
+        ? db.collection('comprobantes_pago').where('codigo_joiner', '==', codeUpper).get()
         : Promise.resolve({ docs: [] } as any),
     ]);
 
@@ -399,9 +415,9 @@ export async function GET(request: Request) {
       .filter((pay: any) => {
         const st = cleanLower(pay.status || pay.estado || '');
         return (
+          st.includes('verific') ||
           st === 'aprobado' ||
           st === 'approved' ||
-          st === 'verificado' ||
           st === 'confirmado'
         );
       })
@@ -410,6 +426,34 @@ export async function GET(request: Request) {
           sum + toNum(pay.amount ?? pay.monto ?? pay.total ?? pay.amountPaid ?? 0),
         0
       );
+
+    const extraCompsMap = new Map<string, any>();
+    [
+      ...compsByOwnerSnap.docs,
+      ...compsByUserEmailSnap.docs,
+      ...compsByEmailSnap.docs,
+      ...compsByCodeSnap.docs,
+    ].forEach((d: any) => {
+      extraCompsMap.set(d.id, { id: d.id, ...d.data() });
+    });
+
+    const extraApprovedTotal = Array.from(extraCompsMap.values())
+      .filter((c: any) => {
+        const st = cleanLower(c.status || c.estado || '');
+        return (
+          st.includes('verific') ||
+          st === 'aprobado' ||
+          st === 'approved' ||
+          st === 'confirmado'
+        );
+      })
+      .reduce(
+        (sum: number, c: any) =>
+          sum + toNum(c.amount ?? c.monto ?? c.total ?? c.amountPaid ?? 0),
+        0
+      );
+
+    const totalApprovedCredit = Math.max(approvedPaymentsTotal, extraApprovedTotal);
 
     const rawCombinedClaims = [...newClaims, ...oldClaims, ...segClaims];
     const dedupedClaimsMap = new Map<string, any>();
@@ -427,8 +471,8 @@ export async function GET(request: Request) {
     const currentPaidSum = claims.reduce((sum: number, c: any) => sum + toNum(c.amountPaid || 0), 0);
     const totalPriceSum = claims.reduce((sum: number, c: any) => sum + toNum(c.totalPrice || 0), 0);
 
-    if (approvedPaymentsTotal > currentPaidSum && totalPriceSum > 0) {
-      let remainingCredit = approvedPaymentsTotal - currentPaidSum;
+    if (totalApprovedCredit > currentPaidSum && totalPriceSum > 0) {
+      let remainingCredit = totalApprovedCredit - currentPaidSum;
       for (const c of claims) {
         if (remainingCredit <= 0) break;
         const total = toNum(c.totalPrice || 0);
