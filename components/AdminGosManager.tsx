@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { doc, updateDoc, addDoc, collection } from "firebase/firestore";
 import { firebaseAuth, firebaseDb } from "@/lib/firebaseClient";
@@ -22,6 +22,7 @@ import {
   Edit3,
   LayoutGrid,
   Archive,
+  Save,
 } from "lucide-react";
 
 interface Props {
@@ -29,6 +30,14 @@ interface Props {
   claims: ClaimRecord[];
   onRefresh: () => Promise<void>;
   onOpenJoiner: (uid: string) => void;
+}
+
+interface VariantDraft {
+  id: string;
+  label: string;
+  price: string;
+  stock: string;
+  image: string;
 }
 
 const GO_STAGES = [
@@ -41,6 +50,16 @@ const GO_STAGES = [
   { key: "Guardado", label: "Guardado" },
 ];
 
+function toDatetimeLocalValue(iso?: string): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(
+    d.getHours()
+  )}:${pad(d.getMinutes())}`;
+}
+
 export default function AdminGosManager({
   gos,
   claims,
@@ -52,7 +71,9 @@ export default function AdminGosManager({
   const [groupFilter, setGroupFilter] = useState<string>("TODOS");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedGoId, setSelectedGoId] = useState<string>(gos[0]?.id || "");
-  const [detailTab, setDetailTab] = useState<"resumen" | "claims" | "updates">("resumen");
+  const [detailTab, setDetailTab] = useState<
+    "resumen" | "claims" | "editar" | "updates"
+  >("resumen");
   const [feedback, setFeedback] = useState("");
 
   const [editingNote, setEditingNote] = useState(false);
@@ -61,16 +82,26 @@ export default function AdminGosManager({
   const [proofImg, setProofImg] = useState("");
   const [postingProof, setPostingProof] = useState(false);
 
+  // Estados para CREAR nuevo GO
   const [goGroup, setGoGroup] = useState("Stray Kids");
   const [goTitle, setGoTitle] = useState("");
   const [goCover, setGoCover] = useState("");
   const [goDeadline, setGoDeadline] = useState("");
   const [goStatus, setGoStatus] = useState<string>("Abierto");
   const [goDesc, setGoDesc] = useState("");
-  const [goVariants, setGoVariants] = useState([
+  const [goVariants, setGoVariants] = useState<VariantDraft[]>([
     { id: "v1", label: "", price: "", stock: "1", image: "" },
   ]);
   const [saving, setSaving] = useState(false);
+
+  // Estados para EDITAR GO existente y su stock/fotos
+  const [editGroup, setEditGroup] = useState("");
+  const [editTitle, setEditTitle] = useState("");
+  const [editCover, setEditCover] = useState("");
+  const [editDeadline, setEditDeadline] = useState("");
+  const [editDesc, setEditDesc] = useState("");
+  const [editVariants, setEditVariants] = useState<VariantDraft[]>([]);
+  const [savingEdit, setSavingEdit] = useState(false);
 
   const uniqueGroups = Array.from(
     new Set(
@@ -108,25 +139,79 @@ export default function AdminGosManager({
 
   const currentGo: any =
     filteredGos.find((g) => g.id === selectedGoId) || filteredGos[0] || null;
+
+  useEffect(() => {
+    if (!currentGo) return;
+    setEditGroup(String(currentGo.group || ""));
+    setEditTitle(String(currentGo.title || ""));
+    setEditCover(
+      String(
+        currentGo.coverImage ||
+          currentGo.imagen_general ||
+          currentGo.image ||
+          ""
+      )
+    );
+    setEditDeadline(toDatetimeLocalValue(currentGo.deadline));
+    setEditDesc(String(currentGo.description || currentGo.descripcion || ""));
+
+    const rawItems: any[] = Array.isArray(currentGo.items)
+      ? currentGo.items
+      : Array.isArray(currentGo.productos)
+      ? currentGo.productos
+      : [];
+
+    if (rawItems.length > 0) {
+      setEditVariants(
+        rawItems.map((it: any, idx: number) => ({
+          id: String(it.id || `item_${idx}_${Date.now()}`),
+          label: String(it.label || it.name || it.nombre_producto || ""),
+          price:
+            it.price !== undefined && it.price !== null
+              ? String(it.price)
+              : it.precio !== undefined
+              ? String(it.precio)
+              : "",
+          stock:
+            it.stock !== undefined && it.stock !== null
+              ? String(it.stock)
+              : "1",
+          image: String(
+            it.image || it.imagen || it.imagen_producto || ""
+          ),
+        }))
+      );
+    } else {
+      setEditVariants([
+        { id: `item_0_${Date.now()}`, label: "", price: "", stock: "1", image: "" },
+      ]);
+    }
+  }, [currentGo?.id]);
+
   const currentGoClaims = currentGo
     ? claims.filter(
         (c) =>
           c.goId === currentGo.id ||
           (c.source === "go" &&
-            c.itemTitle.toUpperCase().includes((currentGo.title || "").toUpperCase()))
+            (c.goTitle || c.itemTitle || "")
+              .toUpperCase()
+              .includes((currentGo.title || "").toUpperCase()))
       )
     : [];
 
   const uniqueJoinersCount = new Set(currentGoClaims.map((c) => c.userId)).size;
-  const goTotalUsd = currentGoClaims.reduce((s, c) => s + c.totalPrice, 0);
-  const goPaidUsd = currentGoClaims.reduce((s, c) => s + c.amountPaid, 0);
+  const goTotalUsd = currentGoClaims.reduce((s, c) => s + Number(c.totalPrice || 0), 0);
+  const goPaidUsd = currentGoClaims.reduce((s, c) => s + Number(c.amountPaid || 0), 0);
   const goPendingUsd = Math.max(0, goTotalUsd - goPaidUsd);
-  const goPaidPct = goTotalUsd > 0 ? Math.min(100, Math.round((goPaidUsd / goTotalUsd) * 100)) : 0;
+  const goPaidPct =
+    goTotalUsd > 0 ? Math.min(100, Math.round((goPaidUsd / goTotalUsd) * 100)) : 0;
 
   const handleStatusChange = async (newStatus: string) => {
     if (!currentGo) return;
     try {
-      await updateDoc(doc(firebaseDb, "group_orders", currentGo.id), { status: newStatus });
+      await updateDoc(doc(firebaseDb, "group_orders", currentGo.id), {
+        status: newStatus,
+      });
     } catch {}
     setFeedback(
       newStatus === "Guardado"
@@ -145,6 +230,83 @@ export default function AdminGosManager({
     } catch {}
     setEditingNote(false);
     setFeedback("Nota interna guardada.");
+  };
+
+  const handleSaveGoEdits = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentGo || !editTitle.trim()) return;
+    setSavingEdit(true);
+    try {
+      const cleanCover = editCover.trim();
+      const formattedItems = editVariants
+        .filter((v) => v.label.trim() && v.price !== "")
+        .map((v, i) => ({
+          id: v.id || `${Date.now()}_${i}`,
+          label: v.label.trim(),
+          price: Number(v.price),
+          stock: Math.max(0, Number(v.stock || 0)),
+          image: v.image.trim() || cleanCover,
+        }));
+
+      const payload: Record<string, any> = {
+        group: editGroup.trim() || "OTROS GRUPOS",
+        title: editTitle.trim(),
+        coverImage: cleanCover,
+        description: editDesc.trim(),
+        items: formattedItems,
+      };
+
+      if (editDeadline) {
+        const parsedDate = new Date(editDeadline);
+        if (!Number.isNaN(parsedDate.getTime())) {
+          payload.deadline = parsedDate.toISOString();
+        }
+      }
+
+      await updateDoc(doc(firebaseDb, "group_orders", currentGo.id), payload);
+
+      // Sincronizar foto y título en claims asociados si estaban vacíos o desactualizados
+      const variantImgByLabel = new Map<string, string>();
+      formattedItems.forEach((it) => {
+        variantImgByLabel.set(it.label.toLowerCase(), it.image);
+      });
+
+      await Promise.all(
+        currentGoClaims.map(async (c: any) => {
+          if (!c.id) return;
+          const memberKey = String(
+            c.member || c.integrante || c.variant || c.itemTitle || ""
+          )
+            .trim()
+            .toLowerCase();
+          const matchedVariantImg =
+            variantImgByLabel.get(memberKey) ||
+            Array.from(variantImgByLabel.entries()).find(([lbl]) =>
+              memberKey.includes(lbl)
+            )?.[1] ||
+            cleanCover;
+
+          const claimUpdates: Record<string, any> = {
+            goTitle: editTitle.trim(),
+          };
+          if (cleanCover) {
+            claimUpdates.goImage = cleanCover;
+          }
+          if (!c.itemImage && matchedVariantImg) {
+            claimUpdates.itemImage = matchedVariantImg;
+          }
+
+          try {
+            await updateDoc(doc(firebaseDb, "claims", c.id), claimUpdates);
+          } catch {}
+        })
+      );
+
+      setFeedback("¡Cambios del GO, stock y fotos guardados exitosamente ♡!");
+      await onRefresh();
+    } finally {
+      setSavingEdit(false);
+    }
   };
 
   const handlePublishUpdate = async (e: React.FormEvent) => {
@@ -212,6 +374,7 @@ export default function AdminGosManager({
       setSaving(false);
     }
   };
+
   return (
     <div className="space-y-5 text-[#141414]">
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
@@ -317,6 +480,7 @@ export default function AdminGosManager({
           </button>
         </div>
       )}
+
       {viewMode === "create" ? (
         <div className="space-y-4">
           <button
@@ -410,7 +574,7 @@ export default function AdminGosManager({
               />
             </div>
 
-            <div className="space-y-2 border-t border-[#eaeaea] pt-3">
+            <div className="space-y-2.5 border-t border-[#eaeaea] pt-3">
               <div className="flex justify-between items-center">
                 <p className="font-extrabold uppercase">Opciones / Integrantes</p>
                 <button
@@ -430,63 +594,96 @@ export default function AdminGosManager({
               {goVariants.map((v, idx) => (
                 <div
                   key={v.id}
-                  className="grid grid-cols-12 gap-2 bg-[#fafafa] p-2 rounded-xl border border-[#eaeaea]"
+                  className="bg-[#fafafa] p-3 rounded-2xl border border-[#eaeaea] space-y-2"
                 >
-                  <input
-                    type="text"
-                    required
-                    placeholder="Integrante / Ítem"
-                    value={v.label}
-                    onChange={(e) => {
-                      const copy = [...goVariants];
-                      copy[idx].label = e.target.value;
-                      setGoVariants(copy);
-                    }}
-                    className="col-span-5 bg-white border border-[#dcdcdc] rounded-lg px-2 py-1"
-                  />
-                  <input
-                    type="number"
-                    step="0.01"
-                    required
-                    placeholder="Precio $"
-                    value={v.price}
-                    onChange={(e) => {
-                      const copy = [...goVariants];
-                      copy[idx].price = e.target.value;
-                      setGoVariants(copy);
-                    }}
-                    className="col-span-2 bg-white border border-[#dcdcdc] rounded-lg px-2 py-1"
-                  />
-                  <input
-                    type="number"
-                    required
-                    placeholder="Stock"
-                    value={v.stock}
-                    onChange={(e) => {
-                      const copy = [...goVariants];
-                      copy[idx].stock = e.target.value;
-                      setGoVariants(copy);
-                    }}
-                    className="col-span-2 bg-white border border-[#dcdcdc] rounded-lg px-2 py-1"
-                  />
-                  <input
-                    type="url"
-                    placeholder="Foto URL"
-                    value={v.image}
-                    onChange={(e) => {
-                      const copy = [...goVariants];
-                      copy[idx].image = e.target.value;
-                      setGoVariants(copy);
-                    }}
-                    className="col-span-2 bg-white border border-[#dcdcdc] rounded-lg px-2 py-1"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setGoVariants(goVariants.filter((_, i) => i !== idx))}
-                    className="col-span-1 text-red-500 flex justify-center items-center"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  <div className="grid grid-cols-12 gap-2 items-center">
+                    <input
+                      type="text"
+                      required
+                      placeholder="Integrante / Ítem"
+                      value={v.label}
+                      onChange={(e) => {
+                        const copy = [...goVariants];
+                        copy[idx].label = e.target.value;
+                        setGoVariants(copy);
+                      }}
+                      className="col-span-6 sm:col-span-5 bg-white border border-[#dcdcdc] rounded-lg px-2.5 py-1.5"
+                    />
+                    <input
+                      type="number"
+                      step="0.01"
+                      required
+                      placeholder="Precio $"
+                      value={v.price}
+                      onChange={(e) => {
+                        const copy = [...goVariants];
+                        copy[idx].price = e.target.value;
+                        setGoVariants(copy);
+                      }}
+                      className="col-span-3 sm:col-span-2 bg-white border border-[#dcdcdc] rounded-lg px-2 py-1.5"
+                    />
+                    <input
+                      type="number"
+                      required
+                      placeholder="Stock"
+                      value={v.stock}
+                      onChange={(e) => {
+                        const copy = [...goVariants];
+                        copy[idx].stock = e.target.value;
+                        setGoVariants(copy);
+                      }}
+                      className="col-span-2 bg-white border border-[#dcdcdc] rounded-lg px-2 py-1.5"
+                    />
+                    <input
+                      type="url"
+                      placeholder="Foto URL (opcional)"
+                      value={v.image}
+                      onChange={(e) => {
+                        const copy = [...goVariants];
+                        copy[idx].image = e.target.value;
+                        setGoVariants(copy);
+                      }}
+                      className="col-span-11 sm:col-span-2 bg-white border border-[#dcdcdc] rounded-lg px-2 py-1.5"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setGoVariants(goVariants.filter((_, i) => i !== idx))}
+                      className="col-span-1 text-red-500 flex justify-center items-center"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <PhotoUploader
+                      label="Subir foto de integrante"
+                      onUploaded={(url) => {
+                        const copy = [...goVariants];
+                        copy[idx].image = url;
+                        setGoVariants(copy);
+                      }}
+                    />
+                    {v.image && (
+                      <div className="flex items-center gap-2">
+                        <img
+                          src={v.image}
+                          alt={v.label || "Vista previa"}
+                          className="w-9 h-9 rounded-lg object-cover border border-[#eaeaea] bg-white"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const copy = [...goVariants];
+                            copy[idx].image = "";
+                            setGoVariants(copy);
+                          }}
+                          className="text-[10px] text-red-600 underline"
+                        >
+                          Quitar foto
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
@@ -616,7 +813,7 @@ export default function AdminGosManager({
                             (c) =>
                               c.goId === go.id ||
                               (c.source === "go" &&
-                                c.itemTitle
+                                (c.goTitle || c.itemTitle || "")
                                   .toUpperCase()
                                   .includes((go.title || "").toUpperCase()))
                           ).length;
@@ -676,6 +873,7 @@ export default function AdminGosManager({
               )}
             </div>
           </div>
+
           <div className="lg:col-span-7">
             {!currentGo ? (
               <div className="border border-[#eaeaea] bg-white rounded-3xl p-14 text-center text-xs text-[#888888]">
@@ -691,7 +889,9 @@ export default function AdminGosManager({
                       className="w-14 h-16 rounded-xl object-contain border border-[#eaeaea] bg-[#fafafa]"
                     />
                     <div className="min-w-0">
-                      <h3 className="text-base font-extrabold truncate">{currentGo.title} ♡</h3>
+                      <h3 className="text-base font-extrabold truncate">
+                        {currentGo.title} ♡
+                      </h3>
                       <div className="flex items-center gap-2 mt-1">
                         <span className="text-[#666666]">{currentGo.group}</span>
                         <span className="bg-[#d7f3ea] text-[#1c5946] text-[10px] font-bold px-2.5 py-0.5 rounded-full">
@@ -721,10 +921,11 @@ export default function AdminGosManager({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 border-b border-[#eaeaea] pb-2">
+                <div className="flex flex-wrap items-center gap-2 border-b border-[#eaeaea] pb-2">
                   {[
                     { id: "resumen", label: "Resumen", icon: LayoutGrid },
                     { id: "claims", label: `Claims (${currentGoClaims.length})`, icon: Users },
+                    { id: "editar", label: "Editar / Stock", icon: Edit3 },
                     {
                       id: "updates",
                       label: `Actualizaciones (${currentGo.updates?.length || 0})`,
@@ -750,6 +951,7 @@ export default function AdminGosManager({
                     );
                   })}
                 </div>
+
                 {detailTab === "resumen" && (
                   <div className="space-y-4">
                     <div className="border border-[#eaeaea] rounded-2xl p-4 space-y-3">
@@ -812,6 +1014,7 @@ export default function AdminGosManager({
                         </p>
                       </div>
                     </div>
+
                     <div className="border border-[#eaeaea] rounded-2xl p-4 space-y-2">
                       <div className="flex items-center justify-between">
                         <p className="font-extrabold">Progreso de pagos</p>
@@ -877,6 +1080,7 @@ export default function AdminGosManager({
                     </div>
                   </div>
                 )}
+
                 {detailTab === "claims" && (
                   <div className="space-y-2 max-h-96 overflow-y-auto">
                     {currentGoClaims.length === 0 ? (
@@ -884,25 +1088,49 @@ export default function AdminGosManager({
                         Aún no hay claims registrados en este GO.
                       </p>
                     ) : (
-                      currentGoClaims.map((c) => {
-                        const pending = Math.max(0, c.totalPrice - c.amountPaid);
+                      currentGoClaims.map((c: any) => {
+                        const pending = Math.max(
+                          0,
+                          Number(c.totalPrice || 0) - Number(c.amountPaid || 0)
+                        );
+                        const memberLabel = String(
+                          c.member || c.integrante || c.variant || ""
+                        ).trim();
                         return (
                           <div
                             key={c.id}
-                            className="border border-[#eaeaea] rounded-2xl p-3 flex items-center justify-between gap-2"
+                            className="border border-[#eaeaea] rounded-2xl p-3 flex items-center justify-between gap-3"
                           >
-                            <div>
-                              <button
-                                type="button"
-                                onClick={() => onOpenJoiner(c.userId)}
-                                className="font-extrabold text-[#1e4e79] hover:underline"
-                              >
-                                {c.joinerName} ({c.joinerCode})
-                              </button>
-                              <p className="text-[11px] text-[#666666]">{c.itemTitle}</p>
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              {(c.itemImage || currentGo.coverImage) && (
+                                <img
+                                  src={c.itemImage || currentGo.coverImage}
+                                  alt={c.itemTitle}
+                                  className="w-10 h-10 rounded-lg object-cover border border-[#eaeaea] bg-[#fafafa] flex-shrink-0"
+                                />
+                              )}
+                              <div className="min-w-0">
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenJoiner(c.userId)}
+                                  className="font-extrabold text-[#1e4e79] hover:underline truncate block text-left"
+                                >
+                                  {c.joinerName} ({c.joinerCode})
+                                </button>
+                                <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                                  <p className="text-[11px] text-[#666666] truncate">
+                                    {c.itemTitle}
+                                  </p>
+                                  {memberLabel && (
+                                    <span className="bg-[#f3e8ff] text-[#6b21a8] text-[9px] font-extrabold px-2 py-0.5 rounded-full">
+                                      {memberLabel}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
                             </div>
                             <span
-                              className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full ${
+                              className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full flex-shrink-0 ${
                                 pending <= 0
                                   ? "bg-[#d7f3ea] text-[#1c5946]"
                                   : "bg-[#f9d8e6] text-[#7a2648]"
@@ -915,6 +1143,208 @@ export default function AdminGosManager({
                       })
                     )}
                   </div>
+                )}
+
+                {detailTab === "editar" && (
+                  <form onSubmit={handleSaveGoEdits} className="space-y-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block font-bold mb-1">Grupo K-Pop</label>
+                        <input
+                          type="text"
+                          required
+                          value={editGroup}
+                          onChange={(e) => setEditGroup(e.target.value)}
+                          className="w-full bg-[#fafafa] border border-[#dcdcdc] rounded-xl px-3 py-2"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-bold mb-1">Fecha límite</label>
+                        <input
+                          type="datetime-local"
+                          value={editDeadline}
+                          onChange={(e) => setEditDeadline(e.target.value)}
+                          className="w-full bg-[#fafafa] border border-[#dcdcdc] rounded-xl px-3 py-2"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block font-bold mb-1">Nombre del GO</label>
+                      <input
+                        type="text"
+                        required
+                        value={editTitle}
+                        onChange={(e) => setEditTitle(e.target.value)}
+                        className="w-full bg-[#fafafa] border border-[#dcdcdc] rounded-xl px-3 py-2"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block font-bold mb-1">
+                        Foto principal del GO (se usa también si un claim no tiene foto propia)
+                      </label>
+                      <input
+                        type="url"
+                        value={editCover}
+                        onChange={(e) => setEditCover(e.target.value)}
+                        placeholder="https://..."
+                        className="w-full bg-[#fafafa] border border-[#dcdcdc] rounded-xl px-3 py-2 mb-2"
+                      />
+                      <PhotoUploader
+                        label="Subir nueva foto principal desde galería"
+                        onUploaded={(url) => setEditCover(url)}
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block font-bold mb-1">Descripción y reglas</label>
+                      <textarea
+                        rows={2}
+                        value={editDesc}
+                        onChange={(e) => setEditDesc(e.target.value)}
+                        className="w-full bg-[#fafafa] border border-[#dcdcdc] rounded-xl px-3 py-2"
+                      />
+                    </div>
+
+                    <div className="space-y-2.5 border-t border-[#eaeaea] pt-3">
+                      <div className="flex items-center justify-between">
+                        <p className="font-extrabold uppercase">
+                          Opciones / Integrantes y Stock ({editVariants.length})
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditVariants([
+                              ...editVariants,
+                              {
+                                id: `${Date.now()}_${editVariants.length}`,
+                                label: "",
+                                price: "",
+                                stock: "1",
+                                image: "",
+                              },
+                            ])
+                          }
+                          className="bg-white border border-[#141414] rounded-full px-3 py-1 text-[11px] font-bold"
+                        >
+                          + Añadir integrante / ítem
+                        </button>
+                      </div>
+
+                      {editVariants.map((v, idx) => (
+                        <div
+                          key={v.id}
+                          className="bg-[#fafafa] p-3 rounded-2xl border border-[#eaeaea] space-y-2"
+                        >
+                          <div className="grid grid-cols-12 gap-2 items-center">
+                            <input
+                              type="text"
+                              required
+                              placeholder="Integrante / Ítem"
+                              value={v.label}
+                              onChange={(e) => {
+                                const copy = [...editVariants];
+                                copy[idx].label = e.target.value;
+                                setEditVariants(copy);
+                              }}
+                              className="col-span-6 sm:col-span-5 bg-white border border-[#dcdcdc] rounded-lg px-2.5 py-1.5"
+                            />
+                            <input
+                              type="number"
+                              step="0.01"
+                              required
+                              placeholder="Precio $"
+                              value={v.price}
+                              onChange={(e) => {
+                                const copy = [...editVariants];
+                                copy[idx].price = e.target.value;
+                                setEditVariants(copy);
+                              }}
+                              className="col-span-3 sm:col-span-2 bg-white border border-[#dcdcdc] rounded-lg px-2 py-1.5"
+                            />
+                            <input
+                              type="number"
+                              min="0"
+                              required
+                              placeholder="Stock"
+                              value={v.stock}
+                              onChange={(e) => {
+                                const copy = [...editVariants];
+                                copy[idx].stock = e.target.value;
+                                setEditVariants(copy);
+                              }}
+                              className="col-span-2 bg-white border border-[#dcdcdc] rounded-lg px-2 py-1.5"
+                            />
+                            <input
+                              type="url"
+                              placeholder="Foto URL"
+                              value={v.image}
+                              onChange={(e) => {
+                                const copy = [...editVariants];
+                                copy[idx].image = e.target.value;
+                                setEditVariants(copy);
+                              }}
+                              className="col-span-11 sm:col-span-2 bg-white border border-[#dcdcdc] rounded-lg px-2 py-1.5"
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditVariants(editVariants.filter((_, i) => i !== idx))
+                              }
+                              className="col-span-1 text-red-500 flex justify-center items-center"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                            <PhotoUploader
+                              label="Subir foto desde galería"
+                              onUploaded={(url) => {
+                                const copy = [...editVariants];
+                                copy[idx].image = url;
+                                setEditVariants(copy);
+                              }}
+                            />
+                            {v.image && (
+                              <div className="flex items-center gap-2">
+                                <img
+                                  src={v.image}
+                                  alt={v.label || "Vista previa"}
+                                  className="w-9 h-9 rounded-lg object-cover border border-[#eaeaea] bg-white"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const copy = [...editVariants];
+                                    copy[idx].image = "";
+                                    setEditVariants(copy);
+                                  }}
+                                  className="text-[10px] text-red-600 underline"
+                                >
+                                  Usar foto general del GO
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={savingEdit}
+                      className="w-full bg-[#141414] hover:bg-[#b84c78] text-white rounded-full font-extrabold uppercase tracking-wider py-2.5 flex items-center justify-center gap-1.5 transition"
+                    >
+                      <Save className="w-3.5 h-3.5" />
+                      <span>
+                        {savingEdit
+                          ? "Guardando cambios..."
+                          : "Guardar cambios del GO y stock ♡"}
+                      </span>
+                    </button>
+                  </form>
                 )}
 
                 {detailTab === "updates" && (
