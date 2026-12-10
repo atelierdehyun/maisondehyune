@@ -122,3 +122,103 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: msg }, { status });
   }
 }
+export async function DELETE(request: Request) {
+  try {
+    await requireAdmin(request);
+    const { searchParams } = new URL(request.url);
+    let paymentId = String(searchParams.get('paymentId') || '').trim();
+
+    if (!paymentId) {
+      try {
+        const body = await request.json();
+        paymentId = String(body?.paymentId || '').trim();
+      } catch {}
+    }
+
+    if (!paymentId) {
+      return NextResponse.json({ error: 'Falta paymentId' }, { status: 400 });
+    }
+
+    await db.runTransaction(async (tx) => {
+      let payRef = db.collection('payments').doc(paymentId);
+      let paySnap = await tx.get(payRef);
+
+      if (!paySnap.exists) {
+        const legacyRef = db.collection('comprobantes_pago').doc(paymentId);
+        const legacySnap = await tx.get(legacyRef);
+        if (!legacySnap.exists) {
+          throw new Error('Comprobante no encontrado');
+        }
+        payRef = legacyRef;
+        paySnap = legacySnap;
+      }
+
+      const payData = paySnap.data() as any;
+
+      // Si estaba aprobado, revertimos lo aplicado en claims para mantener saldos limpios
+      if (payData.status === 'Aprobado') {
+        const allocations: Array<{ claimId: string; amount: number }> = Array.isArray(
+          payData.allocations
+        )
+          ? payData.allocations
+          : [];
+
+        const targetIds =
+          allocations.length > 0
+            ? allocations.map((a) => String(a.claimId))
+            : Array.isArray(payData.claimIds)
+            ? payData.claimIds.map((id: any) => String(id))
+            : [];
+
+        let remainingFallback = Number(payData.amount || 0);
+
+        for (const rawId of targetIds) {
+          const claimRef = db.collection('claims').doc(rawId);
+          const claimSnap = await tx.get(claimRef);
+          if (!claimSnap.exists) continue;
+
+          const cData = claimSnap.data()!;
+          const specific = allocations.find((a) => String(a.claimId) === rawId);
+          const currentPaid = Number(cData.amountPaid || 0);
+          const revertAmount = specific
+            ? Math.min(Number(specific.amount || 0), currentPaid)
+            : Math.min(remainingFallback, currentPaid);
+
+          if (!specific) {
+            remainingFallback = Math.max(0, remainingFallback - revertAmount);
+          }
+
+          const newPaid = Math.max(
+            0,
+            Number((currentPaid - revertAmount).toFixed(2))
+          );
+          const total = Number(cData.totalPrice || 0);
+          const newStatus =
+            newPaid >= total
+              ? 'Pagado'
+              : newPaid > 0
+              ? 'Abonado'
+              : 'Pendiente';
+
+          tx.update(claimRef, { amountPaid: newPaid, status: newStatus });
+        }
+      }
+
+      const receiptKey = String(payData.receiptNumber || '').replace(
+        /[^A-Z0-9]/g,
+        '_'
+      );
+      if (receiptKey) {
+        tx.delete(db.collection('used_receipts').doc(receiptKey));
+      }
+
+      tx.delete(payRef);
+    });
+
+    return NextResponse.json({ ok: true }, { status: 200 });
+  } catch (err: any) {
+    const msg = err?.message || 'Error al eliminar el comprobante';
+    const status = msg === 'FORBIDDEN' ? 403 : msg === 'UNAUTHORIZED' ? 401 : 400;
+    return NextResponse.json({ error: msg }, { status });
+  }
+}
