@@ -63,6 +63,27 @@ function safeFormatDate(val: unknown, fallback = "Reciente"): string {
   });
 }
 
+function isApprovedPayment(p: any): boolean {
+  const st = safeStr(p?.status || p?.estado || "")
+    .trim()
+    .toLowerCase();
+  return (
+    st === "aprobado" ||
+    st === "approved" ||
+    st === "confirmado" ||
+    st === "verificado"
+  );
+}
+
+function getClaimSource(c: any): "go" | "shop" {
+  const raw = safeStr(c?.source || c?.tipo_servicio || c?.type || "")
+    .trim()
+    .toLowerCase();
+  if (raw === "shop" || raw === "tienda") return "shop";
+  if (raw === "go" || raw === "group_order" || raw === "group order") return "go";
+  return c?.goId || c?.go_id ? "go" : "shop";
+}
+
 function parseClaimDetails(c: ClaimRecord): {
   goDisplayTitle: string;
   memberName: string;
@@ -252,11 +273,11 @@ export default function AdminJoinerCRM({
     const name = safeStr(u?.name).trim().toLowerCase();
 
     const cUid = safeStr(anyClaim.userId || anyClaim.uid).trim();
-    const cEmail = safeStr(anyClaim.userEmail || anyClaim.email)
+    const cEmail = safeStr(anyClaim.userEmail || anyClaim.email || anyClaim.user_email || anyClaim.correo_joiner)
       .trim()
       .toLowerCase();
-    const cCode = safeStr(anyClaim.joinerCode).trim().toLowerCase();
-    const cName = safeStr(anyClaim.joinerName).trim().toLowerCase();
+    const cCode = safeStr(anyClaim.joinerCode || anyClaim.codigo_joiner).trim().toLowerCase();
+    const cName = safeStr(anyClaim.joinerName || anyClaim.nombre_joiner).trim().toLowerCase();
 
     if (uid && cUid && cUid === uid) return true;
     if (email && cEmail && cEmail === email) return true;
@@ -265,37 +286,83 @@ export default function AdminJoinerCRM({
     return false;
   };
 
+  const paymentBelongsToUser = (p: any, u: JoinerProfile): boolean => {
+    if (!p) return false;
+    const uid = safeStr(u?.uid).trim();
+    const email = safeStr(u?.email).trim().toLowerCase();
+    const code = safeStr(u?.joinerCode).trim().toLowerCase();
+
+    const pUid = safeStr(p.userId || p.uid).trim();
+    const pEmail = safeStr(p.userEmail || p.email || p.user_email || p.correo_joiner)
+      .trim()
+      .toLowerCase();
+    const pCode = safeStr(p.joinerCode || p.codigo_joiner).trim().toLowerCase();
+
+    return (
+      (uid && pUid && pUid === uid) ||
+      (email && pEmail && pEmail === email) ||
+      (code && pCode && pCode === code)
+    );
+  };
+
   const enrichedUsers = safeUsers.filter(Boolean).map((u) => {
-    const userClaims = safeClaims.filter((c) => c && claimBelongsToUser(c, u));
-    const goClaims = userClaims.filter((c) => (c as any).source === "go");
-    const shopClaims = userClaims.filter((c) => (c as any).source === "shop");
+    const matchedPayments = safePayments.filter((p) => paymentBelongsToUser(p, u));
+    const approvedPaymentsSum = matchedPayments
+      .filter((p) => isApprovedPayment(p))
+      .reduce((sum, p) => sum + safeNum((p as any).amount ?? (p as any).monto ?? (p as any).total), 0);
+
+    const rawUserClaims = safeClaims
+      .filter((c) => c && claimBelongsToUser(c, u))
+      .map((c: any) => ({
+        ...c,
+        source: getClaimSource(c),
+        totalPrice: safeNum(c.totalPrice ?? c.total_pagar ?? c.precio_total),
+        amountPaid: safeNum(c.amountPaid ?? c.monto_abonado ?? c.abonado),
+      }));
+
+    const rawPaidSum = rawUserClaims.reduce((acc, c) => acc + safeNum(c.amountPaid), 0);
+    let extraApprovedCredit = Math.max(0, approvedPaymentsSum - rawPaidSum);
+
+    const reconciledClaims = rawUserClaims.map((c) => {
+      const total = safeNum(c.totalPrice);
+      let paid = safeNum(c.amountPaid);
+      if (extraApprovedCredit > 0 && paid < total) {
+        const needed = Math.max(0, total - paid);
+        const applied = Math.min(needed, extraApprovedCredit);
+        paid += applied;
+        extraApprovedCredit -= applied;
+      }
+      return {
+        ...c,
+        amountPaid: paid,
+      };
+    });
+
+    const goClaims = reconciledClaims.filter((c) => c.source === "go");
+    const shopClaims = reconciledClaims.filter((c) => c.source === "shop");
 
     const pendingGo = goClaims.reduce(
-      (acc, c) =>
-        acc +
-        Math.max(0, safeNum((c as any).totalPrice) - safeNum((c as any).amountPaid)),
+      (acc, c) => acc + Math.max(0, safeNum(c.totalPrice) - safeNum(c.amountPaid)),
       0
     );
     const pendingShop = shopClaims.reduce(
-      (acc, c) =>
-        acc +
-        Math.max(0, safeNum((c as any).totalPrice) - safeNum((c as any).amountPaid)),
+      (acc, c) => acc + Math.max(0, safeNum(c.totalPrice) - safeNum(c.amountPaid)),
       0
     );
-    const totalPaid = userClaims.reduce(
-      (acc, c) => acc + safeNum((c as any).amountPaid),
-      0
+    const totalPaid = Math.max(
+      reconciledClaims.reduce((acc, c) => acc + safeNum(c.amountPaid), 0),
+      approvedPaymentsSum
     );
     const lateFees = safeNum((u as any).lateFees);
     const totalCharges =
-      userClaims.reduce((acc, c) => acc + safeNum((c as any).totalPrice), 0) +
+      reconciledClaims.reduce((acc, c) => acc + safeNum(c.totalPrice), 0) +
       lateFees;
     const totalDebt = pendingGo + pendingShop + lateFees;
 
     return {
       ...u,
       lateFees,
-      userClaims,
+      userClaims: reconciledClaims,
       goClaims,
       shopClaims,
       pendingGo,
@@ -461,27 +528,21 @@ export default function AdminJoinerCRM({
     );
   }
 
-  const userPayments = safePayments.filter((p: any) => {
-    if (!p) return false;
-    const pUid = safeStr(p.userId || p.uid).trim();
-    const pEmail = safeStr(p.userEmail || p.email).trim().toLowerCase();
-    return (
-      (activeUser.uid && pUid && pUid === safeStr(activeUser.uid).trim()) ||
-      (activeUser.email &&
-        pEmail &&
-        pEmail === safeStr(activeUser.email).trim().toLowerCase())
-    );
-  });
+  const userPayments = safePayments.filter((p: any) => paymentBelongsToUser(p, activeUser));
 
   const userShipments = safeShipments.filter((s: any) => {
     if (!s) return false;
     const sUid = safeStr(s.userId || s.uid).trim();
     const sEmail = safeStr(s.userEmail || s.email).trim().toLowerCase();
+    const sCode = safeStr(s.joinerCode || s.codigo_joiner).trim().toLowerCase();
     return (
       (activeUser.uid && sUid && sUid === safeStr(activeUser.uid).trim()) ||
       (activeUser.email &&
         sEmail &&
-        sEmail === safeStr(activeUser.email).trim().toLowerCase())
+        sEmail === safeStr(activeUser.email).trim().toLowerCase()) ||
+      (activeUser.joinerCode &&
+        sCode &&
+        sCode === safeStr(activeUser.joinerCode).trim().toLowerCase())
     );
   });
 
@@ -876,15 +937,15 @@ export default function AdminJoinerCRM({
               </h3>
               <ul className="space-y-2 text-[#333333]">
                 <li>
-                  - <strong>WhatsApp:</strong>{" "}
+                  <strong>WhatsApp:</strong>{" "}
                   {safeStr(activeUser.whatsapp) || "No registrado"}
                 </li>
                 <li>
-                  - <strong>Correo:</strong>{" "}
+                  <strong>Correo:</strong>{" "}
                   {safeStr(activeUser.email) || "No registrado"}
                 </li>
                 <li>
-                  - <strong>Recargos por atraso:</strong> $
+                  <strong>Recargos por atraso:</strong> $
                   {safeNum(activeUser.lateFees).toFixed(2)}
                 </li>
               </ul>
@@ -1115,37 +1176,38 @@ export default function AdminJoinerCRM({
               </p>
             ) : (
               <div className="space-y-2.5">
-                {userPayments.slice(0, 3).map((p: any) => (
-                  <div
-                    key={safeStr(p.id)}
-                    className="flex items-center justify-between"
-                  >
-                    <div className="flex items-center gap-2">
-                      {p.status === "Aprobado" ? (
-                        <CheckCircle2 className="w-4 h-4 text-[#68b89e]" />
-                      ) : (
-                        <Clock className="w-4 h-4 text-[#e89bb9]" />
-                      )}
-                      <span
-                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                          p.status === "Aprobado" ? "badge-mint" : "badge-pink"
-                        }`}
-                      >
-                        {p.status === "Aprobado"
-                          ? "Confirmado"
-                          : "Por verificar"}
-                      </span>
+                {userPayments.slice(0, 3).map((p: any) => {
+                  const approved = isApprovedPayment(p);
+                  return (
+                    <div
+                      key={safeStr(p.id)}
+                      className="flex items-center justify-between"
+                    >
+                      <div className="flex items-center gap-2">
+                        {approved ? (
+                          <CheckCircle2 className="w-4 h-4 text-[#68b89e]" />
+                        ) : (
+                          <Clock className="w-4 h-4 text-[#e89bb9]" />
+                        )}
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                            approved ? "badge-mint" : "badge-pink"
+                          }`}
+                        >
+                          {approved ? "Confirmado" : "Por verificar"}
+                        </span>
+                      </div>
+                      <div className="text-right">
+                        <p className="font-extrabold">
+                          ${safeNum(p.amount ?? p.monto ?? p.total).toFixed(2)} USD
+                        </p>
+                        <p className="text-[10px] text-[#888888]">
+                          {safeFormatDate(p.createdAt || p.created_at, "")}
+                        </p>
+                      </div>
                     </div>
-                    <div className="text-right">
-                      <p className="font-extrabold">
-                        ${safeNum(p.amount).toFixed(2)} USD
-                      </p>
-                      <p className="text-[10px] text-[#888888]">
-                        {safeFormatDate(p.createdAt, "")}
-                      </p>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
