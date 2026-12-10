@@ -5,88 +5,147 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const normalizeEmail = (value: unknown) => String(value ?? '').trim().toLowerCase();
+const cleanStr = (value: unknown) => String(value ?? '').trim();
 
 const globalUpdates = globalThis as unknown as {
-  __hyuneUpdatesCache?: Map<string, { ts: number; data: any[] }>;
   __hyuneProdGoMap?: { ts: number; map: Map<string, string> };
 };
-const updatesCache =
-  globalUpdates.__hyuneUpdatesCache ??
-  (globalUpdates.__hyuneUpdatesCache = new Map<string, { ts: number; data: any[] }>());
 
 export async function GET(request: Request) {
   try {
-    const user = await requireUser(request);
-    const email = normalizeEmail(user.email);
-    if (!email) throw new Error('UNAUTHORIZED');
+    const decoded = await requireUser(request);
+    const { searchParams } = new URL(request.url);
+    const povUid = cleanStr(searchParams.get('povUid'));
+    const isAdminUser = normalizeEmail(decoded.email) === 'liahwang1852@gmail.com';
 
-    const hit = updatesCache.get(email);
-    if (hit && Date.now() - hit.ts < 300_000) {
-      return NextResponse.json({ data: hit.data }, {
-        headers: { 'Cache-Control': 'private, max-age=180' },
-      });
-    }
+    let targetUid = cleanStr(decoded.uid);
+    let email = normalizeEmail(decoded.email);
 
-    const tracking = await db.collection('seguimiento_claims')
-      .where('user_email', '==', email).get();
-    const productMembership = new Map<number, boolean>();
-    for (const claimDoc of tracking.docs) {
-      const key = String(claimDoc.data().claim_key || '');
-      const split = key.indexOf('-');
-      if (split > 0) {
-        const id = Number(key.slice(0, split));
-        if (Number.isSafeInteger(id) && id > 0) {
-          const active = claimDoc.data().estado_confirmacion !== 'Cancelado';
-          productMembership.set(id, Boolean(productMembership.get(id) || active));
-        }
+    if (isAdminUser && povUid) {
+      targetUid = povUid;
+      const targetUserSnap = await db.collection('users').doc(povUid).get();
+      if (targetUserSnap.exists && targetUserSnap.data()?.email) {
+        email = normalizeEmail(targetUserSnap.data()?.email);
+      } else if (povUid.includes('@')) {
+        email = normalizeEmail(povUid);
       }
     }
 
-    if (!globalUpdates.__hyuneProdGoMap || Date.now() - globalUpdates.__hyuneProdGoMap.ts > 600_000) {
+    let joinerCode = '';
+    const userSnap = targetUid ? await db.collection('users').doc(targetUid).get() : null;
+    if (userSnap?.exists) {
+      const uData = userSnap.data() || {};
+      if (!email && uData.email) email = normalizeEmail(uData.email);
+      joinerCode = cleanStr(uData.joinerCode || uData.codigo_joiner || uData.codigo).toUpperCase();
+    }
+
+    if (!email && !targetUid && !joinerCode) {
+      throw new Error('UNAUTHORIZED');
+    }
+
+    const snaps = await Promise.all([
+      email
+        ? db.collection('seguimiento_claims').where('user_email', '==', email).get()
+        : Promise.resolve({ docs: [] } as any),
+      email
+        ? db.collection('seguimiento_claims').where('email', '==', email).get()
+        : Promise.resolve({ docs: [] } as any),
+      targetUid
+        ? db.collection('seguimiento_claims').where('userId', '==', targetUid).get()
+        : Promise.resolve({ docs: [] } as any),
+      joinerCode
+        ? db.collection('seguimiento_claims').where('codigo_joiner', '==', joinerCode).get()
+        : Promise.resolve({ docs: [] } as any),
+      targetUid
+        ? db.collection('claims').where('userId', '==', targetUid).get()
+        : Promise.resolve({ docs: [] } as any),
+      email
+        ? db.collection('claims').where('email', '==', email).get()
+        : Promise.resolve({ docs: [] } as any),
+    ]);
+
+    const claimDocsMap = new Map<string, any>();
+    snaps.forEach((s: any) => {
+      s.docs.forEach((d: any) => {
+        claimDocsMap.set(d.id, d.data());
+      });
+    });
+
+    const productMembership = new Map<string, boolean>();
+    const directGoIds = new Set<string>();
+
+    for (const data of Array.from(claimDocsMap.values())) {
+      const isCancelled =
+        normalizeEmail(data.estado_confirmacion) === 'cancelado' ||
+        normalizeEmail(data.status) === 'cancelado';
+      if (isCancelled) continue;
+
+      const directGo = cleanStr(data.go_id || data.goId);
+      if (directGo) directGoIds.add(directGo);
+
+      const key = cleanStr(data.claim_key || data.itemId || data.producto_id || '');
+      if (key) {
+        const split = key.indexOf('-');
+        const baseId = split > 0 ? key.slice(0, split) : key;
+        if (baseId) productMembership.set(baseId, true);
+      }
+    }
+
+    if (!globalUpdates.__hyuneProdGoMap || Date.now() - globalUpdates.__hyuneProdGoMap.ts > 120_000) {
       globalUpdates.__hyuneProdGoMap = { ts: Date.now(), map: new Map<string, string>() };
     }
     const prodGoMap = globalUpdates.__hyuneProdGoMap.map;
 
     const missingIds = Array.from(productMembership.entries())
-      .filter(([pid, active]) => active && !prodGoMap.has(String(pid)))
-      .map(([pid]) => String(pid));
+      .filter(([pid, active]) => active && !prodGoMap.has(pid))
+      .map(([pid]) => pid);
 
     if (missingIds.length > 0) {
       const refs = missingIds.map((pid) => db.collection('productos').doc(pid));
-      const snaps = await db.getAll(...refs);
-      for (const snap of snaps) {
-        if (snap.exists) {
-          prodGoMap.set(snap.id, String(snap.data()?.go_id ?? '').trim());
+      const prodSnaps = await db.getAll(...refs);
+      for (const pSnap of prodSnaps) {
+        if (pSnap.exists) {
+          prodGoMap.set(pSnap.id, cleanStr(pSnap.data()?.go_id));
         }
       }
     }
 
-    const goIds = new Set<string>();
+    const goIds = new Set<string>(directGoIds);
     for (const [productId, isActiveClaim] of Array.from(productMembership.entries())) {
-      const goId = prodGoMap.get(String(productId));
+      const goId = prodGoMap.get(productId);
       if (goId && isActiveClaim) goIds.add(goId);
     }
 
-    const ids = Array.from(goIds);
+    const ids = Array.from(goIds).filter(Boolean);
     const updates: any[] = [];
     for (let i = 0; i < ids.length; i += 30) {
       const batch = ids.slice(i, i + 30);
-      const snap = await db.collection('operaciones_actualizaciones')
-        .where('go_id', 'in', batch).get();
-      updates.push(...snap.docs.map((doc) => ({ id: doc.id, ...doc.data() })));
+      const uSnap = await db
+        .collection('operaciones_actualizaciones')
+        .where('go_id', 'in', batch)
+        .get();
+      updates.push(...uSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() })));
     }
-    updates.sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
 
-    updatesCache.set(email, { ts: Date.now(), data: updates });
+    updates.sort((a, b) =>
+      String(b.created_at || '').localeCompare(String(a.created_at || ''))
+    );
 
-    return NextResponse.json({ data: updates }, {
-      headers: { 'Cache-Control': 'private, max-age=180' },
-    });
+    return NextResponse.json(
+      { data: updates },
+      {
+        status: 200,
+        headers: { 'Cache-Control': 'no-store' },
+      }
+    );
   } catch (error: any) {
     const message = error?.message || 'ERROR';
-    return NextResponse.json({ error: message }, {
-      status: message === 'UNAUTHORIZED' ? 401 : 403,
-      headers: { 'Cache-Control': 'private, no-store' },
-    });
+    return NextResponse.json(
+      { error: message },
+      {
+        status: message === 'UNAUTHORIZED' ? 401 : 403,
+        headers: { 'Cache-Control': 'no-store' },
+      }
+    );
   }
 }
