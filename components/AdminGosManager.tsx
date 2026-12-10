@@ -23,6 +23,7 @@ import {
   LayoutGrid,
   Archive,
   Save,
+  Image as ImageIcon,
 } from "lucide-react";
 
 interface Props {
@@ -38,6 +39,12 @@ interface VariantDraft {
   price: string;
   stock: string;
   image: string;
+}
+
+interface ClaimEditDraft {
+  itemTitle: string;
+  member: string;
+  itemImage: string;
 }
 
 const GO_STAGES = [
@@ -103,6 +110,11 @@ export default function AdminGosManager({
   const [editVariants, setEditVariants] = useState<VariantDraft[]>([]);
   const [savingEdit, setSavingEdit] = useState(false);
 
+  // Estados para EDITAR CLAIMS EXISTENTES directamente
+  const [claimEdits, setClaimEdits] = useState<Record<string, ClaimEditDraft>>({});
+  const [savingClaimId, setSavingClaimId] = useState<string | null>(null);
+  const [savingAllClaims, setSavingAllClaims] = useState(false);
+
   const uniqueGroups = Array.from(
     new Set(
       gos
@@ -140,23 +152,53 @@ export default function AdminGosManager({
   const currentGo: any =
     filteredGos.find((g) => g.id === selectedGoId) || filteredGos[0] || null;
 
+  const currentGoClaims = currentGo
+    ? claims.filter(
+        (c: any) =>
+          c.goId === currentGo.id ||
+          (c.source === "go" &&
+            (c.goTitle || c.itemTitle || "")
+              .toUpperCase()
+              .includes((currentGo.title || "").toUpperCase()))
+      )
+    : [];
+
+  // Inicializar borradores de edición para los claims del GO seleccionado
   useEffect(() => {
     if (!currentGo) return;
+    const nextDrafts: Record<string, ClaimEditDraft> = {};
+    currentGoClaims.forEach((c: any) => {
+      nextDrafts[c.id] = {
+        itemTitle: String(c.itemTitle || ""),
+        member: String(c.member || c.integrante || c.variant || ""),
+        itemImage: String(c.itemImage || c.image || ""),
+      };
+    });
+    setClaimEdits(nextDrafts);
+  }, [currentGo?.id, claims.length]);
+
+  // Cargar opciones/stock existentes del GO (incluyendo GOs migrados)
+  useEffect(() => {
+    if (!currentGo) return;
+    let active = true;
+
+    const coverStr = String(
+      currentGo.coverImage ||
+        currentGo.imagen_general ||
+        currentGo.image ||
+        ""
+    );
+
     setEditGroup(String(currentGo.group || ""));
     setEditTitle(String(currentGo.title || ""));
-    setEditCover(
-      String(
-        currentGo.coverImage ||
-          currentGo.imagen_general ||
-          currentGo.image ||
-          ""
-      )
-    );
+    setEditCover(coverStr);
     setEditDeadline(toDatetimeLocalValue(currentGo.deadline));
     setEditDesc(String(currentGo.description || currentGo.descripcion || ""));
 
     const rawItems: any[] = Array.isArray(currentGo.items)
       ? currentGo.items
+      : Array.isArray(currentGo.variants)
+      ? currentGo.variants
       : Array.isArray(currentGo.productos)
       ? currentGo.productos
       : [];
@@ -176,28 +218,87 @@ export default function AdminGosManager({
             it.stock !== undefined && it.stock !== null
               ? String(it.stock)
               : "1",
-          image: String(
-            it.image || it.imagen || it.imagen_producto || ""
-          ),
+          image: String(it.image || it.imagen || it.imagen_producto || ""),
         }))
       );
-    } else {
-      setEditVariants([
-        { id: `item_0_${Date.now()}`, label: "", price: "", stock: "1", image: "" },
-      ]);
+      return;
     }
-  }, [currentGo?.id]);
 
-  const currentGoClaims = currentGo
-    ? claims.filter(
-        (c) =>
-          c.goId === currentGo.id ||
-          (c.source === "go" &&
-            (c.goTitle || c.itemTitle || "")
-              .toUpperCase()
-              .includes((currentGo.title || "").toUpperCase()))
-      )
-    : [];
+    // Si el GO viene de colección migrada (sin array items directo), buscar en /api/datos-reales o reconstruir desde sus claims
+    const loadMigratedVariants = async () => {
+      try {
+        const token = await firebaseAuth.currentUser?.getIdToken().catch(() => undefined);
+        const res = await fetch("/api/datos-reales", {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          cache: "no-store",
+        });
+        if (res.ok && active) {
+          const data = await res.json();
+          const gosList: any[] = Array.isArray(data.gos) ? data.gos : [];
+          const matched = gosList.find(
+            (g: any) =>
+              String(g.id) === String(currentGo.id) ||
+              String(g.title || "").trim().toLowerCase() ===
+                String(currentGo.title || "").trim().toLowerCase()
+          );
+          const subItems = Array.isArray(matched?.items)
+            ? matched.items
+            : Array.isArray(matched?.productos)
+            ? matched.productos
+            : [];
+          if (subItems.length > 0) {
+            setEditVariants(
+              subItems.map((it: any, idx: number) => ({
+                id: String(it.id || `mig_${idx}`),
+                label: String(it.label || it.name || it.nombre_producto || ""),
+                price: String(it.price ?? it.precio ?? ""),
+                stock: String(it.stock ?? "1"),
+                image: String(it.image || it.imagen || it.imagen_producto || ""),
+              }))
+            );
+            return;
+          }
+        }
+      } catch {}
+
+      if (!active) return;
+
+      // Fallback: agrupar opciones únicas desde los claims existentes del GO
+      if (currentGoClaims.length > 0) {
+        const mapByLabel = new Map<string, VariantDraft>();
+        currentGoClaims.forEach((c: any, idx: number) => {
+          const lbl = String(
+            c.member || c.integrante || c.variant || c.itemTitle || `Opción ${idx + 1}`
+          ).trim();
+          const key = lbl.toLowerCase();
+          if (!mapByLabel.has(key)) {
+            mapByLabel.set(key, {
+              id: String(c.itemId || `claim_opt_${idx}`),
+              label: lbl,
+              price: String(c.totalPrice || ""),
+              stock: "1",
+              image: String(c.itemImage || ""),
+            });
+          } else {
+            const prev = mapByLabel.get(key)!;
+            prev.stock = String(Number(prev.stock || 1) + 1);
+            if (!prev.image && c.itemImage) prev.image = String(c.itemImage);
+          }
+        });
+        setEditVariants(Array.from(mapByLabel.values()));
+      } else {
+        setEditVariants([
+          { id: `item_0_${Date.now()}`, label: "", price: "", stock: "1", image: "" },
+        ]);
+      }
+    };
+
+    loadMigratedVariants();
+
+    return () => {
+      active = false;
+    };
+  }, [currentGo?.id]);
 
   const uniqueJoinersCount = new Set(currentGoClaims.map((c) => c.userId)).size;
   const goTotalUsd = currentGoClaims.reduce((s, c) => s + Number(c.totalPrice || 0), 0);
@@ -206,11 +307,102 @@ export default function AdminGosManager({
   const goPaidPct =
     goTotalUsd > 0 ? Math.min(100, Math.round((goPaidUsd / goTotalUsd) * 100)) : 0;
 
+  const persistSingleClaimEdit = async (claimObj: any) => {
+    const draft = claimEdits[claimObj.id];
+    if (!draft) return;
+
+    const cleanMember = draft.member.trim();
+    const cleanTitle = draft.itemTitle.trim() || claimObj.itemTitle;
+    const cleanImg = draft.itemImage.trim();
+
+    const updatePayload: Record<string, any> = {
+      itemTitle: cleanTitle,
+      member: cleanMember,
+      integrante: cleanMember,
+      itemImage: cleanImg,
+      image: cleanImg,
+    };
+
+    // 1. Intentar actualizar en colección 'claims'
+    try {
+      await updateDoc(doc(firebaseDb, "claims", claimObj.id), updatePayload);
+    } catch {}
+
+    // 2. Intentar actualizar en colección 'seguimiento_claims' (datos migrados)
+    try {
+      await updateDoc(doc(firebaseDb, "seguimiento_claims", claimObj.id), {
+        producto_nombre: cleanTitle,
+        integrante: cleanMember,
+        slot: cleanMember,
+        imagen_producto: cleanImg,
+      });
+    } catch {}
+
+    // 3. Intentar actualizar en colección 'pedidos' si viene con prefijo shop-
+    if (String(claimObj.id).startsWith("shop-")) {
+      const rawPedidoId = String(claimObj.id).replace(/^shop-/, "");
+      try {
+        await updateDoc(doc(firebaseDb, "pedidos", rawPedidoId), {
+          producto_nombre: cleanTitle,
+          integrante: cleanMember,
+          imagen_producto: cleanImg,
+        });
+      } catch {}
+    }
+
+    // 4. Intentar también vía endpoint admin si existe
+    try {
+      const token = await firebaseAuth.currentUser?.getIdToken().catch(() => undefined);
+      if (token) {
+        await fetch("/api/admin/claims-manage", {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            claimId: claimObj.id,
+            ...updatePayload,
+          }),
+        }).catch(() => {});
+      }
+    } catch {}
+  };
+
+  const handleSaveSingleClaim = async (claimObj: any) => {
+    setSavingClaimId(claimObj.id);
+    try {
+      await persistSingleClaimEdit(claimObj);
+      setFeedback(`Claim de ${claimObj.joinerName} actualizado ♡`);
+      await onRefresh();
+    } finally {
+      setSavingClaimId(null);
+    }
+  };
+
+  const handleSaveAllClaims = async () => {
+    if (currentGoClaims.length === 0) return;
+    setSavingAllClaims(true);
+    try {
+      await Promise.all(currentGoClaims.map((c: any) => persistSingleClaimEdit(c)));
+      setFeedback(`¡Los ${currentGoClaims.length} claims fueron actualizados ♡!`);
+      await onRefresh();
+    } finally {
+      setSavingAllClaims(false);
+    }
+  };
+
   const handleStatusChange = async (newStatus: string) => {
     if (!currentGo) return;
     try {
       await updateDoc(doc(firebaseDb, "group_orders", currentGo.id), {
         status: newStatus,
+      });
+    } catch {}
+    try {
+      await updateDoc(doc(firebaseDb, "gos", currentGo.id), {
+        status: newStatus,
+        estado: newStatus,
       });
     } catch {}
     setFeedback(
@@ -263,44 +455,21 @@ export default function AdminGosManager({
         }
       }
 
-      await updateDoc(doc(firebaseDb, "group_orders", currentGo.id), payload);
+      try {
+        await updateDoc(doc(firebaseDb, "group_orders", currentGo.id), payload);
+      } catch {}
 
-      // Sincronizar foto y título en claims asociados si estaban vacíos o desactualizados
-      const variantImgByLabel = new Map<string, string>();
-      formattedItems.forEach((it) => {
-        variantImgByLabel.set(it.label.toLowerCase(), it.image);
-      });
-
-      await Promise.all(
-        currentGoClaims.map(async (c: any) => {
-          if (!c.id) return;
-          const memberKey = String(
-            c.member || c.integrante || c.variant || c.itemTitle || ""
-          )
-            .trim()
-            .toLowerCase();
-          const matchedVariantImg =
-            variantImgByLabel.get(memberKey) ||
-            Array.from(variantImgByLabel.entries()).find(([lbl]) =>
-              memberKey.includes(lbl)
-            )?.[1] ||
-            cleanCover;
-
-          const claimUpdates: Record<string, any> = {
-            goTitle: editTitle.trim(),
-          };
-          if (cleanCover) {
-            claimUpdates.goImage = cleanCover;
-          }
-          if (!c.itemImage && matchedVariantImg) {
-            claimUpdates.itemImage = matchedVariantImg;
-          }
-
-          try {
-            await updateDoc(doc(firebaseDb, "claims", c.id), claimUpdates);
-          } catch {}
-        })
-      );
+      try {
+        await updateDoc(doc(firebaseDb, "gos", currentGo.id), {
+          grupo: payload.group,
+          titulo: payload.title,
+          title: payload.title,
+          imagen_general: cleanCover,
+          coverImage: cleanCover,
+          descripcion: payload.description,
+          items: formattedItems,
+        });
+      } catch {}
 
       setFeedback("¡Cambios del GO, stock y fotos guardados exitosamente ♡!");
       await onRefresh();
@@ -723,7 +892,6 @@ export default function AdminGosManager({
               />
             </div>
 
-            {/* PÍLDORAS DE GRUPOS VISIBLES ARRIBA */}
             <div className="flex gap-1.5 overflow-x-auto pb-1">
               <button
                 type="button"
@@ -752,7 +920,6 @@ export default function AdminGosManager({
               ))}
             </div>
 
-            {/* PÍLDORAS DE ESTADO (INCLUYE CANCELADO Y GUARDADO) */}
             <div className="flex gap-1.5 overflow-x-auto pb-1">
               {[
                 { key: "Todos", label: "Todos" },
@@ -810,7 +977,7 @@ export default function AdminGosManager({
                         {groupGos.map((go) => {
                           const isSelected = currentGo?.id === go.id;
                           const count = claims.filter(
-                            (c) =>
+                            (c: any) =>
                               c.goId === go.id ||
                               (c.source === "go" &&
                                 (c.goTitle || c.itemTitle || "")
@@ -1023,7 +1190,7 @@ export default function AdminGosManager({
                           onClick={() => setDetailTab("claims")}
                           className="text-[11px] font-bold text-[#7a2648] hover:underline"
                         >
-                          Ver detalle →
+                          Editar claims →
                         </button>
                       </div>
                       <div className="w-full h-2.5 bg-[#f2f2f2] rounded-full overflow-hidden">
@@ -1082,66 +1249,175 @@ export default function AdminGosManager({
                 )}
 
                 {detailTab === "claims" && (
-                  <div className="space-y-2 max-h-96 overflow-y-auto">
-                    {currentGoClaims.length === 0 ? (
-                      <p className="text-[#888888] py-4 text-center">
-                        Aún no hay claims registrados en este GO.
-                      </p>
-                    ) : (
-                      currentGoClaims.map((c: any) => {
-                        const pending = Math.max(
-                          0,
-                          Number(c.totalPrice || 0) - Number(c.amountPaid || 0)
-                        );
-                        const memberLabel = String(
-                          c.member || c.integrante || c.variant || ""
-                        ).trim();
-                        return (
-                          <div
-                            key={c.id}
-                            className="border border-[#eaeaea] rounded-2xl p-3 flex items-center justify-between gap-3"
-                          >
-                            <div className="flex items-center gap-2.5 min-w-0">
-                              {(c.itemImage || currentGo.coverImage) && (
-                                <img
-                                  src={c.itemImage || currentGo.coverImage}
-                                  alt={c.itemTitle}
-                                  className="w-10 h-10 rounded-lg object-cover border border-[#eaeaea] bg-[#fafafa] flex-shrink-0"
-                                />
-                              )}
-                              <div className="min-w-0">
-                                <button
-                                  type="button"
-                                  onClick={() => onOpenJoiner(c.userId)}
-                                  className="font-extrabold text-[#1e4e79] hover:underline truncate block text-left"
-                                >
-                                  {c.joinerName} ({c.joinerCode})
-                                </button>
-                                <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
-                                  <p className="text-[11px] text-[#666666] truncate">
-                                    {c.itemTitle}
-                                  </p>
-                                  {memberLabel && (
-                                    <span className="bg-[#f3e8ff] text-[#6b21a8] text-[9px] font-extrabold px-2 py-0.5 rounded-full">
-                                      {memberLabel}
-                                    </span>
+                  <div className="space-y-3">
+                    {currentGoClaims.length > 0 && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 bg-[#fafafa] border border-[#eaeaea] rounded-2xl px-3.5 py-2.5">
+                        <span className="text-[11px] font-bold text-[#555555]">
+                          Edita aquí el integrante, título o foto de cada claim existente:
+                        </span>
+                        <button
+                          type="button"
+                          disabled={savingAllClaims}
+                          onClick={handleSaveAllClaims}
+                          className="bg-[#141414] hover:bg-[#b84c78] text-white rounded-full px-3.5 py-1.5 text-[11px] font-extrabold inline-flex items-center gap-1.5"
+                        >
+                          <Save className="w-3.5 h-3.5" />
+                          <span>
+                            {savingAllClaims
+                              ? "Guardando todos..."
+                              : `Guardar todos (${currentGoClaims.length})`}
+                          </span>
+                        </button>
+                      </div>
+                    )}
+
+                    <div className="space-y-2.5 max-h-[62vh] overflow-y-auto pr-0.5">
+                      {currentGoClaims.length === 0 ? (
+                        <p className="text-[#888888] py-4 text-center">
+                          Aún no hay claims registrados en este GO.
+                        </p>
+                      ) : (
+                        currentGoClaims.map((c: any) => {
+                          const pending = Math.max(
+                            0,
+                            Number(c.totalPrice || 0) - Number(c.amountPaid || 0)
+                          );
+                          const draft = claimEdits[c.id] || {
+                            itemTitle: String(c.itemTitle || ""),
+                            member: String(c.member || c.integrante || ""),
+                            itemImage: String(c.itemImage || ""),
+                          };
+                          const previewSrc = draft.itemImage || currentGo.coverImage;
+
+                          return (
+                            <div
+                              key={c.id}
+                              className="border border-[#eaeaea] bg-[#fafafa]/50 rounded-2xl p-3.5 space-y-2.5"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  {previewSrc ? (
+                                    <img
+                                      src={previewSrc}
+                                      alt={draft.itemTitle}
+                                      className="w-11 h-11 rounded-xl object-cover border border-[#eaeaea] bg-white flex-shrink-0"
+                                    />
+                                  ) : (
+                                    <div className="w-11 h-11 rounded-xl border border-[#eaeaea] bg-white flex items-center justify-center flex-shrink-0">
+                                      <ImageIcon className="w-4 h-4 text-[#999999]" />
+                                    </div>
                                   )}
+                                  <div className="min-w-0">
+                                    <button
+                                      type="button"
+                                      onClick={() => onOpenJoiner(c.userId)}
+                                      className="font-extrabold text-[#1e4e79] hover:underline truncate block text-left"
+                                    >
+                                      {c.joinerName} ({c.joinerCode})
+                                    </button>
+                                    <p className="text-[10px] text-[#777777]">
+                                      Total: ${Number(c.totalPrice || 0).toFixed(2)} · Abonado: $
+                                      {Number(c.amountPaid || 0).toFixed(2)}
+                                    </p>
+                                  </div>
+                                </div>
+
+                                <span
+                                  className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full flex-shrink-0 ${
+                                    pending <= 0
+                                      ? "bg-[#d7f3ea] text-[#1c5946]"
+                                      : "bg-[#f9d8e6] text-[#7a2648]"
+                                  }`}
+                                >
+                                  {pending <= 0 ? "Pagado" : `Debe $${pending.toFixed(2)}`}
+                                </span>
+                              </div>
+
+                              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                                <div className="sm:col-span-5">
+                                  <label className="block text-[10px] font-bold text-[#666666] mb-0.5">
+                                    Integrante que pidió
+                                  </label>
+                                  <input
+                                    type="text"
+                                    placeholder="Ej: Sunoo, Jake, Ni-ki..."
+                                    value={draft.member}
+                                    onChange={(e) =>
+                                      setClaimEdits((prev) => ({
+                                        ...prev,
+                                        [c.id]: { ...draft, member: e.target.value },
+                                      }))
+                                    }
+                                    className="w-full bg-white border border-[#dcdcdc] rounded-lg px-2.5 py-1.5 text-xs font-bold"
+                                  />
+                                </div>
+
+                                <div className="sm:col-span-7">
+                                  <label className="block text-[10px] font-bold text-[#666666] mb-0.5">
+                                    Nombre / Versión del ítem
+                                  </label>
+                                  <input
+                                    type="text"
+                                    placeholder="Ej: SOLO POB"
+                                    value={draft.itemTitle}
+                                    onChange={(e) =>
+                                      setClaimEdits((prev) => ({
+                                        ...prev,
+                                        [c.id]: { ...draft, itemTitle: e.target.value },
+                                      }))
+                                    }
+                                    className="w-full bg-white border border-[#dcdcdc] rounded-lg px-2.5 py-1.5 text-xs"
+                                  />
                                 </div>
                               </div>
+
+                              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <PhotoUploader
+                                    label="Subir foto"
+                                    onUploaded={(url) =>
+                                      setClaimEdits((prev) => ({
+                                        ...prev,
+                                        [c.id]: { ...draft, itemImage: url },
+                                      }))
+                                    }
+                                  />
+                                  {currentGo.coverImage && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setClaimEdits((prev) => ({
+                                          ...prev,
+                                          [c.id]: {
+                                            ...draft,
+                                            itemImage: currentGo.coverImage,
+                                          },
+                                        }))
+                                      }
+                                      className="border border-[#dcdcdc] bg-white hover:border-[#141414] rounded-full px-2.5 py-1 text-[10px] font-bold"
+                                    >
+                                      Usar foto del GO
+                                    </button>
+                                  )}
+                                </div>
+
+                                <button
+                                  type="button"
+                                  disabled={savingClaimId === c.id}
+                                  onClick={() => handleSaveSingleClaim(c)}
+                                  className="bg-[#7a2648] hover:bg-[#5e1b37] text-white rounded-full px-3.5 py-1.5 text-[11px] font-bold inline-flex items-center gap-1"
+                                >
+                                  <Save className="w-3 h-3" />
+                                  <span>
+                                    {savingClaimId === c.id ? "Guardando..." : "Guardar claim"}
+                                  </span>
+                                </button>
+                              </div>
                             </div>
-                            <span
-                              className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full flex-shrink-0 ${
-                                pending <= 0
-                                  ? "bg-[#d7f3ea] text-[#1c5946]"
-                                  : "bg-[#f9d8e6] text-[#7a2648]"
-                              }`}
-                            >
-                              {pending <= 0 ? "Pagado" : `Debe $${pending.toFixed(2)}`}
-                            </span>
-                          </div>
-                        );
-                      })
-                    )}
+                          );
+                        })
+                      )}
+                    </div>
                   </div>
                 )}
 
@@ -1182,7 +1458,7 @@ export default function AdminGosManager({
 
                     <div>
                       <label className="block font-bold mb-1">
-                        Foto principal del GO (se usa también si un claim no tiene foto propia)
+                        Foto principal del GO
                       </label>
                       <input
                         type="url"
