@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { firebaseAuth } from "@/lib/firebaseClient";
 import {
   ClaimRecord,
   ShipmentRequest,
@@ -54,14 +55,22 @@ export default function JoinerWarehouseShipments({
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [successMsg, setSuccessMsg] = useState("");
+  const [errorMsg, setErrorMsg] = useState("");
 
   const warehouseClaims = claims.filter((c) => c.status === "En bodega");
-  const eligibleClaims = claims.filter(
-    (c) =>
+
+  const eligibleClaims = claims.filter((c) => {
+    const total = Number(c.totalPrice || 0);
+    const paid = Number(c.amountPaid || 0);
+    const fullyPaid =
+      c.status === "Pagado completo" ||
+      (total > 0 && paid + 0.005 >= total);
+    const ready =
       c.status === "En bodega" ||
       c.status === "Listo para envío" ||
-      c.status === "Pagado completo"
-  );
+      c.status === "Pagado completo";
+    return fullyPaid && ready;
+  });
 
   const toggleItem = (id: string) => {
     setSelectedIds((prev) =>
@@ -76,9 +85,21 @@ export default function JoinerWarehouseShipments({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
     if (selectedIds.length === 0 && !externalItemsDesc.trim()) return;
+
+    const currentUser = firebaseAuth.currentUser;
+
+    if (!currentUser || currentUser.uid !== uid) {
+      setErrorMsg(
+        "Tu sesión no está activa. Inicia sesión nuevamente para solicitar el envío."
+      );
+      return;
+    }
+
     setSubmitting(true);
     setSuccessMsg("");
+    setErrorMsg("");
 
     try {
       const fullNotes = [
@@ -90,41 +111,57 @@ export default function JoinerWarehouseShipments({
         .filter(Boolean)
         .join(" | ");
 
+      const token = await currentUser.getIdToken();
+
       const res = await fetch("/api/shipments", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
         body: JSON.stringify({
-          userId: uid,
-          joinerCode,
-          joinerName,
           claimIds: selectedIds,
           waitForAll,
           zone,
-          shippingCost: finalShipping,
-          sharedWithCode: sharedWithCode.trim().toUpperCase() || undefined,
-          recipientName,
-          cedula,
-          phone,
-          email,
-          address,
+          sharedWithCode: sharedWithCode.trim().toUpperCase(),
+          recipientName: recipientName.trim(),
+          cedula: cedula.trim(),
+          phone: phone.trim(),
+          email: email.trim().toLowerCase(),
+          address: address.trim(),
           notes: fullNotes,
         }),
       });
 
-      if (res.ok) {
-        setSelectedIds([]);
-        setExternalItemsDesc("");
-        setHasExternalItems(false);
-        setSharedWithCode("");
-        setNotes("");
-        setStep(1);
-        setSuccessMsg("¡Solicitud de envío enviada a HyuneAtelier ♡!");
-        await onRefresh();
+      const data = await res.json().catch(() => ({}));
+
+      if (!res.ok) {
+        throw new Error(
+          data.error || "No se pudo registrar la solicitud de envío."
+        );
       }
+
+      setSelectedIds([]);
+      setExternalItemsDesc("");
+      setHasExternalItems(false);
+      setSharedWithCode("");
+      setNotes("");
+      setStep(1);
+      setSuccessMsg("¡Solicitud de envío enviada a HyuneAtelier ♡!");
+
+      await onRefresh();
+    } catch (error: any) {
+      setErrorMsg(
+        String(
+          error?.message ||
+            "No se pudo enviar la solicitud. Inténtalo nuevamente."
+        )
+      );
     } finally {
       setSubmitting(false);
     }
   };
+
   return (
     <div className="space-y-6">
       <div className="bg-white border border-[#eaeaea] rounded-2xl p-5 flex items-start gap-3">
@@ -134,10 +171,10 @@ export default function JoinerWarehouseShipments({
             ¿Cómo funciona tu Bodega y Envíos?
           </p>
           <p>
-            Tus compras se guardan en bodega gratis hasta <strong>30 días</strong>.
-            Puedes juntar varios pedidos en una sola caja o compartir envío con
-            otra joiner usando su código (ej: <strong>HYU-002</strong>) para
-            dividir el costo.
+            Tus compras se guardan en bodega gratis hasta{" "}
+            <strong>30 días</strong>. Puedes juntar varios pedidos en una sola
+            caja o compartir envío con otra joiner usando su código (ej:{" "}
+            <strong>HYU-002</strong>) para dividir el costo.
           </p>
         </div>
       </div>
@@ -146,14 +183,19 @@ export default function JoinerWarehouseShipments({
         <div className="bg-white border border-[#eaeaea] rounded-2xl p-6 space-y-3">
           <h3 className="text-xs font-extrabold uppercase tracking-wider flex items-center gap-2">
             <Clock className="w-4 h-4 text-[#e89bb9]" />
-            <span>Ítems actualmente en bodega ({warehouseClaims.length})</span>
+            <span>
+              Ítems actualmente en bodega ({warehouseClaims.length})
+            </span>
           </h3>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {warehouseClaims.map((c: any) => {
               const { daysLeft, isAbandoned } = getWarehouseDaysLeft(
                 c.arrivedAtWarehouse
               );
-              const title = c.itemTitle || c.title || c.productTitle || "Ítem";
+              const title =
+                c.itemTitle || c.title || c.productTitle || "Ítem";
+
               return (
                 <div
                   key={c.id}
@@ -165,8 +207,11 @@ export default function JoinerWarehouseShipments({
                 >
                   <div>
                     <p className="font-bold">{title}</p>
-                    <p className="text-[11px] text-[#777777]">{c.joinerCode}</p>
+                    <p className="text-[11px] text-[#777777]">
+                      {c.joinerCode}
+                    </p>
                   </div>
+
                   {isAbandoned ? (
                     <span className="bg-red-100 text-red-700 font-bold text-[10px] px-2.5 py-1 rounded-full flex items-center gap-1">
                       <AlertTriangle className="w-3 h-3" />
@@ -201,7 +246,10 @@ export default function JoinerWarehouseShipments({
             { num: 2, label: "Modalidad" },
             { num: 3, label: "Dirección" },
           ].map((s) => (
-            <div key={s.num} className="flex flex-col items-center text-center gap-1">
+            <div
+              key={s.num}
+              className="flex flex-col items-center text-center gap-1"
+            >
               <div
                 className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-extrabold ${
                   step >= s.num
@@ -229,6 +277,13 @@ export default function JoinerWarehouseShipments({
           </div>
         )}
 
+        {errorMsg && (
+          <div className="bg-red-50 border border-red-200 rounded-xl p-3 text-xs font-bold text-red-700 flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4" />
+            <span>{errorMsg}</span>
+          </div>
+        )}
+
         {step === 1 && (
           <div className="space-y-4">
             <p className="text-xs font-extrabold uppercase tracking-wider text-[#555555]">
@@ -237,14 +292,18 @@ export default function JoinerWarehouseShipments({
 
             {eligibleClaims.length === 0 ? (
               <div className="bg-[#fafafa] border border-[#eaeaea] rounded-xl p-5 text-xs text-[#666666]">
-                Aún no tienes ítems listos en bodega web, pero puedes marcar abajo si tienes pedidos previos.
+                Aún no tienes ítems listos en bodega web, pero puedes marcar
+                abajo si tienes pedidos previos.
               </div>
             ) : (
               <div className="space-y-2.5">
                 {eligibleClaims.map((c: any) => {
                   const checked = selectedIds.includes(c.id);
                   const displayTitle =
-                    c.itemTitle || c.title || c.productTitle || "Artículo comprado";
+                    c.itemTitle ||
+                    c.title ||
+                    c.productTitle ||
+                    "Artículo comprado";
                   const displayQty = Number(c.quantity ?? c.qty ?? 1) || 1;
                   const displayImg = c.itemImage || c.image || "";
                   const displayPrice = Number(c.totalPrice ?? c.price ?? 0);
@@ -271,7 +330,9 @@ export default function JoinerWarehouseShipments({
                             src={displayImg}
                             alt={displayTitle}
                             onError={(e) => {
-                              (e.currentTarget as HTMLImageElement).style.display = "none";
+                              (
+                                e.currentTarget as HTMLImageElement
+                              ).style.display = "none";
                             }}
                             className="w-11 h-12 rounded-xl object-contain border border-[#eaeaea] bg-[#fafafa] flex-shrink-0"
                           />
@@ -286,7 +347,8 @@ export default function JoinerWarehouseShipments({
                             {displayTitle}
                           </p>
                           <p className="text-[11px] text-[#666666]">
-                            Cant: {displayQty} · ${displayPrice.toFixed(2)} USD
+                            Cant: {displayQty} · $
+                            {displayPrice.toFixed(2)} USD
                           </p>
                         </div>
                       </div>
@@ -307,8 +369,11 @@ export default function JoinerWarehouseShipments({
                   checked={hasExternalItems}
                   onChange={(e) => setHasExternalItems(e.target.checked)}
                 />
-                <span>¿Tienes pedidos anteriores fuera de la web para juntar?</span>
+                <span>
+                  ¿Tienes pedidos anteriores fuera de la web para juntar?
+                </span>
               </label>
+
               {hasExternalItems && (
                 <textarea
                   rows={2}
@@ -324,7 +389,9 @@ export default function JoinerWarehouseShipments({
               <button
                 type="button"
                 onClick={() => setStep(2)}
-                disabled={selectedIds.length === 0 && !externalItemsDesc.trim()}
+                disabled={
+                  selectedIds.length === 0 && !externalItemsDesc.trim()
+                }
                 className="bg-[#e89bb9] hover:bg-[#dc84a7] disabled:opacity-40 text-white rounded-xl px-6 py-3 text-xs font-extrabold uppercase tracking-wider flex items-center gap-2"
               >
                 <span>Siguiente</span>
@@ -333,12 +400,14 @@ export default function JoinerWarehouseShipments({
             </div>
           </div>
         )}
+
         {step === 2 && (
           <div className="space-y-5 text-xs">
             <div className="space-y-2">
               <p className="font-extrabold uppercase tracking-wider text-[#555555]">
                 Modalidad de despacho
               </p>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <button
                   type="button"
@@ -349,11 +418,14 @@ export default function JoinerWarehouseShipments({
                       : "border-[#eaeaea] bg-white"
                   }`}
                 >
-                  <p className="font-extrabold">Enviar lo que ya está en bodega</p>
+                  <p className="font-extrabold">
+                    Enviar lo que ya está en bodega
+                  </p>
                   <p className="text-[11px] text-[#666666] mt-0.5">
                     Despacho inmediato de los ítems seleccionados.
                   </p>
                 </button>
+
                 <button
                   type="button"
                   onClick={() => setWaitForAll(true)}
@@ -363,7 +435,9 @@ export default function JoinerWarehouseShipments({
                       : "border-[#eaeaea] bg-white"
                   }`}
                 >
-                  <p className="font-extrabold">Esperar a que lleguen mis otros GOs</p>
+                  <p className="font-extrabold">
+                    Esperar a que lleguen mis otros GOs
+                  </p>
                   <p className="text-[11px] text-[#666666] mt-0.5">
                     Reservar espacio hasta completar más pedidos (máx. 30 días).
                   </p>
@@ -375,32 +449,38 @@ export default function JoinerWarehouseShipments({
               <p className="font-extrabold uppercase tracking-wider text-[#555555]">
                 Zona de destino (Servientrega)
               </p>
+
               <div className="grid grid-cols-3 gap-2.5">
-                {(["Quito", "Provincia", "Selva"] as ShippingZone[]).map((z) => (
-                  <button
-                    key={z}
-                    type="button"
-                    onClick={() => setZone(z)}
-                    className={`border rounded-xl py-3 px-2 text-center transition-colors ${
-                      zone === z
-                        ? "border-[#141414] bg-[#141414] text-white"
-                        : "border-[#eaeaea] bg-white"
-                    }`}
-                  >
-                    <p className="font-bold">{z}</p>
-                    <p className="text-[11px] font-extrabold mt-0.5">
-                      ${SHIPPING_RATES[z].toFixed(2)}
-                    </p>
-                  </button>
-                ))}
+                {(["Quito", "Provincia", "Selva"] as ShippingZone[]).map(
+                  (z) => (
+                    <button
+                      key={z}
+                      type="button"
+                      onClick={() => setZone(z)}
+                      className={`border rounded-xl py-3 px-2 text-center transition-colors ${
+                        zone === z
+                          ? "border-[#141414] bg-[#141414] text-white"
+                          : "border-[#eaeaea] bg-white"
+                      }`}
+                    >
+                      <p className="font-bold">{z}</p>
+                      <p className="text-[11px] font-extrabold mt-0.5">
+                        ${SHIPPING_RATES[z].toFixed(2)}
+                      </p>
+                    </button>
+                  )
+                )}
               </div>
             </div>
 
             <div className="bg-[#fafafa] border border-[#eaeaea] rounded-xl p-4 space-y-2">
               <label className="text-[11px] font-extrabold uppercase tracking-wider flex items-center gap-1.5">
                 <Users className="w-3.5 h-3.5 text-[#7a2648]" />
-                <span>Compartir envío con otra Joiner (Opcional · 50/50)</span>
+                <span>
+                  Compartir envío con otra Joiner (Opcional · 50/50)
+                </span>
               </label>
+
               <input
                 type="text"
                 value={sharedWithCode}
@@ -408,6 +488,7 @@ export default function JoinerWarehouseShipments({
                 placeholder="Ingresa código HYU-XXX de tu amiga..."
                 className="w-full border border-[#dcdcdc] bg-white rounded-lg px-3 py-2 text-xs uppercase"
               />
+
               <p className="text-[11px] font-bold text-[#7a2648]">
                 Costo estimado para ti: ${finalShipping.toFixed(2)} USD
               </p>
@@ -422,6 +503,7 @@ export default function JoinerWarehouseShipments({
                 <ArrowLeft className="w-4 h-4" />
                 <span>Atrás</span>
               </button>
+
               <button
                 type="button"
                 onClick={() => setStep(3)}
@@ -438,7 +520,9 @@ export default function JoinerWarehouseShipments({
           <form onSubmit={handleSubmit} className="space-y-4 text-xs">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block font-bold mb-1">Nombre completo destinatario</label>
+                <label className="block font-bold mb-1">
+                  Nombre completo destinatario
+                </label>
                 <input
                   type="text"
                   required
@@ -447,6 +531,7 @@ export default function JoinerWarehouseShipments({
                   className="w-full border border-[#dcdcdc] rounded-xl px-3 py-2"
                 />
               </div>
+
               <div>
                 <label className="block font-bold mb-1">Cédula / RUC</label>
                 <input
@@ -457,8 +542,11 @@ export default function JoinerWarehouseShipments({
                   className="w-full border border-[#dcdcdc] rounded-xl px-3 py-2"
                 />
               </div>
+
               <div>
-                <label className="block font-bold mb-1">Celular WhatsApp</label>
+                <label className="block font-bold mb-1">
+                  Celular WhatsApp
+                </label>
                 <input
                   type="tel"
                   required
@@ -467,8 +555,11 @@ export default function JoinerWarehouseShipments({
                   className="w-full border border-[#dcdcdc] rounded-xl px-3 py-2"
                 />
               </div>
+
               <div>
-                <label className="block font-bold mb-1">Correo electrónico</label>
+                <label className="block font-bold mb-1">
+                  Correo electrónico
+                </label>
                 <input
                   type="email"
                   required
@@ -494,7 +585,9 @@ export default function JoinerWarehouseShipments({
             </div>
 
             <div>
-              <label className="block font-bold mb-1">Notas adicionales (Opcional)</label>
+              <label className="block font-bold mb-1">
+                Notas adicionales (Opcional)
+              </label>
               <input
                 type="text"
                 value={notes}
@@ -519,12 +612,15 @@ export default function JoinerWarehouseShipments({
                 <ArrowLeft className="w-4 h-4" />
                 <span>Atrás</span>
               </button>
+
               <button
                 type="submit"
                 disabled={submitting}
                 className="bg-[#141414] hover:bg-[#e89bb9] hover:text-[#141414] text-white rounded-xl px-6 py-3 text-xs font-extrabold uppercase tracking-wider transition-colors"
               >
-                {submitting ? "Enviando solicitud..." : "Confirmar Solicitud de Envío ♡"}
+                {submitting
+                  ? "Enviando solicitud..."
+                  : "Confirmar Solicitud de Envío ♡"}
               </button>
             </div>
           </form>
@@ -537,6 +633,7 @@ export default function JoinerWarehouseShipments({
             <Package className="w-4 h-4 text-[#e89bb9]" />
             <span>Mis solicitudes de envío ({shipments.length})</span>
           </h3>
+
           <div className="space-y-2.5">
             {shipments.map((s) => (
               <div
@@ -545,10 +642,12 @@ export default function JoinerWarehouseShipments({
               >
                 <div>
                   <p className="font-extrabold">
-                    {s.zone} · ${Number(s.shippingCost || 0).toFixed(2)} USD
+                    {s.zone} · $
+                    {Number(s.shippingCost || 0).toFixed(2)} USD
                   </p>
                   <p className="text-[11px] text-[#666666]">{s.address}</p>
                 </div>
+
                 <span className="bg-[#d7f3ea] text-[#1c5946] font-extrabold text-[10px] px-3 py-1 rounded-full">
                   {s.status}
                 </span>
