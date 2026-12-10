@@ -14,6 +14,15 @@ function parseObject(value: unknown): Record<string, any> {
   return {};
 }
 
+function idCandidates(value: string): Array<string | number> {
+  const candidates: Array<string | number> = [value];
+  const numeric = Number(value);
+  if (value.trim() && Number.isFinite(numeric) && !candidates.includes(numeric)) {
+    candidates.push(numeric);
+  }
+  return candidates;
+}
+
 function claimedQuantity(value: unknown): number {
   if (typeof value === 'string' && value.trim()) return 1;
   if (!value || typeof value !== 'object' || Array.isArray(value)) return 0;
@@ -37,8 +46,37 @@ export async function GET(
     const newGoSnap = await db.collection('group_orders').doc(id).get();
     if (newGoSnap.exists) {
       const goData = newGoSnap.data() || {};
-      const claimsSnap = await db.collection('claims').where('goId', '==', id).get();
-      const allClaims = claimsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      const rawItems = Array.isArray(goData.items) ? goData.items : [];
+      const itemIds = rawItems.map((item: any) => String(item.id || '')).filter(Boolean);
+      const claimQueries: Promise<any>[] = [
+        db.collection('claims').where('goId', '==', id).get(),
+      ];
+      itemIds.forEach((itemId) => {
+        claimQueries.push(db.collection('claims').where('itemId', '==', itemId).get());
+      });
+      const claimResults = await Promise.all(claimQueries);
+      const claimDocs = new Map<string, any>();
+      claimResults.forEach((result) => result.docs.forEach((doc: any) => claimDocs.set(doc.id, doc)));
+
+      const goTitle = String(goData.title || goData.titulo || goData.nombre || 'Group Order');
+      const goCover = String(
+        goData.coverImage || goData.cover_image || goData.imagen_general || goData.image || ''
+      );
+      const itemById = new Map<string, any>();
+      rawItems.forEach((item: any) => itemById.set(String(item.id || ''), item));
+      const allClaims = Array.from(claimDocs.values()).map((doc: any) => {
+        const claim = doc.data() || {};
+        const variant = itemById.get(String(claim.itemId || ''));
+        return {
+          ...claim,
+          id: doc.id,
+          goId: id,
+          goTitle: claim.goTitle || goTitle,
+          itemTitle: claim.itemTitle || `${goTitle} — ${variant?.label || variant?.name || 'Artículo'}`,
+          itemImage: claim.itemImage || variant?.image || goCover,
+        };
+      });
+
       const viewerUid = String(authUser?.uid || '');
       const isMember = allClaims.some((claim: any) => {
         const claimUid = String(claim.userId || claim.uid || '');
@@ -49,12 +87,30 @@ export async function GET(
       });
       const canViewPrivateRoom = isAdmin || isMember;
       const { updates = [], ...publicGoData } = goData;
+      const normalizedGo = {
+        ...publicGoData,
+        id: newGoSnap.id,
+        group: String(goData.group || goData.group_name || goData.grupo || 'K-POP'),
+        title: goTitle,
+        coverImage: goCover,
+        description: String(goData.description || goData.descripcion || 'Preorden oficial desde Corea.'),
+        status: String(goData.status || goData.estado || 'Abierto').toUpperCase() === 'OPEN'
+          ? 'Abierto'
+          : String(goData.status || goData.estado || 'Abierto'),
+        deadline: String(goData.deadline || goData.due_date || ''),
+        items: rawItems.map((item: any) => ({
+          ...item,
+          id: String(item.id || ''),
+          label: String(item.label || item.name || item.title || 'Artículo'),
+          price: Number(item.price ?? item.precio ?? 0),
+          stock: Number(item.stock ?? item.cantidad_disponible ?? 0),
+          image: String(item.image || item.imagen || goCover),
+        })),
+        updates: canViewPrivateRoom && Array.isArray(updates) ? updates : [],
+      };
+
       return NextResponse.json({
-        go: {
-          ...publicGoData,
-          id: newGoSnap.id,
-          updates: canViewPrivateRoom && Array.isArray(updates) ? updates : [],
-        },
+        go: normalizedGo,
         claims: canViewPrivateRoom ? allClaims : [],
         isMember: canViewPrivateRoom,
       });
@@ -67,7 +123,7 @@ export async function GET(
     } else {
       const querySnap = await db
         .collection('gos')
-        .where('id', 'in', [id, Number(id)])
+        .where('id', 'in', idCandidates(id))
         .limit(1)
         .get();
       if (!querySnap.empty) {
@@ -81,7 +137,7 @@ export async function GET(
 
     const prodSnap = await db
       .collection('productos')
-      .where('go_id', 'in', [id, Number(id)])
+      .where('go_id', 'in', idCandidates(id))
       .get();
 
     const variants: any[] = [];
@@ -101,8 +157,6 @@ export async function GET(
             id: `${d.id}_${idx}`,
             label: `${slotName} (${p.nombre_producto})`,
             price: Number(p.precio || 0),
-            // stock_slots guarda el stock total. Restamos los claims existentes
-            // para mostrar la disponibilidad real sin alterar el inventario base.
             stock: Math.max(0, Number(totalStock || 0) - assigned),
             image: p.imagen_producto || goDoc.imagen_general || '',
           });
@@ -113,13 +167,14 @@ export async function GET(
         );
         variants.push({
           id: stableProductId,
-          label: String(p.nombre_producto || 'OpciÃ³n'),
+          label: String(p.nombre_producto || 'Opción'),
           price: Number(p.precio || 0),
           stock: Math.max(0, Number(p.cantidad_disponible ?? 0) - assigned),
           image: p.imagen_producto || goDoc.imagen_general || '',
         });
       }
     });
+
     const [newClaimsSnap, segClaimsSnap, profilesSnap, usersSnap] = await Promise.all([
       db.collection('claims').where('goId', '==', id).get(),
       db.collection('seguimiento_claims').get(),
@@ -139,17 +194,13 @@ export async function GET(
       if (em) profileByEmail.set(em, { ...profileByEmail.get(em), ...u });
     });
 
-    const goTitleClean = String(goDoc.title || '').trim().toUpperCase();
     const migratedClaims: any[] = [];
 
     segClaimsSnap.docs.forEach((d) => {
       const sc = d.data();
       if (String(sc.estado_confirmacion || '').toLowerCase() === 'cancelado') return;
 
-      const scGoTitle = String(sc.go_title || '').trim().toUpperCase();
       const claimProdId = String(sc.claim_key || '').split('-')[0];
-      // Product IDs are the authoritative association. Matching only by title
-      // could mix claims from two different GOs with the same title.
       const matchesProd = prodPriceById.has(claimProdId);
       if (!matchesProd) return;
 
@@ -173,7 +224,7 @@ export async function GET(
         joinerName: String(prof?.name || prof?.nombre_completo || prof?.nombre || email || 'Joiner'),
         source: 'go',
         goId: id,
-        itemTitle: `${sc.integrante || ''} â ${sc.producto_nombre || ''}`.trim(),
+        itemTitle: `${sc.integrante || ''} — ${sc.producto_nombre || ''}`.trim(),
         totalPrice,
         amountPaid: paid,
         status: estadoPago,
@@ -183,18 +234,17 @@ export async function GET(
 
     const formattedGo = {
       id,
-      group: String(goDoc.group_name || goDoc.grupo || 'K-POP'),
-      title: String(goDoc.title || 'Group Order'),
+      group: String(goDoc.group_name || goDoc.group || goDoc.grupo || 'K-POP'),
+      title: String(goDoc.title || goDoc.titulo || goDoc.nombre || 'Group Order'),
       coverImage: String(
-        goDoc.imagen_general ||
-          'https://postimg.cc'
+        goDoc.imagen_general || goDoc.coverImage || goDoc.cover_image || goDoc.image || goDoc.image_url || ''
       ),
-      description: String(goDoc.descripcion || 'Preorden oficial desde Corea.'),
+      description: String(goDoc.descripcion || goDoc.description || 'Preorden oficial desde Corea.'),
       status:
         goDoc.status === 'OPEN' || goDoc.status === 'Abierto'
           ? 'Abierto'
           : String(goDoc.estado_logistica || goDoc.status || 'Abierto'),
-      deadline: String(goDoc.due_date || goDoc.deadline || new Date().toISOString()),
+      deadline: String(goDoc.due_date || goDoc.deadline || goDoc.fecha_cierre || new Date().toISOString()),
       items: variants,
       updates: Array.isArray(goDoc.updates) ? goDoc.updates : [],
       createdAt: String(goDoc.created_at || new Date().toISOString()),
@@ -225,7 +275,7 @@ export async function GET(
   } catch (err: any) {
     const message = String(err?.message || 'Error interno');
     const status = message.includes('Firebase ID token') || message.includes('Decoding Firebase') ? 401 : 500;
-    return NextResponse.json({ error: status === 401 ? 'La sesiÃ³n no es vÃ¡lida. Vuelve a iniciar sesiÃ³n.' : message }, { status });
+    return NextResponse.json({ error: status === 401 ? 'La sesión no es válida. Vuelve a iniciar sesión.' : message }, { status });
   }
 }
 
@@ -255,7 +305,7 @@ export async function POST(
 
     const oldSnap = await db
       .collection('gos')
-      .where('id', 'in', [id, Number(id)])
+      .where('id', 'in', idCandidates(id))
       .limit(1)
       .get();
     if (!oldSnap.empty) {
