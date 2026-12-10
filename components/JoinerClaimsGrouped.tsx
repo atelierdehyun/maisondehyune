@@ -9,7 +9,7 @@ import { ShoppingBag, Repeat, ExternalLink, Package } from "lucide-react";
 interface Props {
   claims: ClaimRecord[];
   onOpenTransfer: (claimId: string) => void;
-  onOpenPayment: () => void;
+  onOpenPayment: (claimId?: string) => void;
 }
 
 function normalizeKey(str: string): string {
@@ -37,6 +37,26 @@ function isBadImageUrl(url: unknown): boolean {
   return /^https?:\/\/(postimg\.cc|example\.com)(\/|$)/i.test(s);
 }
 
+function isGoClaim(c: any): boolean {
+  const src = String(c?.source || c?.tipo_servicio || "").trim().toLowerCase();
+  if (src === "go" || src === "group_order" || src === "group order") return true;
+  if (src === "shop" || src === "tienda") return false;
+  return Boolean(c?.goId);
+}
+
+function formatClaimPaymentStatus(c: any, total: number, paid: number): string {
+  const raw = cleanDisplayText(c?.status || c?.estado_pago || "");
+  if (total > 0 && paid >= total - 0.001) {
+    return raw.toLowerCase().includes("pagado") ? raw : "Pagado completo";
+  }
+  if (paid > 0.001) {
+    return raw.toLowerCase().includes("parcial") || raw.toLowerCase().includes("abonado")
+      ? raw
+      : "Pagado parcial";
+  }
+  return raw || "Pendiente de pago";
+}
+
 function extractGoAndItemParts(
   c: any,
   fallbackTitles: Record<string, string> = {}
@@ -52,7 +72,6 @@ function extractGoAndItemParts(
   let derivedGoTitle = explicitGoTitle;
   let derivedItemTitle = "";
 
-  // 1. Leer explícitamente el integrante y la opción/variante por separado
   let memberName = cleanDisplayText(
     c.memberName || c.member || c.integrante || c.idol || c.slot || ""
   );
@@ -61,7 +80,6 @@ function extractGoAndItemParts(
     c.variantLabel || c.variant || c.option || ""
   );
 
-  // 2. Dividir si rawFull viene como "GO — ÍTEM"
   if (rawFull.includes("—")) {
     const [left, ...rest] = rawFull.split("—");
     const leftClean = left.trim();
@@ -76,7 +94,6 @@ function extractGoAndItemParts(
     if (rightClean) derivedItemTitle = rightClean;
   }
 
-  // 3. Si aún no hay título del ítem, usar explícito o rawFull sin prefijo del GO
   if (!derivedItemTitle) {
     if (
       explicitOption &&
@@ -96,7 +113,6 @@ function extractGoAndItemParts(
     }
   }
 
-  // 4. Si memberName vino vacío, intentar extraerlo de paréntesis o del texto
   if (!memberName && derivedItemTitle) {
     const parenMatch = derivedItemTitle.match(/^([^(]+?)\s*\(([^)]+)\)\s*$/);
     if (parenMatch) {
@@ -107,12 +123,10 @@ function extractGoAndItemParts(
     }
   }
 
-  // 5. Buscar título del GO en catálogo si falta
   if (!derivedGoTitle && c.goId && fallbackTitles[`go_${c.goId}`]) {
     derivedGoTitle = cleanDisplayText(fallbackTitles[`go_${c.goId}`]);
   }
 
-  // 6. Fallback si el título del ítem quedó vacío o genérico
   const isBrokenTitle =
     !derivedItemTitle ||
     /^[\s—\-()0]+$/.test(derivedItemTitle) ||
@@ -135,11 +149,10 @@ function extractGoAndItemParts(
     } else {
       derivedItemTitle =
         memberName ||
-        (c.source === "go" ? "Artículo de Group Order" : "Producto de tienda");
+        (isGoClaim(c) ? "Artículo de Group Order" : "Producto de tienda");
     }
   }
 
-  // 7. Si tenemos integrante y no está incluido dentro de derivedItemTitle, unirlo
   if (
     memberName &&
     !derivedItemTitle.toLowerCase().includes(memberName.toLowerCase())
@@ -202,7 +215,6 @@ export default function JoinerClaimsGrouped({
             "";
 
           const cover = isBadImageUrl(rawCover) ? "" : String(rawCover).trim();
-
           const goTitle = cleanDisplayText(go.title || go.titulo || "");
           const normGo = normalizeKey(goTitle);
 
@@ -252,7 +264,6 @@ export default function JoinerClaimsGrouped({
             item.image || item.imagen_producto || item.coverImage || "";
 
           const img = isBadImageUrl(rawImg) ? "" : String(rawImg).trim();
-
           const sTitle = cleanDisplayText(
             item.title || item.nombre_producto || ""
           );
@@ -311,8 +322,8 @@ export default function JoinerClaimsGrouped({
     );
   }
 
-  const goClaims = claims.filter((c: any) => c.source === "go");
-  const shopClaims = claims.filter((c: any) => c.source !== "go");
+  const goClaims = claims.filter((c) => isGoClaim(c));
+  const shopClaims = claims.filter((c) => !isGoClaim(c));
 
   const renderSection = (
     sectionClaims: ClaimRecord[],
@@ -458,12 +469,12 @@ export default function JoinerClaimsGrouped({
                   <div className="flex items-center gap-2">
                     <span
                       className={`text-[10px] font-extrabold uppercase px-2.5 py-0.5 rounded-full ${
-                        groupPending <= 0
+                        groupPending <= 0.001
                           ? "bg-[#d7f3ea] text-[#1c5946]"
                           : "bg-[#f9d8e6] text-[#7a2648]"
                       }`}
                     >
-                      {groupPending <= 0
+                      {groupPending <= 0.001
                         ? "Pagado"
                         : `Pendiente $${groupPending.toFixed(2)}`}
                     </span>
@@ -485,6 +496,8 @@ export default function JoinerClaimsGrouped({
                     const total = Number(c.totalPrice || 0);
                     const paid = Number(c.amountPaid || 0);
                     const pending = Math.max(0, total - paid);
+                    const statusText = formatClaimPaymentStatus(c, total, paid);
+                    const itemIsGo = isGoClaim(c);
 
                     const percent =
                       total > 0
@@ -570,7 +583,7 @@ export default function JoinerClaimsGrouped({
                                 display: imgSrc ? "none" : "flex",
                               }}
                             >
-                              {c.source === "go" ? "GO" : "SHOP"}
+                              {itemIsGo ? "GO" : "SHOP"}
                             </span>
                           </div>
 
@@ -582,12 +595,12 @@ export default function JoinerClaimsGrouped({
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span
                                 className={`${
-                                  c.source === "go"
+                                  itemIsGo
                                     ? "bg-[#f9d8e6] text-[#7a2648]"
                                     : "bg-[#d7f3ea] text-[#1c5946]"
                                 } text-[9px] font-bold uppercase px-2 py-0.5 rounded-full`}
                               >
-                                {c.source === "go" ? "GO" : "SHOP"}
+                                {itemIsGo ? "GO" : "SHOP"}
                               </span>
 
                               {memberName && (
@@ -597,7 +610,7 @@ export default function JoinerClaimsGrouped({
                               )}
 
                               <span className="bg-[#d8ecfa] text-[#1e4e79] text-[9px] font-bold uppercase px-2 py-0.5 rounded-full">
-                                {c.status}
+                                {statusText}
                               </span>
                             </div>
 
@@ -629,10 +642,10 @@ export default function JoinerClaimsGrouped({
                           </div>
 
                           <div className="flex items-center gap-2">
-                            {pending > 0 && (
+                            {pending > 0.001 && (
                               <button
                                 type="button"
-                                onClick={onOpenPayment}
+                                onClick={() => onOpenPayment(c.id)}
                                 className="bg-[#f9d8e6] hover:bg-[#f2c2d6] text-[#7a2648] rounded-full text-[10px] font-extrabold uppercase px-3 py-1"
                               >
                                 Pagar
