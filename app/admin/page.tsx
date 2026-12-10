@@ -3,7 +3,13 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { onAuthStateChanged, User } from "firebase/auth";
-import { doc, updateDoc, increment } from "firebase/firestore";
+import {
+  doc,
+  updateDoc,
+  increment,
+  getDoc,
+  deleteDoc,
+} from "firebase/firestore";
 import { firebaseAuth, firebaseDb } from "@/lib/firebaseClient";
 import type {
   GroupOrder,
@@ -103,33 +109,139 @@ export default function AdminDashboardPage() {
     return () => unsub();
   }, [refreshAllData]);
 
-  const handlePaymentDecision = async (payment: PaymentRecord, approve: boolean) => {
-    if (!authUser) return;
-    setFeedback("");
-    const token = await authUser.getIdToken();
+  const applyClientFallbackDecision = async (
+    payment: PaymentRecord,
+    approve: boolean
+  ) => {
+    const isLegacyProof =
+      (payment as any).sourceCollection === "comprobantes_pago";
+    const payCollection = isLegacyProof ? "comprobantes_pago" : "payments";
+    const payRef = doc(firebaseDb, payCollection, payment.id);
+    const paySnap = await getDoc(payRef);
 
-    const isLegacyProof = (payment as any).sourceCollection === "comprobantes_pago";
-    const endpoint = isLegacyProof ? "/api/proofs" : "/api/payments";
-    const payload = isLegacyProof
-      ? { id: payment.id, status: approve ? "Verificado" : "Rechazado" }
-      : { paymentId: payment.id, approve };
+    if (!paySnap.exists()) {
+      throw new Error("No se encontró el comprobante en Firestore.");
+    }
 
-    const res = await fetch(endpoint, {
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify(payload),
+    if (!approve) {
+      await updateDoc(payRef, {
+        status: isLegacyProof ? "Rechazado" : "Rechazado",
+        rejectedAt: new Date().toISOString(),
+      });
+      const receiptKey = String(payment.receiptNumber || "").replace(
+        /[^A-Z0-9]/g,
+        "_"
+      );
+      if (receiptKey) {
+        await deleteDoc(
+          doc(firebaseDb, "used_receipts", receiptKey)
+        ).catch(() => {});
+      }
+      return;
+    }
+
+    const allocations = Array.isArray((payment as any).allocations)
+      ? (payment as any).allocations
+      : [];
+    const targetIds: string[] =
+      allocations.length > 0
+        ? allocations.map((a: any) => String(a.claimId))
+        : Array.isArray(payment.claimIds)
+        ? payment.claimIds.map((id: any) => String(id))
+        : [];
+
+    let remainingFallback = Number(payment.amount || 0);
+
+    for (const rawId of targetIds) {
+      const specific = allocations.find((a: any) => String(a.claimId) === rawId);
+      const claimRef = doc(firebaseDb, "claims", rawId);
+      const claimSnap = await getDoc(claimRef);
+
+      if (claimSnap.exists()) {
+        const cData = claimSnap.data() as any;
+        const total = Number(cData.totalPrice || 0);
+        const currentPaid = Number(cData.amountPaid || 0);
+        const pending = Math.max(0, total - currentPaid);
+        const applied = specific
+          ? Math.min(Number(specific.amount || 0), pending)
+          : Math.min(remainingFallback, pending);
+
+        if (!specific) {
+          remainingFallback = Math.max(0, remainingFallback - applied);
+        }
+
+        const newPaid = Number((currentPaid + applied).toFixed(2));
+        const newStatus =
+          newPaid >= total ? "Pagado" : newPaid > 0 ? "Abonado" : cData.status;
+
+        await updateDoc(claimRef, {
+          amountPaid: newPaid,
+          status: newStatus,
+        });
+      }
+    }
+
+    await updateDoc(payRef, {
+      status: "Aprobado",
+      approvedAt: new Date().toISOString(),
     });
+  };
 
-    if (res.ok) {
+  const handlePaymentDecision = async (
+    payment: PaymentRecord,
+    approve: boolean
+  ) => {
+    const currentUser = firebaseAuth.currentUser || authUser;
+    if (!currentUser) {
+      setFeedback("Error: tu sesión expiró. Vuelve a iniciar sesión.");
+      return;
+    }
+
+    setFeedback("");
+
+    try {
+      const token = await currentUser.getIdToken();
+      const isLegacyProof =
+        (payment as any).sourceCollection === "comprobantes_pago";
+      const endpoint = isLegacyProof ? "/api/proofs" : "/api/payments";
+      const payload = isLegacyProof
+        ? { id: payment.id, status: approve ? "Verificado" : "Rechazado" }
+        : { paymentId: payment.id, approve };
+
+      const res = await fetch(endpoint, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(payload),
+      });
+
+      if (!res.ok) {
+        let errMsg = `Error ${res.status}`;
+        try {
+          const errData = await res.json();
+          if (errData?.error) errMsg = errData.error;
+        } catch {}
+
+        // Intentar respaldo directo en Firestore si el pago existe ahí
+        await applyClientFallbackDecision(payment, approve).catch(() => {
+          throw new Error(errMsg);
+        });
+      }
+
       setFeedback(
         approve
-          ? `Comprobante #${payment.receiptNumber} verificado y acreditado ♡`
+          ? `Comprobante #${payment.receiptNumber} aprobado y acreditado ♡`
           : `Comprobante #${payment.receiptNumber} rechazado.`
       );
       await refreshAllData();
+    } catch (err: any) {
+      setFeedback(
+        `No se pudo procesar el comprobante #${payment.receiptNumber}: ${
+          err?.message || "error desconocido"
+        }`
+      );
     }
   };
 
@@ -171,7 +283,8 @@ export default function AdminDashboardPage() {
         <ShieldCheck className="w-8 h-8 mx-auto text-[#e89bb9]" />
         <h1 className="text-lg font-extrabold">Acceso Restringido · Admin</h1>
         <p className="text-xs text-[#666666]">
-          Inicia sesión con tu cuenta autorizada de administradora (liahwang1852@gmail.com).
+          Inicia sesión con tu cuenta autorizada de administradora
+          (liahwang1852@gmail.com).
         </p>
         <Link
           href="/cuenta"
@@ -183,8 +296,12 @@ export default function AdminDashboardPage() {
     );
   }
 
-  const pendingPaymentsCount = payments.filter((p) => p.status === "Pendiente").length;
-  const pendingShipmentsCount = shipments.filter((s) => s.status !== "Enviado").length;
+  const pendingPaymentsCount = payments.filter(
+    (p) => p.status === "Pendiente"
+  ).length;
+  const pendingShipmentsCount = shipments.filter(
+    (s) => s.status !== "Enviado"
+  ).length;
 
   const todayLabel = new Date().toLocaleDateString("es-EC", {
     weekday: "short",
@@ -194,13 +311,53 @@ export default function AdminDashboardPage() {
   });
 
   const navTabs = [
-    { id: "overview" as AdminTab, label: "Inicio", fullLabel: "Resumen & Métricas", icon: ShieldCheck },
-    { id: "joiners" as AdminTab, label: "Joiners", fullLabel: `Joiners (${users.length})`, badge: users.length, icon: Users },
-    { id: "gos" as AdminTab, label: "GOs", fullLabel: "Group Orders (GOs)", badge: gos.length, icon: Package },
-    { id: "shop" as AdminTab, label: "Shop", fullLabel: "Tienda (Stock)", badge: shopItems.length, icon: Store },
-    { id: "shipments" as AdminTab, label: "Envíos", fullLabel: `Bodega & Envíos (${pendingShipmentsCount})`, badge: pendingShipmentsCount, icon: Truck },
-    { id: "payments" as AdminTab, label: "Pagos", fullLabel: `Comprobantes (${pendingPaymentsCount})`, badge: pendingPaymentsCount, icon: Receipt },
-    { id: "site" as AdminTab, label: "Ajustes", fullLabel: "Editar Sitio / Banco", icon: Sliders },
+    {
+      id: "overview" as AdminTab,
+      label: "Inicio",
+      fullLabel: "Resumen & Métricas",
+      icon: ShieldCheck,
+    },
+    {
+      id: "joiners" as AdminTab,
+      label: "Joiners",
+      fullLabel: `Joiners (${users.length})`,
+      badge: users.length,
+      icon: Users,
+    },
+    {
+      id: "gos" as AdminTab,
+      label: "GOs",
+      fullLabel: "Group Orders (GOs)",
+      badge: gos.length,
+      icon: Package,
+    },
+    {
+      id: "shop" as AdminTab,
+      label: "Shop",
+      fullLabel: "Tienda (Stock)",
+      badge: shopItems.length,
+      icon: Store,
+    },
+    {
+      id: "shipments" as AdminTab,
+      label: "Envíos",
+      fullLabel: `Bodega & Envíos (${pendingShipmentsCount})`,
+      badge: pendingShipmentsCount,
+      icon: Truck,
+    },
+    {
+      id: "payments" as AdminTab,
+      label: "Pagos",
+      fullLabel: `Comprobantes (${pendingPaymentsCount})`,
+      badge: pendingPaymentsCount,
+      icon: Receipt,
+    },
+    {
+      id: "site" as AdminTab,
+      label: "Ajustes",
+      fullLabel: "Editar Sitio / Banco",
+      icon: Sliders,
+    },
   ];
 
   return (
@@ -261,7 +418,11 @@ export default function AdminDashboardPage() {
                 }}
                 className="bg-[#141414] text-white rounded-full px-3.5 py-1.5 text-[11px] font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap"
               >
-                {menuOpen ? <X className="w-3.5 h-3.5" /> : <Menu className="w-3.5 h-3.5" />}
+                {menuOpen ? (
+                  <X className="w-3.5 h-3.5" />
+                ) : (
+                  <Menu className="w-3.5 h-3.5" />
+                )}
                 <span>Menú</span>
               </button>
             </div>
