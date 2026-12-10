@@ -5,11 +5,15 @@ import type { JoinerProfile } from '@/lib/types';
 export const dynamic = 'force-dynamic';
 
 function parseObject(value: unknown): Record<string, any> {
-  if (value && typeof value === 'object' && !Array.isArray(value)) return value as Record<string, any>;
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    return value as Record<string, any>;
+  }
   if (typeof value === 'string' && value.trim()) {
     try {
       const parsed = JSON.parse(value);
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return parsed;
+      }
     } catch {}
   }
   return {};
@@ -17,14 +21,23 @@ function parseObject(value: unknown): Record<string, any> {
 
 function isPaidWord(value: unknown): boolean {
   const s = String(value || '').trim().toLowerCase();
-  return s === 'pagado' || s === 'pagado completo' || s === 'aprobado' || s === 'confirmado';
+  return (
+    s === 'pagado' ||
+    s === 'pagado completo' ||
+    s === 'aprobado' ||
+    s === 'confirmado'
+  );
 }
 
 function normalizePaymentStatus(value: unknown): string {
   const status = String(value || 'Pendiente de pago').trim();
   const normalized = status.toLowerCase();
   if (normalized === 'pagado' || normalized === 'pagado completo') return 'Pagado completo';
-  if (normalized === 'abonado' || normalized === 'abono parcial' || normalized === 'pagado parcial') {
+  if (
+    normalized === 'abonado' ||
+    normalized === 'abono parcial' ||
+    normalized === 'pagado parcial'
+  ) {
     return 'Pagado parcial';
   }
   if (normalized === 'sin pagar') return 'Pendiente de pago';
@@ -48,7 +61,7 @@ export async function GET(request: Request) {
   try {
     const decoded = await requireUser(request);
     const { searchParams } = new URL(request.url);
-    const povUid = searchParams.get('povUid');
+    const povUid = cleanStr(searchParams.get('povUid'));
     const isAdminUser = cleanLower(decoded.email) === 'liahwang1852@gmail.com';
 
     let targetUid = decoded.uid;
@@ -77,17 +90,23 @@ export async function GET(request: Request) {
     );
 
     if ((!email || !joinerCode) && email) {
-      const byEmailUsers = await db.collection('users').where('email', '==', email).limit(1).get();
+      const byEmailUsers = await db
+        .collection('users')
+        .where('email', '==', email)
+        .limit(1)
+        .get();
       if (!byEmailUsers.empty) {
         const u = byEmailUsers.docs[0].data();
-        if (!joinerCode) joinerCode = cleanStr(u.joinerCode || u.codigo_joiner || u.codigo);
+        if (!joinerCode) {
+          joinerCode = cleanStr(u.joinerCode || u.codigo_joiner || u.codigo);
+        }
       }
     }
 
     if (!email && joinerCode) {
       const byCodeUsers = await db
         .collection('users')
-        .where('joinerCode', '==', joinerCode)
+        .where('joinerCode', '==', joinerCode.toUpperCase())
         .limit(1)
         .get();
       if (!byCodeUsers.empty) {
@@ -112,8 +131,10 @@ export async function GET(request: Request) {
       oldPedidosCodeSnap,
       oldPedidosUidSnap,
       segClaimsSnap,
+      segClaimsEmailAltSnap,
       segClaimsCodeSnap,
       prodSnap,
+      shopProdSnap,
       gosSnap,
       newGosSnap,
       paymentsByUidSnap,
@@ -149,10 +170,14 @@ export async function GET(request: Request) {
       email
         ? db.collection('seguimiento_claims').where('user_email', '==', email).get()
         : Promise.resolve({ docs: [] } as any),
+      email
+        ? db.collection('seguimiento_claims').where('email', '==', email).get()
+        : Promise.resolve({ docs: [] } as any),
       codeUpper
         ? db.collection('seguimiento_claims').where('codigo_joiner', '==', codeUpper).get()
         : Promise.resolve({ docs: [] } as any),
       db.collection('productos').get(),
+      db.collection('tienda_productos').get(),
       db.collection('gos').get(),
       db.collection('group_orders').get(),
       db.collection('payments').where('userId', '==', targetUid).get(),
@@ -194,7 +219,15 @@ export async function GET(request: Request) {
 
     const prodMap = new Map<
       string,
-      { price: number; image: string; title: string; goId: string; goTitle: string; goImage: string; claims: any }
+      {
+        price: number;
+        image: string;
+        title: string;
+        goId: string;
+        goTitle: string;
+        goImage: string;
+        claims: any;
+      }
     >();
     prodSnap.docs.forEach((d) => {
       const p = d.data();
@@ -213,10 +246,46 @@ export async function GET(request: Request) {
       if (p.id !== undefined && p.id !== null) prodMap.set(String(p.id), entry);
     });
 
+    const shopProdByName = new Map<string, string>();
+    const shopProdById = new Map<string, string>();
+    shopProdSnap.docs.forEach((d) => {
+      const sp = d.data();
+      const img = cleanStr(sp.imagen_producto || sp.image || sp.imagen || '');
+      if (img) {
+        shopProdById.set(String(d.id), img);
+        if (sp.id !== undefined && sp.id !== null) shopProdById.set(String(sp.id), img);
+        const nom = cleanLower(sp.nombre_producto || sp.title || sp.nombre || '');
+        if (nom) shopProdByName.set(nom, img);
+      }
+    });
+
+    const resolveShopImage = (ped: any, docId: string): string => {
+      const direct = cleanStr(ped.imagen_producto || ped.image || ped.itemImage || '');
+      if (direct) return direct;
+      const pid = cleanStr(ped.producto_id || ped.productId || '');
+      if (pid && shopProdById.has(pid)) return shopProdById.get(pid)!;
+      if (shopProdById.has(docId)) return shopProdById.get(docId)!;
+      const rawNom = cleanStr(ped.producto_nombre || ped.itemTitle || ped.detalles || '').replace(
+        /^\d+x\s*/i,
+        ''
+      );
+      const baseNom = cleanLower(rawNom.split('[')[0]?.split('(')[0] || '');
+      if (baseNom && shopProdByName.has(baseNom)) return shopProdByName.get(baseNom)!;
+      return '';
+    };
+
     const resolveLegacyProduct = (claimKey: string) => {
+      if (prodMap.has(claimKey)) {
+        return { id: claimKey, info: prodMap.get(claimKey) };
+      }
       const matchingIds = Array.from(prodMap.keys())
-        .filter((key) => claimKey === key || claimKey.startsWith(`${key}-`))
+        .filter((key) => {
+          if (!claimKey.startsWith(`${key}-`) && !claimKey.startsWith(`${key}_`)) return false;
+          const rest = claimKey.slice(key.length + 1);
+          return !/^\d+$/.test(rest);
+        })
         .sort((a, b) => b.length - a.length);
+
       if (matchingIds.length) {
         const id = matchingIds[0];
         return { id, info: prodMap.get(id) };
@@ -236,10 +305,14 @@ export async function GET(request: Request) {
     });
 
     const resolveProductForItem = (itemId: string) => {
-      const direct = prodMap.get(itemId);
-      if (direct) return direct;
+      if (!itemId) return undefined;
+      if (prodMap.has(itemId)) return prodMap.get(itemId);
       const matchingIds = Array.from(prodMap.keys())
-        .filter((key) => itemId.startsWith(`${key}_`) || itemId.startsWith(`${key}-`))
+        .filter((key) => {
+          if (!itemId.startsWith(`${key}-`) && !itemId.startsWith(`${key}_`)) return false;
+          const rest = itemId.slice(key.length + 1);
+          return !/^\d+$/.test(rest);
+        })
         .sort((a, b) => b.length - a.length);
       return matchingIds.length ? prodMap.get(matchingIds[0]) : undefined;
     };
@@ -252,7 +325,10 @@ export async function GET(request: Request) {
       ...newClaimsUserEmailSnap.docs,
       ...newClaimsCodeSnap.docs,
     ].forEach((d: any) => {
-      newClaimsMap.set(d.id, { id: d.id, ...d.data() });
+      const data = d.data();
+      if (cleanLower(data?.estado_confirmacion) !== 'cancelado') {
+        newClaimsMap.set(d.id, { id: d.id, ...data });
+      }
     });
 
     const newClaims = Array.from(newClaimsMap.values()).map((claim: any) => {
@@ -281,22 +357,36 @@ export async function GET(request: Request) {
       const itemTitle = genericTitle
         ? [goTitle, memberName, productTitle].filter(Boolean).join(' — ') || currentTitle
         : currentTitle;
-      const itemImage = cleanStr(
-        claim.itemImage ||
-          claim.image ||
-          variant?.image ||
-          productInfo?.image ||
-          productInfo?.goImage ||
-          newGoInfo?.image ||
-          legacyGoInfo?.image ||
-          ''
-      );
+
+      const isShop = cleanLower(claim.source) === 'shop';
+      const itemImage = isShop
+        ? cleanStr(
+            claim.itemImage ||
+              claim.image ||
+              shopProdById.get(itemId) ||
+              shopProdByName.get(cleanLower(itemTitle.split('[')[0]?.split('(')[0] || '')) ||
+              ''
+          )
+        : cleanStr(
+            claim.itemImage ||
+              claim.image ||
+              variant?.image ||
+              productInfo?.image ||
+              newGoInfo?.image ||
+              productInfo?.goImage ||
+              legacyGoInfo?.image ||
+              ''
+          );
+
       const totalPrice = toNum(claim.totalPrice ?? claim.precio_total ?? claim.total ?? 0);
       const rawSt = cleanStr(claim.status || claim.estado_pago || 'Pendiente de pago');
       const normalizedSt = normalizePaymentStatus(rawSt);
       const amountPaid = isPaidWord(rawSt)
         ? totalPrice
-        : Math.min(totalPrice, toNum(claim.amountPaid ?? claim.monto_abonado ?? claim.abonado ?? 0));
+        : Math.min(
+            totalPrice,
+            toNum(claim.amountPaid ?? claim.monto_abonado ?? claim.abonado ?? 0)
+          );
 
       return {
         ...claim,
@@ -320,8 +410,9 @@ export async function GET(request: Request) {
       ...oldPedidosCodeSnap.docs,
       ...oldPedidosUidSnap.docs,
     ].forEach((d: any) => {
-      if (cleanLower(d.data()?.estado_confirmacion) !== 'cancelado') {
-        oldPedidosMap.set(d.id, d.data());
+      const data = d.data();
+      if (cleanLower(data?.estado_confirmacion) !== 'cancelado') {
+        oldPedidosMap.set(d.id, data);
       }
     });
 
@@ -343,7 +434,7 @@ export async function GET(request: Request) {
         goId: p.go_id ? cleanStr(p.go_id) : undefined,
         itemId: cleanStr(p.producto_id || p.itemId || docId),
         itemTitle: cleanStr(p.producto_nombre || p.itemTitle || p.detalles || 'Ítem'),
-        itemImage: cleanStr(p.imagen_producto || p.image || p.itemImage || ''),
+        itemImage: resolveShopImage(p, docId),
         totalPrice: total,
         amountPaid: paid,
         status: estadoPago,
@@ -352,11 +443,14 @@ export async function GET(request: Request) {
     });
 
     const segMap = new Map<string, any>();
-    [...segClaimsSnap.docs, ...segClaimsCodeSnap.docs].forEach((d: any) => {
-      if (cleanLower(d.data()?.estado_confirmacion) !== 'cancelado') {
-        segMap.set(d.id, d.data());
+    [...segClaimsSnap.docs, ...segClaimsEmailAltSnap.docs, ...segClaimsCodeSnap.docs].forEach(
+      (d: any) => {
+        const data = d.data();
+        if (cleanLower(data?.estado_confirmacion) !== 'cancelado') {
+          segMap.set(d.id, data);
+        }
       }
-    });
+    );
 
     const segClaims = Array.from(segMap.entries()).map(([docId, sc]) => {
       const claimKey = cleanStr(sc.claim_key || docId);
@@ -366,7 +460,9 @@ export async function GET(request: Request) {
 
       const goName = cleanStr(sc.go_title || sc.go_nombre || prodInfo?.goTitle || 'Group Order');
       const memberName = cleanStr(sc.integrante || sc.slot || '');
-      const itemName = cleanStr(sc.producto_nombre || prodInfo?.title || 'Photocard / artículo GO');
+      const itemName = cleanStr(
+        sc.producto_nombre || prodInfo?.title || 'Photocard / artículo GO'
+      );
       const fullTitle = `${goName} — ${memberName ? `${memberName} · ` : ''}${itemName}`;
       const memberClaims = prodInfo?.claims?.[memberName];
       const ownQuantity =
@@ -458,12 +554,26 @@ export async function GET(request: Request) {
     const rawCombinedClaims = [...newClaims, ...oldClaims, ...segClaims];
     const dedupedClaimsMap = new Map<string, any>();
     rawCombinedClaims.forEach((c: any) => {
-      const key = `${cleanStr(c.source || 'go').toLowerCase()}__${cleanLower(c.itemTitle)}__${toNum(
-        c.totalPrice || 0
-      ).toFixed(2)}`;
-      const existing = dedupedClaimsMap.get(key);
-      if (!existing || toNum(c.amountPaid || 0) > toNum(existing.amountPaid || 0)) {
-        dedupedClaimsMap.set(key, c);
+      const rawId = cleanLower(c.id || '');
+      const baseId = rawId.replace(/^shop-/, '');
+      const dedupKey =
+        baseId ||
+        `${cleanStr(c.source || 'go').toLowerCase()}__${cleanLower(c.itemId)}__${cleanLower(
+          c.itemTitle
+        )}__${toNum(c.totalPrice || 0).toFixed(2)}__${cleanStr(c.createdAt)}`;
+
+      const existing = dedupedClaimsMap.get(dedupKey);
+      if (!existing) {
+        dedupedClaimsMap.set(dedupKey, c);
+      } else {
+        const mergedImage = cleanStr(c.itemImage || existing.itemImage || '');
+        const mergedPaid = Math.max(toNum(existing.amountPaid || 0), toNum(c.amountPaid || 0));
+        dedupedClaimsMap.set(dedupKey, {
+          ...existing,
+          ...c,
+          itemImage: mergedImage,
+          amountPaid: mergedPaid,
+        });
       }
     });
 
