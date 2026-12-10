@@ -92,49 +92,35 @@ export default function JoinerDeskPage() {
     const params = new URLSearchParams(window.location.search);
     const pov = params.get("pov");
     const tabParam = params.get("tab") as JoinerTab | null;
-
     if (pov) setPovUid(pov);
     if (tabParam) setActiveTab(tabParam);
 
     const unsub = onAuthStateChanged(firebaseAuth, async (user) => {
       setAuthUser(user);
-
       if (!user) {
         setProfile(null);
         setLoading(false);
         return;
       }
-
       await loadJoinerData(user, pov);
       setLoading(false);
     });
-
     return () => unsub();
   }, []);
 
-  const loadJoinerData = async (
-    currentUser: User,
-    targetPovUid: string | null
-  ) => {
+  const loadJoinerData = async (currentUser: User, targetPovUid: string | null) => {
     const uidToLoad = targetPovUid || currentUser.uid;
-
     try {
-      // MODO POV ADMIN
-      if (
-        targetPovUid &&
-        currentUser.email?.toLowerCase() === "liahwang1852@gmail.com"
-      ) {
+      // MODO POV ADMIN: leer desde /api/admin/todo para evitar bloqueos de reglas Firestore
+      if (targetPovUid && currentUser.email?.toLowerCase() === "liahwang1852@gmail.com") {
         const token = await currentUser.getIdToken();
-
         const res = await fetch("/api/admin/todo", {
           headers: { Authorization: `Bearer ${token}` },
           cache: "no-store",
         });
-
         if (res.ok) {
           const data = await res.json();
           const allUsers: JoinerProfile[] = data.users || [];
-
           const foundProfile =
             allUsers.find((u) => u.uid === targetPovUid) ||
             ({
@@ -155,37 +141,26 @@ export default function JoinerDeskPage() {
           setEditWhatsapp(foundProfile.whatsapp || "");
 
           const allClaims: any[] = data.claims || [];
-
           const userClaims = allClaims.filter(
             (c) =>
               c.userId === targetPovUid ||
               c.uid === targetPovUid ||
-              (foundProfile.joinerCode &&
-                c.joinerCode === foundProfile.joinerCode)
+              (foundProfile.joinerCode && c.joinerCode === foundProfile.joinerCode)
           );
-
           setClaims(
-            userClaims.sort((a, b) =>
-              (b.createdAt || "").localeCompare(a.createdAt || "")
-            )
+            userClaims.sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""))
           );
 
           const allShips: any[] = data.shipments || [];
-
           const userShips = allShips.filter(
             (s) =>
               s.userId === targetPovUid ||
               s.uid === targetPovUid ||
-              (foundProfile.joinerCode &&
-                s.joinerCode === foundProfile.joinerCode)
+              (foundProfile.joinerCode && s.joinerCode === foundProfile.joinerCode)
           );
-
           setShipments(
-            userShips.sort((a, b) =>
-              (b.createdAt || "").localeCompare(a.createdAt || "")
-            )
+            userShips.sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""))
           );
-
           return;
         }
       }
@@ -195,32 +170,23 @@ export default function JoinerDeskPage() {
       const userSnap = await getDoc(userRef);
 
       let loadedProfile: JoinerProfile;
-
       if (userSnap.exists()) {
         loadedProfile = userSnap.data() as JoinerProfile;
       } else {
         const allUsersSnap = await getDocs(collection(firebaseDb, "users"));
         const nextNum = String(allUsersSnap.size + 1).padStart(3, "0");
-
         loadedProfile = {
           uid: currentUser.uid,
           joinerCode: `HYU-${nextNum}`,
-          name:
-            currentUser.displayName ||
-            currentUser.email?.split("@")[0] ||
-            "Joiner",
+          name: currentUser.displayName || currentUser.email?.split("@")[0] || "Joiner",
           email: currentUser.email || "",
           whatsapp: "",
-          role:
-            currentUser.email?.toLowerCase() === "liahwang1852@gmail.com"
-              ? "admin"
-              : "joiner",
+          role: currentUser.email?.toLowerCase() === "liahwang1852@gmail.com" ? "admin" : "joiner",
           totalSpent: 0,
           lateFees: 0,
           wishlist: [],
           createdAt: new Date().toISOString(),
         };
-
         await setDoc(userRef, loadedProfile);
       }
 
@@ -228,106 +194,27 @@ export default function JoinerDeskPage() {
       setEditName(loadedProfile.name || "");
       setEditWhatsapp(loadedProfile.whatsapp || "");
 
-      // Cargar claims nuevos e históricos mediante la API.
-      const token = await currentUser.getIdToken();
+      const [cByUid, cByUserId, sByUid, sByUserId] = await Promise.all([
+        getDocs(query(collection(firebaseDb, "claims"), where("uid", "==", uidToLoad))),
+        getDocs(query(collection(firebaseDb, "claims"), where("userId", "==", uidToLoad))),
+        getDocs(query(collection(firebaseDb, "shipments"), where("uid", "==", uidToLoad))),
+        getDocs(query(collection(firebaseDb, "shipments"), where("userId", "==", uidToLoad))),
+      ]);
 
-      const joinerUrl =
-        targetPovUid &&
-        currentUser.email?.toLowerCase() === "liahwang1852@gmail.com"
-          ? `/api/joiner?povUid=${encodeURIComponent(targetPovUid)}`
-          : "/api/joiner";
-
-      const joinerRes = await fetch(joinerUrl, {
-        headers: { Authorization: `Bearer ${token}` },
-        cache: "no-store",
+      const claimsMap = new Map<string, ClaimRecord>();
+      [...cByUid.docs, ...cByUserId.docs].forEach((d) => {
+        claimsMap.set(d.id, { id: d.id, ...(d.data() as Omit<ClaimRecord, "id">) });
       });
-
-      if (!joinerRes.ok) {
-        const payload = await joinerRes.json().catch(() => ({}));
-        throw new Error(
-          payload.error || "No se pudieron cargar tus pedidos."
-        );
-      }
-
-      const joinerData = await joinerRes.json();
-
-      if (joinerData.profile) {
-        loadedProfile = { ...loadedProfile, ...joinerData.profile };
-        setProfile(loadedProfile);
-        setEditName(loadedProfile.name || "");
-        setEditWhatsapp(loadedProfile.whatsapp || "");
-      }
-
-      const normalizedClaims = (
-        Array.isArray(joinerData.claims) ? joinerData.claims : []
-      )
-        .filter(
-          (claim: any) => claim && claim.status !== "Abandonado"
-        )
-        .map((claim: any) => ({
-          ...claim,
-          id: String(claim.id || claim.claimId || ""),
-          userId: String(claim.userId || uidToLoad),
-          joinerCode: String(
-            claim.joinerCode || loadedProfile.joinerCode || ""
-          ),
-          joinerName: String(
-            claim.joinerName || loadedProfile.name || "Joiner"
-          ),
-          source: claim.source === "shop" ? "shop" : "go",
-          itemTitle: String(
-            claim.itemTitle ||
-              claim.productTitle ||
-              claim.goTitle ||
-              "Ítem sin nombre"
-          ),
-          itemImage: String(
-            claim.itemImage ||
-              claim.image ||
-              claim.coverImage ||
-              ""
-          ),
-          totalPrice: Number(claim.totalPrice || 0),
-          amountPaid: Number(claim.amountPaid || 0),
-        }))
-        .filter((claim: any) => claim.id);
-
-      const uniqueClaims = new Map<string, ClaimRecord>();
-
-      normalizedClaims.forEach((claim: ClaimRecord) =>
-        uniqueClaims.set(claim.id, claim)
-      );
-
       setClaims(
-        Array.from(uniqueClaims.values()).sort((a, b) =>
+        Array.from(claimsMap.values()).sort((a, b) =>
           (b.createdAt || "").localeCompare(a.createdAt || "")
         )
       );
 
-      const [sByUid, sByUserId] = await Promise.all([
-        getDocs(
-          query(
-            collection(firebaseDb, "shipments"),
-            where("uid", "==", uidToLoad)
-          )
-        ),
-        getDocs(
-          query(
-            collection(firebaseDb, "shipments"),
-            where("userId", "==", uidToLoad)
-          )
-        ),
-      ]);
-
       const shipsMap = new Map<string, ShipmentRequest>();
-
       [...sByUid.docs, ...sByUserId.docs].forEach((d) => {
-        shipsMap.set(d.id, {
-          id: d.id,
-          ...(d.data() as Omit<ShipmentRequest, "id">),
-        });
+        shipsMap.set(d.id, { id: d.id, ...(d.data() as Omit<ShipmentRequest, "id">) });
       });
-
       setShipments(
         Array.from(shipsMap.values()).sort((a, b) =>
           (b.createdAt || "").localeCompare(a.createdAt || "")
@@ -342,34 +229,24 @@ export default function JoinerDeskPage() {
     e.preventDefault();
     setAuthError("");
     setAuthLoading(true);
-
     try {
       if (authMode === "login") {
-        await signInWithEmailAndPassword(
-          firebaseAuth,
-          loginEmail.trim(),
-          loginPassword
-        );
+        await signInWithEmailAndPassword(firebaseAuth, loginEmail.trim(), loginPassword);
       } else {
         if (!regName.trim()) {
           setAuthError("Ingresa tu nombre o apodo.");
           setAuthLoading(false);
           return;
         }
-
         const cred = await createUserWithEmailAndPassword(
           firebaseAuth,
           loginEmail.trim(),
           loginPassword
         );
-
-        await updateProfile(cred.user, {
-          displayName: regName.trim(),
-        });
+        await updateProfile(cred.user, { displayName: regName.trim() });
 
         const allUsersSnap = await getDocs(collection(firebaseDb, "users"));
         const nextNum = String(allUsersSnap.size + 1).padStart(3, "0");
-
         const newProfile: JoinerProfile = {
           uid: cred.user.uid,
           joinerCode: `HYU-${nextNum}`,
@@ -385,32 +262,18 @@ export default function JoinerDeskPage() {
           wishlist: [],
           createdAt: new Date().toISOString(),
         };
-
-        await setDoc(
-          doc(firebaseDb, "users", cred.user.uid),
-          newProfile
-        );
+        await setDoc(doc(firebaseDb, "users", cred.user.uid), newProfile);
       }
     } catch (err: any) {
       const code = err?.code || "";
-
-      if (
-        code.includes("invalid-credential") ||
-        code.includes("wrong-password")
-      ) {
+      if (code.includes("invalid-credential") || code.includes("wrong-password")) {
         setAuthError("Correo o contraseña incorrectos.");
       } else if (code.includes("email-already-in-use")) {
-        setAuthError(
-          "Este correo ya está registrado. Inicia sesión."
-        );
+        setAuthError("Este correo ya está registrado. Inicia sesión.");
       } else if (code.includes("weak-password")) {
-        setAuthError(
-          "La contraseña debe tener al menos 6 caracteres."
-        );
+        setAuthError("La contraseña debe tener al menos 6 caracteres.");
       } else {
-        setAuthError(
-          err?.message || "No se pudo completar el acceso."
-        );
+        setAuthError(err?.message || "No se pudo completar el acceso.");
       }
     } finally {
       setAuthLoading(false);
@@ -419,49 +282,29 @@ export default function JoinerDeskPage() {
 
   const handleGoogleLogin = async () => {
     setAuthError("");
-
     try {
       const provider = new GoogleAuthProvider();
       await signInWithPopup(firebaseAuth, provider);
     } catch {
-      setAuthError(
-        "No se pudo iniciar con Google. Usa tu correo y contraseña."
-      );
+      setAuthError("No se pudo iniciar con Google. Usa tu correo y contraseña.");
     }
   };
 
   const handleTransferClaim = async (e: React.FormEvent) => {
     e.preventDefault();
-
-    if (
-      !transferClaimId ||
-      !targetJoinerCode.trim() ||
-      !authUser ||
-      !profile
-    ) {
-      return;
-    }
-
+    if (!transferClaimId || !targetJoinerCode.trim() || !authUser || !profile) return;
     setTransferring(true);
-
     try {
       const codeUpper = targetJoinerCode.trim().toUpperCase();
-
       const targetSnap = await getDocs(
-        query(
-          collection(firebaseDb, "users"),
-          where("joinerCode", "==", codeUpper)
-        )
+        query(collection(firebaseDb, "users"), where("joinerCode", "==", codeUpper))
       );
 
       if (targetSnap.empty) {
-        setBannerMsg(
-          `No existe ninguna joiner con el código ${codeUpper}.`
-        );
+        setBannerMsg(`No existe ninguna joiner con el código ${codeUpper}.`);
       } else {
         const targetDoc = targetSnap.docs[0];
         const targetData = targetDoc.data() as JoinerProfile;
-
         await addDoc(collection(firebaseDb, "transfers"), {
           claimId: transferClaimId,
           fromUid: profile.uid,
@@ -472,12 +315,8 @@ export default function JoinerDeskPage() {
           status: "Pendiente",
           createdAt: new Date().toISOString(),
         });
-
-        setBannerMsg(
-          `¡Solicitud de cesión enviada a ${targetData.name} (${codeUpper})! ♡`
-        );
+        setBannerMsg(`¡Solicitud de cesión enviada a ${targetData.name} (${codeUpper})! ♡`);
       }
-
       setTransferClaimId(null);
       setTargetJoinerCode("");
     } catch {
@@ -490,21 +329,17 @@ export default function JoinerDeskPage() {
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!profile) return;
-
     setSavingProfile(true);
-
     try {
       await updateDoc(doc(firebaseDb, "users", profile.uid), {
         name: editName.trim() || profile.name,
         whatsapp: editWhatsapp.trim(),
       });
-
       setProfile({
         ...profile,
         name: editName.trim() || profile.name,
         whatsapp: editWhatsapp.trim(),
       });
-
       setBannerMsg("¡Tus datos han sido actualizados! ♡");
     } catch {
       setBannerMsg("No se pudieron guardar los datos.");
@@ -529,16 +364,11 @@ export default function JoinerDeskPage() {
             <span className="badge-pink text-[10px] font-bold uppercase tracking-widest px-3 py-1 rounded-full">
               JOINER DESK · ECUADOR
             </span>
-
             <h1 className="text-2xl font-extrabold pt-1">
-              {authMode === "login"
-                ? "Bienvenida de vuelta ♡"
-                : "Crea tu cuenta Joiner ♡"}
+              {authMode === "login" ? "Bienvenida de vuelta ♡" : "Crea tu cuenta Joiner ♡"}
             </h1>
-
             <p className="text-xs text-[#666666]">
-              Ingresa con cualquier correo (Gmail, Hotmail, Outlook,
-              iCloud) o con Google.
+              Ingresa con cualquier correo (Gmail, Hotmail, Outlook, iCloud) o con Google.
             </p>
           </div>
 
@@ -550,14 +380,11 @@ export default function JoinerDeskPage() {
                 setAuthError("");
               }}
               className={`py-2 rounded-lg transition-colors ${
-                authMode === "login"
-                  ? "bg-[#141414] text-white"
-                  : "text-[#666666]"
+                authMode === "login" ? "bg-[#141414] text-white" : "text-[#666666]"
               }`}
             >
               Iniciar Sesión
             </button>
-
             <button
               type="button"
               onClick={() => {
@@ -565,9 +392,7 @@ export default function JoinerDeskPage() {
                 setAuthError("");
               }}
               className={`py-2 rounded-lg transition-colors ${
-                authMode === "register"
-                  ? "bg-[#141414] text-white"
-                  : "text-[#666666]"
+                authMode === "register" ? "bg-[#141414] text-white" : "text-[#666666]"
               }`}
             >
               Crear Cuenta
@@ -580,17 +405,11 @@ export default function JoinerDeskPage() {
             </div>
           )}
 
-          <form
-            onSubmit={handleEmailAuth}
-            className="space-y-3.5 text-xs"
-          >
+          <form onSubmit={handleEmailAuth} className="space-y-3.5 text-xs">
             {authMode === "register" && (
               <>
                 <div>
-                  <label className="block font-bold mb-1">
-                    Tu nombre o apodo *
-                  </label>
-
+                  <label className="block font-bold mb-1">Tu nombre o apodo *</label>
                   <div className="flex items-center border border-[#dcdcdc] rounded-xl px-3 bg-[#fafafa]">
                     <UserIcon className="w-4 h-4 text-[#888888] mr-2" />
                     <input
@@ -603,20 +422,14 @@ export default function JoinerDeskPage() {
                     />
                   </div>
                 </div>
-
                 <div>
-                  <label className="block font-bold mb-1">
-                    WhatsApp (Ecuador)
-                  </label>
-
+                  <label className="block font-bold mb-1">WhatsApp (Ecuador)</label>
                   <div className="flex items-center border border-[#dcdcdc] rounded-xl px-3 bg-[#fafafa]">
                     <Phone className="w-4 h-4 text-[#888888] mr-2" />
                     <input
                       type="tel"
                       value={regWhatsapp}
-                      onChange={(e) =>
-                        setRegWhatsapp(e.target.value)
-                      }
+                      onChange={(e) => setRegWhatsapp(e.target.value)}
                       placeholder="Ej: 0991234567"
                       className="w-full py-2.5 bg-transparent outline-none"
                     />
@@ -626,10 +439,7 @@ export default function JoinerDeskPage() {
             )}
 
             <div>
-              <label className="block font-bold mb-1">
-                Correo electrónico *
-              </label>
-
+              <label className="block font-bold mb-1">Correo electrónico *</label>
               <div className="flex items-center border border-[#dcdcdc] rounded-xl px-3 bg-[#fafafa]">
                 <Mail className="w-4 h-4 text-[#888888] mr-2" />
                 <input
@@ -644,10 +454,7 @@ export default function JoinerDeskPage() {
             </div>
 
             <div>
-              <label className="block font-bold mb-1">
-                Contraseña *
-              </label>
-
+              <label className="block font-bold mb-1">Contraseña *</label>
               <div className="flex items-center border border-[#dcdcdc] rounded-xl px-3 bg-[#fafafa]">
                 <Lock className="w-4 h-4 text-[#888888] mr-2" />
                 <input
@@ -655,9 +462,7 @@ export default function JoinerDeskPage() {
                   required
                   minLength={6}
                   value={loginPassword}
-                  onChange={(e) =>
-                    setLoginPassword(e.target.value)
-                  }
+                  onChange={(e) => setLoginPassword(e.target.value)}
                   placeholder="Mínimo 6 caracteres"
                   className="w-full py-2.5 bg-transparent outline-none"
                 />
@@ -698,44 +503,36 @@ export default function JoinerDeskPage() {
   }
 
   const pendingClaims = claims.filter((c) => {
-    const owed = Math.max(
-      0,
-      Number(c.totalPrice || 0) - Number(c.amountPaid || 0)
-    );
-
+    const owed = Math.max(0, Number(c.totalPrice || 0) - Number(c.amountPaid || 0));
     return owed > 0 && c.status !== "Abandonado";
   });
-
   const totalOwed = pendingClaims.reduce(
-    (acc, c) =>
-      acc +
-      Math.max(
-        0,
-        Number(c.totalPrice || 0) - Number(c.amountPaid || 0)
-      ),
+    (acc, c) => acc + Math.max(0, Number(c.totalPrice || 0) - Number(c.amountPaid || 0)),
     0
   );
+  const owedGo = claims
+    .filter((c) => c.source === "go" && c.status !== "Abandonado")
+    .reduce((acc, c) => acc + Math.max(0, Number(c.totalPrice || 0) - Number(c.amountPaid || 0)), 0);
+  const owedShop = claims
+    .filter((c) => c.source === "shop" && c.status !== "Abandonado")
+    .reduce((acc, c) => acc + Math.max(0, Number(c.totalPrice || 0) - Number(c.amountPaid || 0)), 0);
 
-  const goClaimsCount = claims.filter(
-    (c) => c.source === "go"
-  ).length;
-
+  const goClaims = claims.filter((c) => c.source === "go");
+  const shopClaims = claims.filter((c) => c.source !== "go");
+  const goClaimsCount = goClaims.length;
   const warehouseCount = claims.filter(
-    (c) =>
-      c.status === "En bodega" ||
-      c.status === "Listo para envío"
+    (c) => c.status === "En bodega" || c.status === "Listo para envío"
   ).length;
 
   const copyCode = () => {
     if (!profile?.joinerCode) return;
-
     navigator.clipboard.writeText(profile.joinerCode);
     setCopiedCode(true);
     setTimeout(() => setCopiedCode(false), 2000);
   };
 
   const dmUrl = `https://wa.me/${ADMIN_WHATSAPP}?text=${encodeURIComponent(
-    `¡Hola Lia! ♡ Soy ${profile?.name || "Joiner"} (${
+    `¡Hola HyuneAtelier! ♡ Soy ${profile?.name || "Joiner"} (${
       profile?.joinerCode || "HYU"
     }). Te escribo desde mi Joiner Desk para consultar sobre mis pedidos:`
   )}`;
@@ -748,11 +545,9 @@ export default function JoinerDeskPage() {
             <span className="flex items-center gap-2">
               <Eye className="w-4 h-4" />
               <span>
-                Modo Vista Admin (POV): {profile?.name} (
-                {profile?.joinerCode})
+                Modo Vista Admin (POV): {profile?.name} ({profile?.joinerCode})
               </span>
             </span>
-
             <Link href="/admin" className="underline">
               Volver a Admin
             </Link>
@@ -762,10 +557,7 @@ export default function JoinerDeskPage() {
         {bannerMsg && (
           <div className="bg-[#f9d8e6] border border-[#e89bb9] rounded-xl px-4 py-3 text-xs font-bold text-[#7a2648] flex items-center justify-between">
             <span>{bannerMsg}</span>
-            <button
-              onClick={() => setBannerMsg("")}
-              className="underline"
-            >
+            <button onClick={() => setBannerMsg("")} className="underline">
               Cerrar
             </button>
           </div>
@@ -778,22 +570,16 @@ export default function JoinerDeskPage() {
                 <p className="text-[10px] font-bold uppercase tracking-widest text-[#888888]">
                   JOINER DESK
                 </p>
-
                 {profile?.joinerCode && (
                   <button
                     onClick={copyCode}
                     className="mt-1 badge-sky text-[11px] font-extrabold px-2.5 py-0.5 rounded-full inline-flex items-center gap-1"
                   >
                     <span>{profile.joinerCode}</span>
-                    {copiedCode ? (
-                      <Check className="w-3 h-3" />
-                    ) : (
-                      <Copy className="w-3 h-3" />
-                    )}
+                    {copiedCode ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
                   </button>
                 )}
               </div>
-
               <button
                 onClick={() => signOut(firebaseAuth)}
                 className="text-[11px] font-bold text-[#888888] hover:text-[#141414] flex items-center gap-1"
@@ -806,36 +592,17 @@ export default function JoinerDeskPage() {
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-1 gap-1.5 pt-1">
               {[
                 { id: "inicio", label: "Inicio", icon: Home },
-                {
-                  id: "compras",
-                  label: `Mis pedidos (${claims.length})`,
-                  icon: ShoppingBag,
-                },
-                {
-                  id: "bodega",
-                  label: "Warehouse & Envíos",
-                  icon: Package,
-                },
-                {
-                  id: "propuestas",
-                  label: "Proponer GO",
-                  icon: Sparkles,
-                },
-                {
-                  id: "datos",
-                  label: "Mi cuenta",
-                  icon: UserIcon,
-                },
+                { id: "compras", label: `Mis pedidos (${claims.length})`, icon: ShoppingBag },
+                { id: "bodega", label: "Warehouse & Envíos", icon: Package },
+                { id: "propuestas", label: "Proponer GO", icon: Sparkles },
+                { id: "datos", label: "Mi cuenta", icon: UserIcon },
               ].map((tab) => {
                 const Icon = tab.icon;
                 const active = activeTab === tab.id;
-
                 return (
                   <button
                     key={tab.id}
-                    onClick={() =>
-                      setActiveTab(tab.id as JoinerTab)
-                    }
+                    onClick={() => setActiveTab(tab.id as JoinerTab)}
                     className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-xs font-bold transition-colors text-left ${
                       active
                         ? "bg-[#f9d8e6]/60 text-[#7a2648]"
@@ -877,13 +644,10 @@ export default function JoinerDeskPage() {
                 <h1 className="text-2xl sm:text-3xl font-extrabold">
                   ¡Hola, {profile?.name || "Joiner"}! ♡
                 </h1>
-
                 <p className="text-xs text-[#666666] mt-1">
-                  Aquí puedes ver el estado de tus pedidos, GOs,
-                  pagos y envíos.
+                  Aquí puedes ver el estado de tus pedidos, GOs, pagos y envíos.
                 </p>
               </div>
-
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
@@ -893,7 +657,6 @@ export default function JoinerDeskPage() {
                   <CreditCard className="w-4 h-4" />
                   <span>Registrar pago</span>
                 </button>
-
                 <a
                   href={dmUrl}
                   target="_blank"
@@ -914,12 +677,8 @@ export default function JoinerDeskPage() {
                       <ShoppingBag className="w-5 h-5" />
                     </div>
                     <div>
-                      <p className="text-[11px] text-[#777777] font-medium">
-                        Pedidos
-                      </p>
-                      <p className="text-xl font-extrabold">
-                        {claims.length}
-                      </p>
+                      <p className="text-[11px] text-[#777777] font-medium">Pedidos</p>
+                      <p className="text-xl font-extrabold">{claims.length}</p>
                     </div>
                   </div>
 
@@ -928,12 +687,8 @@ export default function JoinerDeskPage() {
                       <Layers className="w-5 h-5" />
                     </div>
                     <div>
-                      <p className="text-[11px] text-[#777777] font-medium">
-                        GOs
-                      </p>
-                      <p className="text-xl font-extrabold">
-                        {goClaimsCount}
-                      </p>
+                      <p className="text-[11px] text-[#777777] font-medium">GOs</p>
+                      <p className="text-xl font-extrabold">{goClaimsCount}</p>
                     </div>
                   </div>
 
@@ -942,12 +697,8 @@ export default function JoinerDeskPage() {
                       <Package className="w-5 h-5" />
                     </div>
                     <div>
-                      <p className="text-[11px] text-[#777777] font-medium">
-                        En bodega
-                      </p>
-                      <p className="text-xl font-extrabold">
-                        {warehouseCount}
-                      </p>
+                      <p className="text-[11px] text-[#777777] font-medium">En bodega</p>
+                      <p className="text-xl font-extrabold">{warehouseCount}</p>
                     </div>
                   </div>
 
@@ -956,12 +707,8 @@ export default function JoinerDeskPage() {
                       <Sparkles className="w-5 h-5" />
                     </div>
                     <div>
-                      <p className="text-[11px] text-[#777777] font-medium">
-                        Envíos
-                      </p>
-                      <p className="text-xl font-extrabold">
-                        {shipments.length}
-                      </p>
+                      <p className="text-[11px] text-[#777777] font-medium">Envíos</p>
+                      <p className="text-xl font-extrabold">{shipments.length}</p>
                     </div>
                   </div>
                 </div>
@@ -969,17 +716,15 @@ export default function JoinerDeskPage() {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="bg-white border border-[#eaeaea] rounded-2xl p-5 flex items-center justify-between gap-4">
                     <div>
-                      <p className="text-xs font-extrabold text-[#444444]">
-                        Mis pagos
-                      </p>
-                      <p className="text-[11px] text-[#888888] mt-1">
-                        Total pendiente
-                      </p>
+                      <p className="text-xs font-extrabold text-[#444444]">Mis pagos</p>
+                      <p className="text-[11px] text-[#888888] mt-1">Total pendiente</p>
                       <p className="text-2xl font-extrabold text-[#7a2648]">
                         ${totalOwed.toFixed(2)} USD
                       </p>
+                      <p className="text-[11px] text-[#666666] mt-1">
+                        GOs: <strong>${owedGo.toFixed(2)}</strong> · Shop: <strong>${owedShop.toFixed(2)}</strong>
+                      </p>
                     </div>
-
                     <button
                       type="button"
                       onClick={() => setShowPayModal(true)}
@@ -995,29 +740,86 @@ export default function JoinerDeskPage() {
                       <Bell className="w-4 h-4 text-[#e89bb9]" />
                       <span>Información y avisos</span>
                     </p>
-
                     <p className="text-xs text-[#666666] leading-relaxed">
-                      Recuerda registrar tus comprobantes desde aquí
-                      y solicitar envío antes de cumplir 30 días en
-                      bodega Ecuador ♡
+                      Recuerda registrar tus comprobantes desde aquí y solicitar envío antes de cumplir 30 días en bodega Ecuador ♡
                     </p>
                   </div>
                 </div>
 
-                <JoinerClaimsGrouped
-                  claims={claims}
-                  onOpenPayment={() => setShowPayModal(true)}
-                  onOpenTransfer={(id) => setTransferClaimId(id)}
-                />
+                <div className="space-y-6">
+                  {goClaims.length > 0 && (
+                    <div className="space-y-2">
+                      <h2 className="text-sm font-black uppercase tracking-wider text-[#7a2648]">
+                        Group Orders (GOs) · ${owedGo.toFixed(2)} USD pendiente
+                      </h2>
+                      <JoinerClaimsGrouped
+                        claims={goClaims}
+                        onOpenPayment={() => setShowPayModal(true)}
+                        onOpenTransfer={(id) => setTransferClaimId(id)}
+                      />
+                    </div>
+                  )}
+
+                  {shopClaims.length > 0 && (
+                    <div className="space-y-2">
+                      <h2 className="text-sm font-black uppercase tracking-wider text-[#1e4e79]">
+                        Tienda (Shop) · ${owedShop.toFixed(2)} USD pendiente
+                      </h2>
+                      <JoinerClaimsGrouped
+                        claims={shopClaims}
+                        onOpenPayment={() => setShowPayModal(true)}
+                        onOpenTransfer={(id) => setTransferClaimId(id)}
+                      />
+                    </div>
+                  )}
+
+                  {goClaims.length === 0 && shopClaims.length === 0 && (
+                    <JoinerClaimsGrouped
+                      claims={claims}
+                      onOpenPayment={() => setShowPayModal(true)}
+                      onOpenTransfer={(id) => setTransferClaimId(id)}
+                    />
+                  )}
+                </div>
               </div>
             )}
 
             {activeTab === "compras" && (
-              <JoinerClaimsGrouped
-                claims={claims}
-                onOpenPayment={() => setShowPayModal(true)}
-                onOpenTransfer={(id) => setTransferClaimId(id)}
-              />
+              <div className="space-y-6">
+                {goClaims.length > 0 && (
+                  <div className="space-y-2">
+                    <h2 className="text-sm font-black uppercase tracking-wider text-[#7a2648]">
+                      Group Orders (GOs) ({goClaims.length}) · ${owedGo.toFixed(2)} USD pendiente
+                    </h2>
+                    <JoinerClaimsGrouped
+                      claims={goClaims}
+                      onOpenPayment={() => setShowPayModal(true)}
+                      onOpenTransfer={(id) => setTransferClaimId(id)}
+                    />
+                  </div>
+                )}
+
+                {shopClaims.length > 0 && (
+                  <div className="space-y-2">
+                    <h2 className="text-sm font-black uppercase tracking-wider text-[#1e4e79]">
+                      Tienda (Shop) ({shopClaims.length}) · ${owedShop.toFixed(2)} USD pendiente
+                    </h2>
+                    <JoinerClaimsGrouped
+                      claims={shopClaims}
+                      onOpenPayment={() => setShowPayModal(true)}
+                      onOpenTransfer={(id) => setTransferClaimId(id)}
+                    />
+                  </div>
+                )}
+
+                {goClaims.length === 0 && shopClaims.length === 0 && (
+                  <JoinerClaimsGrouped
+                    claims={claims}
+                    onOpenPayment={() => setShowPayModal(true)}
+                    onOpenTransfer={(id) => setTransferClaimId(id)}
+                  />
+                )}
+              </div>
             )}
 
             {activeTab === "bodega" && authUser && profile && (
@@ -1028,29 +830,20 @@ export default function JoinerDeskPage() {
                 defaultEmail={profile.email || authUser.email || ""}
                 claims={claims}
                 shipments={shipments}
-                onRefresh={() =>
-                  loadJoinerData(authUser, povUid)
-                }
+                onRefresh={() => loadJoinerData(authUser, povUid)}
               />
             )}
 
-            {activeTab === "propuestas" && (
-              <JoinerGoProposals />
-            )}
+            {activeTab === "propuestas" && <JoinerGoProposals />}
 
             {activeTab === "datos" && profile && (
               <form
                 onSubmit={handleSaveProfile}
                 className="bg-white border border-[#eaeaea] rounded-2xl p-6 space-y-4 text-xs max-w-lg"
               >
-                <h2 className="text-base font-extrabold">
-                  Mi cuenta y datos ♡
-                </h2>
-
+                <h2 className="text-base font-extrabold">Mi cuenta y datos ♡</h2>
                 <div>
-                  <label className="block font-bold mb-1">
-                    Código Interno de Joiner
-                  </label>
+                  <label className="block font-bold mb-1">Código Interno de Joiner</label>
                   <input
                     type="text"
                     disabled
@@ -1058,11 +851,8 @@ export default function JoinerDeskPage() {
                     className="w-full border border-[#eaeaea] bg-[#fafafa] rounded-xl px-3.5 py-2.5 font-extrabold text-[#7a2648]"
                   />
                 </div>
-
                 <div>
-                  <label className="block font-bold mb-1">
-                    Correo electrónico
-                  </label>
+                  <label className="block font-bold mb-1">Correo electrónico</label>
                   <input
                     type="text"
                     disabled
@@ -1070,11 +860,8 @@ export default function JoinerDeskPage() {
                     className="w-full border border-[#eaeaea] bg-[#fafafa] rounded-xl px-3.5 py-2.5 text-[#666666]"
                   />
                 </div>
-
                 <div>
-                  <label className="block font-bold mb-1">
-                    Nombre o Apodo
-                  </label>
+                  <label className="block font-bold mb-1">Nombre o Apodo</label>
                   <input
                     type="text"
                     required
@@ -1083,30 +870,22 @@ export default function JoinerDeskPage() {
                     className="w-full border border-[#dcdcdc] rounded-xl px-3.5 py-2.5"
                   />
                 </div>
-
                 <div>
-                  <label className="block font-bold mb-1">
-                    WhatsApp (Ecuador)
-                  </label>
+                  <label className="block font-bold mb-1">WhatsApp (Ecuador)</label>
                   <input
                     type="tel"
                     value={editWhatsapp}
-                    onChange={(e) =>
-                      setEditWhatsapp(e.target.value)
-                    }
+                    onChange={(e) => setEditWhatsapp(e.target.value)}
                     placeholder="0991234567"
                     className="w-full border border-[#dcdcdc] rounded-xl px-3.5 py-2.5"
                   />
                 </div>
-
                 <button
                   type="submit"
                   disabled={savingProfile}
                   className="bg-[#141414] text-white rounded-xl px-6 py-3 font-extrabold uppercase tracking-wider"
                 >
-                  {savingProfile
-                    ? "Guardando..."
-                    : "Guardar mis datos ♡"}
+                  {savingProfile ? "Guardando..." : "Guardar mis datos ♡"}
                 </button>
               </form>
             )}
@@ -1133,23 +912,18 @@ export default function JoinerDeskPage() {
               <Repeat className="w-4 h-4 text-[#e89bb9]" />
               <span>Ceder Ítem a otra Joiner ♡</span>
             </div>
-
             <p className="text-[#666666]">
-              Ingresa el código HYU de la joiner que recibirá este
-              pedido (ej: <strong>HYU-004</strong>).
+              Ingresa el código HYU de la joiner que recibirá este pedido (ej:{" "}
+              <strong>HYU-004</strong>).
             </p>
-
             <input
               type="text"
               required
               value={targetJoinerCode}
-              onChange={(e) =>
-                setTargetJoinerCode(e.target.value)
-              }
+              onChange={(e) => setTargetJoinerCode(e.target.value)}
               placeholder="HYU-000"
               className="w-full border border-[#dcdcdc] rounded-xl px-3.5 py-2.5 uppercase font-bold"
             />
-
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
@@ -1158,15 +932,12 @@ export default function JoinerDeskPage() {
               >
                 Cancelar
               </button>
-
               <button
                 type="submit"
                 disabled={transferring}
                 className="bg-[#141414] text-white rounded-xl px-5 py-2 font-bold uppercase"
               >
-                {transferring
-                  ? "Enviando..."
-                  : "Enviar Cesión"}
+                {transferring ? "Enviando..." : "Enviar Cesión"}
               </button>
             </div>
           </form>
