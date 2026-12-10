@@ -1,3 +1,97 @@
+import { NextResponse } from 'next/server';
+import { db, requireUser, requireAdmin } from '@/lib/firebaseAdmin';
+import type { PaymentRecord } from '@/lib/types';
+
+export async function POST(request: Request) {
+  try {
+    const decoded = await requireUser(request);
+    const body = await request.json();
+
+    const receiptNumber = String(body.receiptNumber || '').trim().toUpperCase();
+    const payerName = String(body.payerName || '').trim();
+    const receiptImage = String(body.receiptImage || '').trim();
+    const notes = String(body.notes || '').trim();
+    const isInstallment = Boolean(body.isInstallment);
+
+    const rawAllocations = Array.isArray(body.allocations) ? body.allocations : [];
+    const allocations = rawAllocations
+      .map((a: any) => ({
+        claimId: String(a.claimId || ''),
+        amount: Number(a.amount || 0),
+      }))
+      .filter((a: any) => a.claimId && a.amount > 0);
+
+    const claimIds: string[] =
+      allocations.length > 0
+        ? allocations.map((a: any) => a.claimId)
+        : Array.isArray(body.claimIds)
+        ? body.claimIds
+        : [];
+
+    const amount =
+      allocations.length > 0
+        ? Number(allocations.reduce((sum: number, a: any) => sum + a.amount, 0).toFixed(2))
+        : Number(body.amount || 0);
+
+    if (!receiptNumber || !payerName || !receiptImage || amount <= 0 || claimIds.length === 0) {
+      return NextResponse.json(
+        { error: 'Completa el número de comprobante, titular, foto y selecciona al menos un artículo.' },
+        { status: 400 }
+      );
+    }
+
+    const receiptKey = receiptNumber.replace(/[^A-Z0-9]/g, '_');
+    const receiptRef = db.collection('used_receipts').doc(receiptKey);
+    const userRef = db.collection('users').doc(decoded.uid);
+    const paymentRef = db.collection('payments').doc();
+
+    const payment = await db.runTransaction(async (tx) => {
+      const existingReceipt = await tx.get(receiptRef);
+      if (existingReceipt.exists) {
+        throw new Error(
+          `El comprobante #${receiptNumber} ya fue registrado anteriormente. No se permiten duplicados.`
+        );
+      }
+
+      const userSnap = await tx.get(userRef);
+      const userData = userSnap.exists ? userSnap.data() : {};
+
+      const record: any = {
+        id: paymentRef.id,
+        receiptNumber,
+        userId: decoded.uid,
+        joinerCode: userData?.joinerCode || 'JOINER',
+        joinerName: userData?.name || decoded.email || 'Joiner',
+        claimIds,
+        allocations,
+        amount,
+        isInstallment,
+        payerName,
+        receiptImage,
+        notes,
+        status: 'Pendiente',
+        createdAt: new Date().toISOString(),
+      };
+
+      tx.set(receiptRef, {
+        receiptNumber,
+        paymentId: paymentRef.id,
+        userId: decoded.uid,
+        createdAt: record.createdAt,
+      });
+      tx.set(paymentRef, record);
+
+      return record as PaymentRecord;
+    });
+
+    return NextResponse.json({ payment }, { status: 201 });
+  } catch (err: any) {
+    const msg = err?.message || 'Error al registrar el pago';
+    const status = msg === 'UNAUTHORIZED' ? 401 : 400;
+    return NextResponse.json({ error: msg }, { status });
+  }
+}
+
 export async function PATCH(request: Request) {
   try {
     await requireAdmin(request);
@@ -50,7 +144,6 @@ export async function PATCH(request: Request) {
       for (const rawId of targetIds) {
         const specific = allocations.find((a) => String(a.claimId) === rawId);
 
-        // 1. Buscar primero en 'claims'
         const claimRef = db.collection('claims').doc(rawId);
         const claimSnap = await tx.get(claimRef);
 
@@ -76,7 +169,6 @@ export async function PATCH(request: Request) {
           continue;
         }
 
-        // 2. Si viene de tienda con prefijo 'shop-', buscar en 'pedidos'
         if (rawId.startsWith('shop-')) {
           const pedidoId = rawId.replace(/^shop-/, '');
           const pedidoRef = db.collection('pedidos').doc(pedidoId);
@@ -122,6 +214,7 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: msg }, { status });
   }
 }
+
 export async function DELETE(request: Request) {
   try {
     await requireAdmin(request);
@@ -155,7 +248,6 @@ export async function DELETE(request: Request) {
 
       const payData = paySnap.data() as any;
 
-      // Si estaba aprobado, revertimos lo aplicado en claims para mantener saldos limpios
       if (payData.status === 'Aprobado') {
         const allocations: Array<{ claimId: string; amount: number }> = Array.isArray(
           payData.allocations
