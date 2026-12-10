@@ -31,10 +31,16 @@ function cleanDisplayText(value: unknown): string {
   return text;
 }
 
+function isBadImageUrl(url: unknown): boolean {
+  const s = String(url || "").trim();
+  if (!s) return true;
+  return /^https?:\/\/(postimg\.cc|example\.com)(\/|$)/i.test(s);
+}
+
 function extractGoAndItemParts(
   c: any,
   fallbackTitles: Record<string, string> = {}
-): { goTitle: string; itemTitle: string } {
+): { goTitle: string; itemTitle: string; memberName: string } {
   const explicitGoTitle = cleanDisplayText(
     c.goTitle || c.groupOrderTitle || c.titulo_go || ""
   );
@@ -46,56 +52,67 @@ function extractGoAndItemParts(
   let derivedGoTitle = explicitGoTitle;
   let derivedItemTitle = "";
 
-  // 1. Priorizar campos explícitos de variante/integrante/slot
-  const explicitVariant = cleanDisplayText(
-    c.variantLabel ||
-      c.memberName ||
-      c.member ||
-      c.integrante ||
-      c.slot ||
-      c.variant ||
-      c.option ||
-      ""
+  // 1. Leer explícitamente el integrante y la opción/variante por separado
+  let memberName = cleanDisplayText(
+    c.memberName || c.member || c.integrante || c.idol || c.slot || ""
   );
 
-  if (explicitVariant && (!derivedGoTitle || explicitVariant.toLowerCase() !== derivedGoTitle.toLowerCase())) {
-    derivedItemTitle = explicitVariant;
-  }
+  const explicitOption = cleanDisplayText(
+    c.variantLabel || c.variant || c.option || ""
+  );
 
-  // 2. Si el título viene como "NOMBRE DEL GO — ÍTEM EXACTO", dividirlo siempre
+  // 2. Dividir si rawFull viene como "GO — ÍTEM"
   if (rawFull.includes("—")) {
     const [left, ...rest] = rawFull.split("—");
     const leftClean = left.trim();
     const rightClean = rest.join("—").trim();
     if (!derivedGoTitle && leftClean) derivedGoTitle = leftClean;
-    if (!derivedItemTitle && rightClean) derivedItemTitle = rightClean;
+    if (rightClean) derivedItemTitle = rightClean;
   } else if (rawFull.includes(" - ")) {
     const [left, ...rest] = rawFull.split(" - ");
     const leftClean = left.trim();
     const rightClean = rest.join(" - ").trim();
     if (!derivedGoTitle && leftClean) derivedGoTitle = leftClean;
-    if (!derivedItemTitle && rightClean) derivedItemTitle = rightClean;
+    if (rightClean) derivedItemTitle = rightClean;
   }
 
-  // 3. Si aún no tenemos ítem limpio, quitar el prefijo del GO si empieza por él
-  if (!derivedItemTitle && rawFull) {
-    if (derivedGoTitle && rawFull.toLowerCase().startsWith(derivedGoTitle.toLowerCase())) {
-      const stripped = rawFull
-        .slice(derivedGoTitle.length)
-        .replace(/^\s*[—–:|·-]\s*/, "")
-        .trim();
-      derivedItemTitle = stripped || rawFull;
-    } else {
-      derivedItemTitle = rawFull;
+  // 3. Si aún no hay título del ítem, usar explícito o rawFull sin prefijo del GO
+  if (!derivedItemTitle) {
+    if (
+      explicitOption &&
+      (!derivedGoTitle || explicitOption.toLowerCase() !== derivedGoTitle.toLowerCase())
+    ) {
+      derivedItemTitle = explicitOption;
+    } else if (rawFull) {
+      if (derivedGoTitle && rawFull.toLowerCase().startsWith(derivedGoTitle.toLowerCase())) {
+        const stripped = rawFull
+          .slice(derivedGoTitle.length)
+          .replace(/^\s*[—–:|·-]\s*/, "")
+          .trim();
+        derivedItemTitle = stripped || rawFull;
+      } else {
+        derivedItemTitle = rawFull;
+      }
     }
   }
 
-  // 4. Buscar título del GO en catálogo si falta
+  // 4. Si memberName vino vacío, intentar extraerlo de paréntesis o del texto
+  if (!memberName && derivedItemTitle) {
+    const parenMatch = derivedItemTitle.match(/^([^(]+?)\s*\(([^)]+)\)\s*$/);
+    if (parenMatch) {
+      const possibleMember = parenMatch[1].trim();
+      if (!/^(solo pob|set|photocard|album|álbum)$/i.test(possibleMember)) {
+        memberName = possibleMember;
+      }
+    }
+  }
+
+  // 5. Buscar título del GO en catálogo si falta
   if (!derivedGoTitle && c.goId && fallbackTitles[`go_${c.goId}`]) {
     derivedGoTitle = cleanDisplayText(fallbackTitles[`go_${c.goId}`]);
   }
 
-  // 5. Fallback si el título del ítem quedó vacío o roto
+  // 6. Fallback si el título del ítem quedó vacío o genérico
   const isBrokenTitle =
     !derivedItemTitle ||
     /^[\s—\-()0]+$/.test(derivedItemTitle) ||
@@ -117,13 +134,23 @@ function extractGoAndItemParts(
       derivedItemTitle = catalogTitle;
     } else {
       derivedItemTitle =
-        c.source === "go" ? "Artículo de Group Order" : "Producto de tienda";
+        memberName ||
+        (c.source === "go" ? "Artículo de Group Order" : "Producto de tienda");
     }
+  }
+
+  // 7. Si tenemos integrante y no está incluido dentro de derivedItemTitle, unirlo
+  if (
+    memberName &&
+    !derivedItemTitle.toLowerCase().includes(memberName.toLowerCase())
+  ) {
+    derivedItemTitle = `${derivedItemTitle} — ${memberName}`;
   }
 
   return {
     goTitle: derivedGoTitle || "GROUP ORDERS",
     itemTitle: derivedItemTitle,
+    memberName,
   };
 }
 
@@ -132,15 +159,9 @@ export default function JoinerClaimsGrouped({
   onOpenTransfer,
   onOpenPayment,
 }: Props) {
-  const [fallbackImages, setFallbackImages] = useState<
-    Record<string, string>
-  >({});
-  const [fallbackTitles, setFallbackTitles] = useState<
-    Record<string, string>
-  >({});
-  const [fallbackGoIds, setFallbackGoIds] = useState<
-    Record<string, string>
-  >({});
+  const [fallbackImages, setFallbackImages] = useState<Record<string, string>>({});
+  const [fallbackTitles, setFallbackTitles] = useState<Record<string, string>>({});
+  const [fallbackGoIds, setFallbackGoIds] = useState<Record<string, string>>({});
 
   useEffect(() => {
     let active = true;
@@ -173,12 +194,14 @@ export default function JoinerClaimsGrouped({
         gosList.forEach((go: any) => {
           const id = String(go.id ?? go.goId ?? "").trim();
           const rawCover =
-            go.coverImage || go.imagen_portada || go.image || go.imagen || "";
+            go.coverImage ||
+            go.imagen_portada ||
+            go.imagen_general ||
+            go.image ||
+            go.imagen ||
+            "";
 
-          const cover =
-            /^https?:\/\/(postimg\.cc|example\.com)(\/|$)/i.test(String(rawCover))
-              ? ""
-              : String(rawCover || "").trim();
+          const cover = isBadImageUrl(rawCover) ? "" : String(rawCover).trim();
 
           const goTitle = cleanDisplayText(go.title || go.titulo || "");
           const normGo = normalizeKey(goTitle);
@@ -202,9 +225,8 @@ export default function JoinerClaimsGrouped({
 
           subItems.forEach((v: any) => {
             const vId = String(v.id ?? "").trim();
-            const vImg = cleanDisplayText(
-              v.image || v.imagen || v.imagen_producto || cover
-            );
+            const rawVImg = v.image || v.imagen || v.imagen_producto || cover;
+            const vImg = isBadImageUrl(rawVImg) ? cover : String(rawVImg).trim();
 
             const variantLabel = cleanDisplayText(
               v.label || v.name || v.nombre_producto || v.title || ""
@@ -229,10 +251,7 @@ export default function JoinerClaimsGrouped({
           const rawImg =
             item.image || item.imagen_producto || item.coverImage || "";
 
-          const img =
-            /^https?:\/\/(postimg\.cc|example\.com)(\/|$)/i.test(String(rawImg))
-              ? ""
-              : String(rawImg || "").trim();
+          const img = isBadImageUrl(rawImg) ? "" : String(rawImg).trim();
 
           const sTitle = cleanDisplayText(
             item.title || item.nombre_producto || ""
@@ -329,17 +348,19 @@ export default function JoinerClaimsGrouped({
           : `GO: ${goTitle}`
         : "TIENDA (EN STOCK ECUADOR)";
 
+      const candidateCovers = [
+        resolvedGoId ? fallbackImages[`go_${resolvedGoId}`] : "",
+        resolvedGoId ? fallbackImages[resolvedGoId] : "",
+        normGoTitle ? fallbackImages[normGoTitle] : "",
+        c.goCoverImage,
+        c.goImage,
+        c.coverImage,
+        c.itemImage,
+        c.image,
+      ];
+
       const coverFromCatalog =
-        (resolvedGoId &&
-          (fallbackImages[`go_${resolvedGoId}`] ||
-            fallbackImages[resolvedGoId])) ||
-        (normGoTitle && fallbackImages[normGoTitle]) ||
-        c.goCoverImage ||
-        c.goImage ||
-        c.coverImage ||
-        c.itemImage ||
-        c.image ||
-        "";
+        candidateCovers.find((u) => !isBadImageUrl(u)) || "";
 
       const key = isGoSection ? resolvedGoId || resolvedTitle : "SHOP_ECUADOR";
 
@@ -347,12 +368,12 @@ export default function JoinerClaimsGrouped({
         groupsMap.set(key, {
           title: resolvedTitle,
           goId: resolvedGoId,
-          coverImage: coverFromCatalog,
+          coverImage: String(coverFromCatalog || "").trim(),
           isGo: isGoSection,
           items: [],
         });
       } else if (!groupsMap.get(key)!.coverImage && coverFromCatalog) {
-        groupsMap.get(key)!.coverImage = coverFromCatalog;
+        groupsMap.get(key)!.coverImage = String(coverFromCatalog).trim();
       }
 
       groupsMap.get(key)!.items.push(c);
@@ -470,32 +491,28 @@ export default function JoinerClaimsGrouped({
                         ? Math.min(100, Math.round((paid / total) * 100))
                         : 100;
 
-                    const { itemTitle: exactItemTitle } = extractGoAndItemParts(
-                      c,
-                      fallbackTitles
-                    );
+                    const { itemTitle: exactItemTitle, memberName } =
+                      extractGoAndItemParts(c, fallbackTitles);
 
                     const normItem = normalizeKey(exactItemTitle);
 
-                    const rawImgSrc =
-                      c.itemImage ||
-                      c.image ||
-                      c.variantImage ||
-                      c.productImage ||
-                      (c.itemId ? fallbackImages[String(c.itemId)] : "") ||
-                      fallbackImages[normItem] ||
-                      c.coverImage ||
-                      group.coverImage ||
-                      (c.goId ? fallbackImages[`go_${c.goId}`] : "") ||
-                      (group.goId ? fallbackImages[`go_${group.goId}`] : "") ||
-                      "";
+                    const candidateImages = [
+                      c.itemImage,
+                      c.image,
+                      c.variantImage,
+                      c.productImage,
+                      c.itemId ? fallbackImages[String(c.itemId)] : "",
+                      fallbackImages[normItem],
+                      c.goImage,
+                      c.coverImage,
+                      group.coverImage,
+                      c.goId ? fallbackImages[`go_${c.goId}`] : "",
+                      group.goId ? fallbackImages[`go_${group.goId}`] : "",
+                    ];
 
-                    const imgSrc =
-                      /^https?:\/\/(postimg\.cc|example\.com)(\/|$)/i.test(
-                        String(rawImgSrc)
-                      )
-                        ? ""
-                        : String(rawImgSrc || "");
+                    const imgSrc = String(
+                      candidateImages.find((u) => !isBadImageUrl(u)) || ""
+                    ).trim();
 
                     const qty = Number(c.quantity ?? c.qty ?? 1) || 1;
 
@@ -514,6 +531,7 @@ export default function JoinerClaimsGrouped({
                                   const img = e.currentTarget;
                                   const goFallback =
                                     group.coverImage ||
+                                    c.goImage ||
                                     (c.goId && fallbackImages[`go_${c.goId}`]) ||
                                     (group.goId &&
                                       fallbackImages[`go_${group.goId}`]) ||
@@ -522,6 +540,7 @@ export default function JoinerClaimsGrouped({
                                   if (
                                     !img.dataset.fallbackTried &&
                                     goFallback &&
+                                    !isBadImageUrl(goFallback) &&
                                     img.src !== goFallback
                                   ) {
                                     img.dataset.fallbackTried = "1";
@@ -570,6 +589,12 @@ export default function JoinerClaimsGrouped({
                               >
                                 {c.source === "go" ? "GO" : "SHOP"}
                               </span>
+
+                              {memberName && (
+                                <span className="bg-[#f3e8ff] text-[#6b21a8] text-[9px] font-extrabold px-2 py-0.5 rounded-full">
+                                  {memberName}
+                                </span>
+                              )}
 
                               <span className="bg-[#d8ecfa] text-[#1e4e79] text-[9px] font-bold uppercase px-2 py-0.5 rounded-full">
                                 {c.status}
