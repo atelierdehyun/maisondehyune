@@ -14,7 +14,6 @@ import {
 } from "firebase/auth";
 import {
   doc,
-  getDoc,
   setDoc,
   updateDoc,
   collection,
@@ -111,113 +110,124 @@ export default function JoinerDeskPage() {
   const loadJoinerData = async (currentUser: User, targetPovUid: string | null) => {
     const uidToLoad = targetPovUid || currentUser.uid;
     try {
-      // MODO POV ADMIN: leer desde /api/admin/todo para evitar bloqueos de reglas Firestore
-      if (targetPovUid && currentUser.email?.toLowerCase() === "liahwang1852@gmail.com") {
-        const token = await currentUser.getIdToken();
-        const res = await fetch("/api/admin/todo", {
-          headers: { Authorization: `Bearer ${token}` },
-          cache: "no-store",
-        });
-        if (res.ok) {
-          const data = await res.json();
-          const allUsers: JoinerProfile[] = data.users || [];
-          const foundProfile =
-            allUsers.find((u) => u.uid === targetPovUid) ||
-            ({
-              uid: targetPovUid,
-              joinerCode: "HYU",
-              name: "Joiner",
-              email: "",
-              whatsapp: "",
-              role: "joiner",
-              totalSpent: 0,
-              lateFees: 0,
-              wishlist: [],
-              createdAt: new Date().toISOString(),
-            } as JoinerProfile);
+      const token = await currentUser.getIdToken();
+      const headers = { Authorization: `Bearer ${token}` };
+      const isAdminPov =
+        Boolean(targetPovUid) &&
+        currentUser.email?.toLowerCase() === "liahwang1852@gmail.com";
 
-          setProfile(foundProfile);
-          setEditName(foundProfile.name || "");
-          setEditWhatsapp(foundProfile.whatsapp || "");
+      const joinerUrl = isAdminPov
+        ? `/api/joiner?povUid=${encodeURIComponent(targetPovUid!)}`
+        : "/api/joiner";
 
-          const allClaims: any[] = data.claims || [];
-          const userClaims = allClaims.filter(
-            (c) =>
-              c.userId === targetPovUid ||
-              c.uid === targetPovUid ||
-              (foundProfile.joinerCode && c.joinerCode === foundProfile.joinerCode)
-          );
-          setClaims(
-            userClaims.sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""))
-          );
+      const [joinerRes, shipsByUidSnap, shipsByUserIdSnap] = await Promise.all([
+        fetch(joinerUrl, { headers, cache: "no-store" }),
+        getDocs(query(collection(firebaseDb, "shipments"), where("uid", "==", uidToLoad))).catch(
+          () => ({ docs: [] } as any)
+        ),
+        getDocs(query(collection(firebaseDb, "shipments"), where("userId", "==", uidToLoad))).catch(
+          () => ({ docs: [] } as any)
+        ),
+      ]);
 
-          const allShips: any[] = data.shipments || [];
-          const userShips = allShips.filter(
-            (s) =>
-              s.userId === targetPovUid ||
-              s.uid === targetPovUid ||
-              (foundProfile.joinerCode && s.joinerCode === foundProfile.joinerCode)
-          );
-          setShipments(
-            userShips.sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""))
-          );
-          return;
-        }
+      let loadedProfile: JoinerProfile | null = null;
+      let loadedClaims: ClaimRecord[] = [];
+
+      if (joinerRes.ok) {
+        const data = await joinerRes.json();
+        loadedProfile = data.profile || null;
+        loadedClaims = Array.isArray(data.claims) ? data.claims : [];
       }
 
-      // FLUJO NORMAL DE JOINER
-      const userRef = doc(firebaseDb, "users", uidToLoad);
-      const userSnap = await getDoc(userRef);
+      // Si aún no existe perfil en Firestore y es sesión propia, crearlo vía POST /api/joiner o setDoc
+      if (!loadedProfile && !isAdminPov) {
+        const defaultName =
+          currentUser.displayName || currentUser.email?.split("@")[0] || "Joiner";
+        const createRes = await fetch("/api/joiner", {
+          method: "POST",
+          headers: {
+            ...headers,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            name: defaultName,
+            whatsapp: "Sin registrar",
+          }),
+        });
 
-      let loadedProfile: JoinerProfile;
-      if (userSnap.exists()) {
-        loadedProfile = userSnap.data() as JoinerProfile;
-      } else {
-        const allUsersSnap = await getDocs(collection(firebaseDb, "users"));
-        const nextNum = String(allUsersSnap.size + 1).padStart(3, "0");
+        if (createRes.ok) {
+          const created = await createRes.json();
+          loadedProfile = created.profile;
+        } else {
+          loadedProfile = {
+            uid: currentUser.uid,
+            joinerCode: "HYU",
+            name: defaultName,
+            email: currentUser.email || "",
+            whatsapp: "",
+            role:
+              currentUser.email?.toLowerCase() === "liahwang1852@gmail.com"
+                ? "admin"
+                : "joiner",
+            totalSpent: 0,
+            lateFees: 0,
+            wishlist: [],
+            createdAt: new Date().toISOString(),
+          };
+          await setDoc(doc(firebaseDb, "users", currentUser.uid), loadedProfile);
+        }
+      } else if (!loadedProfile && isAdminPov) {
         loadedProfile = {
-          uid: currentUser.uid,
-          joinerCode: `HYU-${nextNum}`,
-          name: currentUser.displayName || currentUser.email?.split("@")[0] || "Joiner",
-          email: currentUser.email || "",
+          uid: targetPovUid!,
+          joinerCode: "HYU",
+          name: "Joiner",
+          email: "",
           whatsapp: "",
-          role: currentUser.email?.toLowerCase() === "liahwang1852@gmail.com" ? "admin" : "joiner",
+          role: "joiner",
           totalSpent: 0,
           lateFees: 0,
           wishlist: [],
           createdAt: new Date().toISOString(),
         };
-        await setDoc(userRef, loadedProfile);
       }
 
       setProfile(loadedProfile);
-      setEditName(loadedProfile.name || "");
-      setEditWhatsapp(loadedProfile.whatsapp || "");
+      setEditName(loadedProfile?.name || "");
+      setEditWhatsapp(
+        loadedProfile?.whatsapp === "Sin registrar" ? "" : loadedProfile?.whatsapp || ""
+      );
 
-      const [cByUid, cByUserId, sByUid, sByUserId] = await Promise.all([
-        getDocs(query(collection(firebaseDb, "claims"), where("uid", "==", uidToLoad))),
-        getDocs(query(collection(firebaseDb, "claims"), where("userId", "==", uidToLoad))),
-        getDocs(query(collection(firebaseDb, "shipments"), where("uid", "==", uidToLoad))),
-        getDocs(query(collection(firebaseDb, "shipments"), where("userId", "==", uidToLoad))),
-      ]);
-
-      const claimsMap = new Map<string, ClaimRecord>();
-      [...cByUid.docs, ...cByUserId.docs].forEach((d) => {
-        claimsMap.set(d.id, { id: d.id, ...(d.data() as Omit<ClaimRecord, "id">) });
-      });
       setClaims(
-        Array.from(claimsMap.values()).sort((a, b) =>
-          (b.createdAt || "").localeCompare(a.createdAt || "")
+        loadedClaims.sort((a, b) =>
+          String(b.createdAt || "").localeCompare(String(a.createdAt || ""))
         )
       );
 
+      // Envíos (combinando Firestore y, si es admin POV, respaldo desde /api/admin/todo)
       const shipsMap = new Map<string, ShipmentRequest>();
-      [...sByUid.docs, ...sByUserId.docs].forEach((d) => {
+      [...shipsByUidSnap.docs, ...shipsByUserIdSnap.docs].forEach((d: any) => {
         shipsMap.set(d.id, { id: d.id, ...(d.data() as Omit<ShipmentRequest, "id">) });
       });
+
+      if (isAdminPov) {
+        const todoRes = await fetch("/api/admin/todo", { headers, cache: "no-store" });
+        if (todoRes.ok) {
+          const todoData = await todoRes.json();
+          const allShips: any[] = todoData.shipments || [];
+          allShips
+            .filter(
+              (s) =>
+                s.userId === targetPovUid ||
+                s.uid === targetPovUid ||
+                (loadedProfile?.joinerCode && s.joinerCode === loadedProfile.joinerCode)
+            )
+            .forEach((s) => shipsMap.set(s.id, s));
+        }
+      }
+
       setShipments(
         Array.from(shipsMap.values()).sort((a, b) =>
-          (b.createdAt || "").localeCompare(a.createdAt || "")
+          String(b.createdAt || "").localeCompare(String(a.createdAt || ""))
         )
       );
     } catch (err) {
@@ -504,7 +514,7 @@ export default function JoinerDeskPage() {
 
   const pendingClaims = claims.filter((c) => {
     const owed = Math.max(0, Number(c.totalPrice || 0) - Number(c.amountPaid || 0));
-    return owed > 0 && c.status !== "Abandonado";
+    return owed > 0.001 && c.status !== "Abandonado";
   });
   const totalOwed = pendingClaims.reduce(
     (acc, c) => acc + Math.max(0, Number(c.totalPrice || 0) - Number(c.amountPaid || 0)),
@@ -514,7 +524,7 @@ export default function JoinerDeskPage() {
     .filter((c) => c.source === "go" && c.status !== "Abandonado")
     .reduce((acc, c) => acc + Math.max(0, Number(c.totalPrice || 0) - Number(c.amountPaid || 0)), 0);
   const owedShop = claims
-    .filter((c) => c.source === "shop" && c.status !== "Abandonado")
+    .filter((c) => c.source !== "go" && c.status !== "Abandonado")
     .reduce((acc, c) => acc + Math.max(0, Number(c.totalPrice || 0) - Number(c.amountPaid || 0)), 0);
 
   const goClaims = claims.filter((c) => c.source === "go");
