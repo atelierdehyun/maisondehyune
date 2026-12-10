@@ -62,21 +62,7 @@ export default function AdminDashboardPage() {
   const [povPickerOpen, setPovPickerOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
 
-  useEffect(() => {
-    const unsub = onAuthStateChanged(firebaseAuth, async (user) => {
-      setAuthUser(user);
-      if (user && user.email?.toLowerCase() === "liahwang1852@gmail.com") {
-        setIsAdmin(true);
-        await refreshAllData();
-      } else {
-        setIsAdmin(false);
-      }
-      setLoading(false);
-    });
-    return () => unsub();
-  }, []);
-
-  const refreshAllData = async () => {
+  const refreshAllData = React.useCallback(async () => {
     const currentUser = firebaseAuth.currentUser;
     if (!currentUser) return;
     const token = await currentUser.getIdToken();
@@ -101,7 +87,21 @@ export default function AdminDashboardPage() {
     );
     setShipments(data.shipments || []);
     setUsers(data.users || []);
-  };
+  }, []);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(firebaseAuth, async (user) => {
+      setAuthUser(user);
+      if (user && user.email?.toLowerCase() === "liahwang1852@gmail.com") {
+        setIsAdmin(true);
+        await refreshAllData();
+      } else {
+        setIsAdmin(false);
+      }
+      setLoading(false);
+    });
+    return () => unsub();
+  }, [refreshAllData]);
 
   const handlePaymentDecision = async (payment: PaymentRecord, approve: boolean) => {
     if (!authUser) return;
@@ -145,8 +145,15 @@ export default function AdminDashboardPage() {
     }
   };
 
-  const openJoinerCard = (uid: string) => {
-    setSelectedJoinerId(uid);
+  const openJoinerCard = (uidOrEmail: string) => {
+    const limpio = String(uidOrEmail || "").trim();
+    if (!limpio) return;
+    const match = users.find(
+      (u) =>
+        String(u.uid || "").trim() === limpio ||
+        String(u.email || "").trim().toLowerCase() === limpio.toLowerCase()
+    );
+    setSelectedJoinerId(match?.uid || limpio);
     setActiveTab("joiners");
   };
 
@@ -195,10 +202,10 @@ export default function AdminDashboardPage() {
     { id: "payments" as AdminTab, label: "Pagos", fullLabel: `Comprobantes (${pendingPaymentsCount})`, badge: pendingPaymentsCount, icon: Receipt },
     { id: "site" as AdminTab, label: "Ajustes", fullLabel: "Editar Sitio / Banco", icon: Sliders },
   ];
+
   return (
     <div className="bg-[#fafafa]/80 min-h-screen text-[#141414]">
       <div className="max-w-7xl mx-auto px-4 sm:px-8 py-5 space-y-5">
-        {/* CABECERA ADAPTADA A TELÉFONO COMO LA CAPTURA */}
         <div className="bg-gradient-to-r from-[#f9d8e6]/45 via-white to-[#d8ecfa]/40 border border-[#eaeaea] rounded-3xl p-4 sm:p-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -374,10 +381,11 @@ export default function AdminDashboardPage() {
             />
           )}
 
-                    {activeTab === "shop" && (
+          {activeTab === "shop" && (
             <AdminShopManager
               shopItems={shopItems}
               claims={claims}
+              users={users}
               onRefresh={refreshAllData}
               onOpenJoiner={openJoinerCard}
             />
