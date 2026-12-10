@@ -1,721 +1,458 @@
 'use client';
-import ShopCompradoresModal from '@/components/ShopCompradoresModal';
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
+import { useState, useEffect } from 'react';
+import { supabase } from '../../supabase';
 import { firebaseAuth } from '@/lib/firebaseClient';
+import Link from 'next/link';
 
-type ShopVariant = {
+export const dynamic = 'force-dynamic';
+const correoAdmin = 'liahwang1852@gmail.com';
+
+type VarianteTienda = {
   nombre: string;
-  integrante?: string | null;
+  stock: number;
+  precio?: number;
+  imagen?: string;
+};
+
+type ProductoTiendaAdmin = {
+  id: number;
+  nombre_producto: string;
   precio: number;
   stock: number;
-  imagen?: string | null;
-};
-
-type ShopProduct = {
-  id: number | string;
-  nombre_producto?: string;
-  precio?: number;
-  descripcion?: string | null;
-  grupo?: string | null;
-  integrante?: string | null;
+  imagen_producto: string | null;
+  descripcion: string | null;
   categoria?: string | null;
-  era?: string | null;
-  tipo_pc?: string | null;
-  destacado?: boolean;
-  badge_especial?: string | null;
+  variantes?: VarianteTienda[] | null;
+  status?: string | null;
+};
+
+type PedidoTiendaAdmin = {
+  id: number;
+  user_email: string;
+  producto_nombre?: string | null;
+  detalles?: string | null;
+  total_pagar: number;
+  monto_abonado?: number | null;
+  estado_confirmacion?: string | null;
+  estado_pago?: string | null;
+  estado_envio?: string | null;
+  fecha_pago?: string | null;
+  created_at?: string | null;
   imagen_producto?: string | null;
-  fotos_extra?: string[] | null;
-  cantidad_disponible?: number;
-  variantes?: ShopVariant[] | null;
-  due_date?: string;
 };
 
-type EditableVariant = {
-  nombre: string;
-  integrante: string;
-  precio: string;
-  stock: string;
-  imagen: string;
-};
-
-type ProductForm = {
-  nombre_producto: string;
-  grupo: string;
-  integrante: string;
-  precio: string;
-  cantidad_disponible: string;
-  categoria: string;
-  era: string;
-  tipo_pc: string;
-  descripcion: string;
-  imagen_producto: string;
-  destacado: boolean;
-};
-
-const emptyForm: ProductForm = {
-  nombre_producto: '',
-  grupo: '',
-  integrante: '',
-  precio: '0',
-  cantidad_disponible: '0',
-  categoria: '',
-  era: '',
-  tipo_pc: '',
-  descripcion: '',
-  imagen_producto: '',
-  destacado: false,
-};
-
-function limpiarNombrePedidoShop(rawNombre: string): string {
-  return String(rawNombre || '')
-    .replace(/^\[[^\]]+\]\s*/g, '')
-    .replace(/^\d+\s*x\s*/i, '')
-    .trim();
+async function optimizarImagenParaSubida(file: File): Promise<File> {
+  if (!file.type.startsWith('image/')) throw new Error('Selecciona un archivo de imagen.');
+  if (file.type === 'image/gif') return file;
+  let bitmap: ImageBitmap | null = null;
+  try {
+    if (typeof createImageBitmap !== 'function') return file;
+    bitmap = await createImageBitmap(file);
+    const maxDimension = 1600;
+    const scale = Math.min(1, maxDimension / Math.max(bitmap.width, bitmap.height));
+    const width = Math.max(1, Math.round(bitmap.width * scale));
+    const height = Math.max(1, Math.round(bitmap.height * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext('2d');
+    if (!context) return file;
+    context.drawImage(bitmap, 0, 0, width, height);
+    const convertir = (mimeType: string, quality: number) =>
+      new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, mimeType, quality));
+    const blobWebp = await convertir('image/webp', 0.82);
+    if (blobWebp && blobWebp.type === 'image/webp') {
+      const nombreBase = file.name.replace(/\.[^.]+$/, '') || 'imagen';
+      return new File([blobWebp], `${nombreBase}.webp`, { type: 'image/webp', lastModified: Date.now() });
+    }
+    const blobJpeg = await convertir('image/jpeg', 0.86);
+    if (blobJpeg && blobJpeg.type === 'image/jpeg') {
+      const nombreBase = file.name.replace(/\.[^.]+$/, '') || 'imagen';
+      return new File([blobJpeg], `${nombreBase}.jpg`, { type: 'image/jpeg', lastModified: Date.now() });
+    }
+    return file;
+  } catch {
+    return file;
+  } finally {
+    bitmap?.close();
+  }
 }
 
-export default function ShopAdmin() {
-  const [productoCompradores, setProductoCompradores] = useState<any | null>(null);
-  const [vistaShop, setVistaShop] = useState<'catalogo' | 'pedidos'>('catalogo');
-  const [items, setItems] = useState<ShopProduct[]>([]);
-  const [pedidosShop, setPedidosShop] = useState<any[]>([]);
-  const [perfilesJoiners, setPerfilesJoiners] = useState<any[]>([]);
-  const [comprobantesShop, setComprobantesShop] = useState<any[]>([]);
-  const [revisandoProofId, setRevisandoProofId] = useState<string | null>(null);
-  const [fotosRotas, setFotosRotas] = useState<Record<string, boolean>>({});
-  const [perfilModalShop, setPerfilModalShop] = useState<{
-    correo: string;
-    nombre: string;
-    telefono: string;
-    instagram?: string;
-    cargando: boolean;
-    items: Array<{
-      origen: 'GO' | 'SHOP';
-      grupoTitulo: string;
-      productoNombre: string;
-      slot: string;
-      cantidad: number;
-      total: number;
-      abonado: number;
-      estadoPago: string;
-      estadoLogistica: string;
-      imagenUrl: string | null;
-    }>;
-  } | null>(null);
+export default function AdminShopPage() {
+  const [usuarioEmail, setUsuarioEmail] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [tab, setTab] = useState<'productos' | 'nuevo' | 'pedidos'>('productos');
 
-  const [busy, setBusy] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
-  const [search, setSearch] = useState('');
-  const [groupFilter, setGroupFilter] = useState('TODOS');
-  const [stockFilter, setStockFilter] = useState('TODOS');
-  const [showForm, setShowForm] = useState(false);
-  const [editing, setEditing] = useState<ShopProduct | null>(null);
-  const [form, setForm] = useState<ProductForm>(emptyForm);
-  const [variants, setVariants] = useState<EditableVariant[]>([]);
+  const [productos, setProductos] = useState<ProductoTiendaAdmin[]>([]);
+  const [pedidos, setPedidos] = useState<PedidoTiendaAdmin[]>([]);
+  const [perfiles, setPerfiles] = useState<any[]>([]);
+  const [comprobantes, setComprobantes] = useState<any[]>([]);
+
+  const [busquedaProd, setBusquedaProd] = useState('');
+  const [subiendoImagen, setSubiendoImagen] = useState(false);
+  const [guardando, setGuardando] = useState(false);
+  const [fotosRotas, setFotosRotas] = useState<Record<string, boolean>>({});
+
+  // Nuevo producto
+  const [nuevoNombre, setNuevoNombre] = useState('');
+  const [nuevoPrecio, setNuevoPrecio] = useState('');
+  const [nuevoStock, setNuevoStock] = useState('1');
+  const [nuevaCategoria, setNuevaCategoria] = useState('Merch / Álbumes');
+  const [nuevaDesc, setNuevaDesc] = useState('');
+  const [nuevaImagen, setNuevaImagen] = useState('');
+  const [nuevasVariantes, setNuevasVariantes] = useState<VarianteTienda[]>([]);
+  const [varTempNombre, setVarTempNombre] = useState('');
+  const [varTempStock, setVarTempStock] = useState('1');
+  const [varTempPrecio, setVarTempPrecio] = useState('');
+  const [varTempImagen, setVarTempImagen] = useState('');
+
+  // Edición de producto
+  const [editId, setEditId] = useState<number | null>(null);
+  const [editNombre, setEditNombre] = useState('');
+  const [editPrecio, setEditPrecio] = useState('');
+  const [editStock, setEditStock] = useState('0');
+  const [editCategoria, setEditCategoria] = useState('');
+  const [editDesc, setEditDesc] = useState('');
+  const [editImagen, setEditImagen] = useState('');
+  const [editVariantes, setEditVariantes] = useState<VarianteTienda[]>([]);
+
+  // Pedido manual WhatsApp
+  const [mostrarManual, setMostrarManual] = useState(false);
+  const [manualProdId, setManualProdId] = useState('');
+  const [manualVariante, setManualVariante] = useState('');
+  const [manualCantidad, setManualCantidad] = useState('1');
+  const [manualEmail, setManualEmail] = useState('');
+  const [busquedaJoiner, setBusquedaJoiner] = useState('');
+  const [nuevoClienteNombre, setNuevoClienteNombre] = useState('');
+  const [nuevoClienteTel, setNuevoClienteTel] = useState('');
 
   const marcarFotoRota = (key: string) => {
     setFotosRotas((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
   };
 
-  const getToken = useCallback(async () => {
-    await firebaseAuth.authStateReady();
-    const token = await firebaseAuth.currentUser?.getIdToken();
-    if (!token) throw new Error('Inicia sesión con tu cuenta administradora.');
-    return token;
-  }, []);
-
-  const load = useCallback(async () => {
-    setBusy(true);
-    setError('');
+  async function cargarDatos() {
+    setLoading(true);
     try {
-      const token = await getToken();
-      const [resProds, resPeds, resPerfiles, resOps] = await Promise.all([
-        fetch('/api/data/tienda_productos?order=%5B%22id%22%2Cfalse%5D', {
-          headers: { Authorization: `Bearer ${token}` },
-          cache: 'no-store',
-        }),
-        fetch('/api/data/pedidos?order=%5B%22id%22%2Cfalse%5D', {
-          headers: { Authorization: `Bearer ${token}` },
-          cache: 'no-store',
-        }),
-        fetch('/api/data/perfiles_joiners', {
-          headers: { Authorization: `Bearer ${token}` },
-          cache: 'no-store',
-        }),
-        fetch('/api/admin/operations?collections=comprobantes_pago&limit=200', {
-          headers: { Authorization: `Bearer ${token}` },
-          cache: 'no-store',
-        }),
-      ]);
+      const { data: { user } } = await supabase.auth.getUser();
+      if (user?.email && user.email.toLowerCase() === correoAdmin.toLowerCase()) {
+        setUsuarioEmail(user.email);
+        const [{ data: prodsData }, { data: pedsData }, { data: perfsData }] = await Promise.all([
+          supabase.from('tienda_productos').select('*').order('id', { ascending: false }),
+          supabase.from('pedidos').select('*').order('id', { ascending: false }),
+          supabase.from('perfiles_joiners').select('*'),
+        ]);
+        if (Array.isArray(prodsData)) setProductos(prodsData);
+        if (Array.isArray(pedsData)) setPedidos(pedsData);
+        if (Array.isArray(perfsData)) setPerfiles(perfsData);
 
-      const jProds = await resProds.json();
-      if (!resProds.ok) throw new Error(jProds.error || 'No se pudo cargar el catálogo.');
-      setItems(Array.isArray(jProds.data) ? jProds.data : []);
-
-      const jPeds = await resPeds.json().catch(() => ({}));
-      const listaPeds = Array.isArray(jPeds.data) ? jPeds.data : [];
-      setPedidosShop(listaPeds.filter((p: any) => String(p.tipo_servicio || '').toUpperCase() === 'SHOP'));
-
-      const jPerfiles = await resPerfiles.json().catch(() => ({}));
-      setPerfilesJoiners(Array.isArray(jPerfiles.data) ? jPerfiles.data : []);
-
-      const jOps = await resOps.json().catch(() => ({}));
-      const listaProofs = Array.isArray(jOps?.data?.comprobantes_pago) ? jOps.data.comprobantes_pago : [];
-      setComprobantesShop(listaProofs.filter((c: any) => ['SHOP', 'MIXTO'].includes(String(c.scope || '').toUpperCase())));
-    } catch (err: any) {
-      setError(err.message || 'No se pudo cargar el catálogo.');
-    } finally {
-      setBusy(false);
-    }
-  }, [getToken]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
-
-  const buscarProductoCatalogo = useCallback(
-    (ped: any) => {
-      const rawProd = limpiarNombrePedidoShop(ped?.producto_nombre || ped?.detalles || '');
-      const baseNom = rawProd.split('[').at(0)?.split('(').at(0)?.trim().toLowerCase() || '';
-      const matchVar = rawProd.match(/\[([^\]]+)\]/);
-      const varNom = matchVar ? String(matchVar.at(1) || '').trim().toLowerCase() : '';
-
-      const prodCat =
-        items.find((it) => String(it.nombre_producto || '').trim().toLowerCase() === baseNom) ||
-        items.find((it) => {
-          const n = String(it.nombre_producto || '').trim().toLowerCase();
-          return n && baseNom && (n.includes(baseNom) || baseNom.includes(n));
-        });
-
-      const varCat = prodCat?.variantes?.find(
-        (v) =>
-          String(v.nombre || '').trim().toLowerCase() === varNom ||
-          (varNom &&
-            String(v.integrante || '').trim().toLowerCase() &&
-            varNom.includes(String(v.integrante || '').trim().toLowerCase()))
-      );
-
-      return { prodCat, varCat, baseNom, varNom };
-    },
-    [items]
-  );
-
-  const obtenerMetaShop = useCallback(
-    (ped: any) => {
-      const { prodCat, varCat } = buscarProductoCatalogo(ped);
-      const foto =
-        (varCat?.imagen && String(varCat.imagen).startsWith('http') ? varCat.imagen : null) ||
-        (prodCat?.imagen_producto && String(prodCat.imagen_producto).startsWith('http') ? prodCat.imagen_producto : null) ||
-        (ped.imagen_producto && String(ped.imagen_producto).startsWith('http') ? ped.imagen_producto : null) ||
-        null;
-
-      return {
-        foto,
-        integrante: varCat?.integrante || prodCat?.integrante || '',
-        era: prodCat?.era || '',
-        version: varCat?.nombre || prodCat?.tipo_pc || ped.detalles || '',
-        grupo: prodCat?.grupo || '',
-      };
-    },
-    [buscarProductoCatalogo]
-  );
-
-  const abrirMiniPerfilShop = async (correoRaw: string, nombreFallback: string, telefonoFallback = '') => {
-    const correo = correoRaw.toLowerCase().trim();
-    const perfil = perfilesJoiners.find(
-      (pf: any) => String(pf.user_email || '').toLowerCase().trim() === correo
-    );
-    setPerfilModalShop({
-      correo,
-      nombre: perfil?.nombre_completo || nombreFallback,
-      telefono: perfil?.telefono || telefonoFallback || '',
-      instagram: perfil?.usuario_red || '',
-      cargando: true,
-      items: [],
-    });
-
-    try {
-      const token = await getToken();
-      const [resGos, resProdsGo, resSegs, resPeds] = await Promise.all([
-        fetch('/api/data/gos', { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' }),
-        fetch('/api/data/productos', { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' }),
-        fetch(`/api/data/seguimiento_claims?filters=${encodeURIComponent(JSON.stringify([['user_email', correo]]))}`, {
-          headers: { Authorization: `Bearer ${token}` },
-          cache: 'no-store',
-        }),
-        fetch(`/api/data/pedidos?filters=${encodeURIComponent(JSON.stringify([['user_email', correo]]))}`, {
-          headers: { Authorization: `Bearer ${token}` },
-          cache: 'no-store',
-        }),
-      ]);
-
-      const gosList = (await resGos.json().catch(() => ({})))?.data || [];
-      const prodsGoList = (await resProdsGo.json().catch(() => ({})))?.data || [];
-      const segsList = (await resSegs.json().catch(() => ({})))?.data || [];
-      const pedsList = (await resPeds.json().catch(() => ({})))?.data || [];
-
-      const mapaSeg: Record<string, any> = {};
-      segsList.forEach((s: any) => {
-        if (s?.claim_key) mapaSeg[s.claim_key] = s;
-      });
-
-      const itemsCompletos: any[] = [];
-      prodsGoList.forEach((p: any) => {
-        const claims = p?.claims_integrantes || {};
-        const goInfo = gosList.find((g: any) => Number(g.id) === Number(p.go_id));
-        const goTitulo = goInfo?.title || 'Group Order';
-        const goEstado = goInfo?.estado_logistica || 'Esperando cierre';
-
-        Object.entries(claims).forEach(([slot, rawClaim]: [string, any]) => {
-          if (!rawClaim) return;
-          let qty = 0;
-          if (typeof rawClaim === 'string' && rawClaim.toLowerCase().trim() === correo) qty = 1;
-          else if (typeof rawClaim === 'object') {
-            const fk = Object.keys(rawClaim).find((m) => m.toLowerCase().trim() === correo);
-            if (fk) qty = Number(rawClaim[fk] || 0);
-          }
-          if (qty > 0) {
-            const claimKey = `${p.id}-${slot}`;
-            const seg = mapaSeg[claimKey];
-            const total = Number(p.precio || 0) * qty;
-            const abonado = seg?.estado_pago === 'Pagado' ? total : Number(seg?.monto_abonado || 0);
-            itemsCompletos.push({
-              origen: 'GO',
-              grupoTitulo: goTitulo,
-              productoNombre: p.nombre_producto || 'Artículo GO',
-              slot,
-              cantidad: qty,
-              total,
-              abonado,
-              estadoPago: seg?.estado_pago || (abonado >= total && total > 0 ? 'Pagado' : 'Sin pagar'),
-              estadoLogistica: goEstado,
-              imagenUrl: p.imagen_producto || goInfo?.imagen_general || null,
+        try {
+          await firebaseAuth.authStateReady();
+          const token = await firebaseAuth.currentUser?.getIdToken();
+          if (token) {
+            const res = await fetch('/api/admin/operations?collections=comprobantes_pago&limit=200', {
+              headers: { Authorization: `Bearer ${token}` },
+              cache: 'no-store',
             });
-          }
-        });
-      });
-
-      pedsList.forEach((ped: any) => {
-        if (ped.estado_confirmacion === 'Cancelado') return;
-        const total = Number(ped.total_pagar || 0);
-        const abonado = ped.estado_pago === 'Pagado' ? total : Number(ped.monto_abonado || 0);
-        const meta = obtenerMetaShop(ped);
-        const detallesTexto = [
-          meta.integrante && `🎤 ${meta.integrante}`,
-          meta.era && `💿 ${meta.era}`,
-          meta.version && `✨ ${meta.version}`,
-        ]
-          .filter(Boolean)
-          .join(' · ');
-        itemsCompletos.push({
-          origen: 'SHOP',
-          grupoTitulo: meta.grupo ? `Shop · ${meta.grupo}` : 'Tienda / Shop',
-          productoNombre: ped.producto_nombre || ped.detalles || 'Artículo Tienda',
-          slot: detallesTexto || ped.estado_envio || 'En bodega',
-          cantidad: 1,
-          total,
-          abonado,
-          estadoPago: ped.estado_pago || (abonado >= total && total > 0 ? 'Pagado' : 'Sin pagar'),
-          estadoLogistica: ped.estado_envio || 'En bodega',
-          imagenUrl: meta.foto,
-        });
-      });
-
-      setPerfilModalShop((prev) =>
-        prev && prev.correo === correo ? { ...prev, cargando: false, items: itemsCompletos } : prev
-      );
-    } catch {
-      setPerfilModalShop((prev) => (prev ? { ...prev, cargando: false } : null));
-    }
-  };
-
-  const groups = useMemo(
-    () =>
-      Array.from(
-        new Set(items.map((item) => item.grupo?.trim()).filter(Boolean) as string[])
-      ).sort(),
-    [items]
-  );
-
-  const filteredItems = useMemo(() => {
-    const term = search.trim().toLowerCase();
-    return items.filter((item) => {
-      const variantsText = (item.variantes || [])
-        .map((v) => `${v.nombre || ''} ${v.integrante || ''}`)
-        .join(' ');
-      const matchesSearch =
-        !term ||
-        [
-          item.nombre_producto,
-          item.grupo,
-          item.integrante,
-          item.era,
-          item.categoria,
-          item.tipo_pc,
-          variantsText,
-        ]
-          .filter(Boolean)
-          .some((value) => String(value).toLowerCase().includes(term));
-
-      const matchesGroup = groupFilter === 'TODOS' || item.grupo === groupFilter;
-      const stock = Number(item.cantidad_disponible || 0);
-      const matchesStock =
-        stockFilter === 'TODOS' ||
-        (stockFilter === 'DISPONIBLE' && stock > 0) ||
-        (stockFilter === 'AGOTADO' && stock <= 0);
-
-      return matchesSearch && matchesGroup && matchesStock;
-    });
-  }, [items, search, groupFilter, stockFilter]);
-
-  const totalStock = items.reduce(
-    (total, item) => total + Math.max(0, Number(item.cantidad_disponible || 0)),
-    0
-  );
-
-  const openNew = () => {
-    setEditing(null);
-    setForm(emptyForm);
-    setVariants([]);
-    setShowForm(true);
-    setError('');
-    setNotice('');
-  };
-
-  const openEdit = (item: ShopProduct) => {
-    setEditing(item);
-    setForm({
-      nombre_producto: item.nombre_producto || '',
-      grupo: item.grupo || '',
-      integrante: item.integrante || '',
-      precio: String(item.precio ?? 0),
-      cantidad_disponible: String(item.cantidad_disponible ?? 0),
-      categoria: item.categoria || '',
-      era: item.era || '',
-      tipo_pc: item.tipo_pc || '',
-      descripcion: item.descripcion || '',
-      destacado: Boolean(item.destacado),
-      imagen_producto: item.imagen_producto || '',
-    });
-    setVariants(
-      (item.variantes || []).map((variant) => ({
-        nombre: variant.nombre || '',
-        integrante: variant.integrante || '',
-        precio: String(variant.precio ?? 0),
-        stock: String(variant.stock ?? 0),
-        imagen: variant.imagen || '',
-      }))
-    );
-    setShowForm(true);
-    setError('');
-    setNotice('');
-  };
-
-  const addVariant = () => {
-    setVariants((current) => [
-      ...current,
-      {
-        nombre: '',
-        integrante: '',
-        precio: '0',
-        stock: '1',
-        imagen: '',
-      },
-    ]);
-  };
-
-  const updateVariant = (index: number, field: keyof EditableVariant, value: string) => {
-    setVariants((current) =>
-      current.map((variant, i) => (i === index ? { ...variant, [field]: value } : variant))
-    );
-  };
-
-  const removeVariant = (index: number) => {
-    setVariants((current) => current.filter((_, i) => i !== index));
-  };
-
-  const comprimirFotoShop = async (file: File): Promise<File> => {
-    if (!file.type.startsWith('image/') || file.type === 'image/gif') return file;
-    try {
-      const bmp = await createImageBitmap(file);
-      const scale = Math.min(1, 1400 / Math.max(bmp.width, bmp.height));
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.round(bmp.width * scale));
-      canvas.height = Math.max(1, Math.round(bmp.height * scale));
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return file;
-      ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
-      bmp.close();
-      const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/webp', 0.82));
-      if (blob) return new File([blob], 'shop.webp', { type: 'image/webp' });
-      return file;
-    } catch {
-      return file;
-    }
-  };
-
-  const uploadCover = async (file: File) => {
-    setSaving(true);
-    setError('');
-    setNotice('');
-    try {
-      const token = await getToken();
-      const optimizada = await comprimirFotoShop(file);
-      const data = new FormData();
-      data.append('file', optimizada);
-      data.append('folder', 'shop');
-
-      const response = await fetch('/api/media/upload', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-        body: data,
-      });
-      const result = await response.json();
-      if (!response.ok || !result.secure_url) {
-        throw new Error(result.error || 'No se pudo subir la imagen.');
-      }
-      setForm((current) => ({ ...current, imagen_producto: result.secure_url }));
-      setNotice('✅ ¡Foto subida! Ahora dale clic abajo a "Guardar cambios" ♡');
-    } catch (error: any) {
-      setError(error.message || 'No se pudo subir la portada.');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const uploadVariantImage = async (index: number, file: File) => {
-    setSaving(true);
-    setError('');
-    setNotice('');
-    try {
-      const token = await getToken();
-      const optimizada = await comprimirFotoShop(file);
-      const data = new FormData();
-      data.append('file', optimizada);
-      data.append('folder', 'shop');
-
-      const response = await fetch('/api/media/upload', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-        body: data,
-      });
-      const result = await response.json();
-      if (!response.ok || !result.secure_url) {
-        throw new Error(result.error || 'No se pudo subir la imagen.');
-      }
-      setVariants((current) =>
-        current.map((variant, i) => (i === index ? { ...variant, imagen: result.secure_url } : variant))
-      );
-      setNotice('¡Foto de PC subida correctamente! ♡');
-    } catch (error: any) {
-      setError(error.message || 'No se pudo subir la foto de la variante.');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const saveProduct = async () => {
-    if (!form.nombre_producto.trim()) {
-      setError('Escribe el nombre del producto o set.');
-      return;
-    }
-    if (!form.grupo.trim()) {
-      setError('Indica el grupo del producto.');
-      return;
-    }
-    const price = Number(form.precio);
-    const stock = Number(form.cantidad_disponible);
-    if (!Number.isFinite(price) || price < 0) {
-      setError('El precio debe ser un número válido.');
-      return;
-    }
-    if (!Number.isInteger(stock) || stock < 0) {
-      setError('El stock debe ser un número entero igual o mayor que cero.');
-      return;
-    }
-    for (const variant of variants) {
-      const variantPrice = Number(variant.precio);
-      const variantStock = Number(variant.stock);
-      if (!variant.nombre.trim()) {
-        setError('Todas las PCs / variantes deben tener un nombre.');
-        return;
-      }
-      if (!Number.isFinite(variantPrice) || variantPrice < 0) {
-        setError('Revisa el precio de las PCs del set.');
-        return;
-      }
-      if (!Number.isInteger(variantStock) || variantStock < 0) {
-        setError('El stock de cada PC debe ser un número entero igual o mayor que cero.');
-        return;
-      }
-    }
-
-    setSaving(true);
-    setError('');
-    setNotice('');
-    try {
-      const token = await getToken();
-      const variantesLimpias = variants.map((variant) => ({
-        nombre: variant.nombre.trim(),
-        integrante: variant.integrante.trim() || null,
-        precio: Number(variant.precio),
-        stock: Number(variant.stock),
-        imagen: variant.imagen.trim() || null,
-      }));
-
-      const tieneVariantes = variantesLimpias.length > 0;
-      const integrantesSet = Array.from(
-        new Set(variantesLimpias.map((v) => v.integrante).filter(Boolean) as string[])
-      ).join(', ');
-      const precioFinal = tieneVariantes
-        ? Math.min(...variantesLimpias.map((v) => v.precio))
-        : price;
-      const stockFinal = tieneVariantes
-        ? variantesLimpias.reduce((acc, v) => acc + v.stock, 0)
-        : stock;
-
-      const values = {
-        nombre_producto: form.nombre_producto.trim(),
-        grupo: form.grupo.trim(),
-        due_date: form.grupo.trim().toLowerCase(),
-        integrante: form.integrante.trim() || integrantesSet || null,
-        precio: precioFinal,
-        cantidad_disponible: stockFinal,
-        estado_pago: stockFinal > 0 ? 'INSTOCK' : 'SOLD OUT',
-        categoria: form.categoria.trim() || null,
-        era: form.era.trim() || null,
-        tipo_pc: form.tipo_pc.trim() || null,
-        descripcion: form.descripcion.trim() || null,
-        destacado: form.destacado,
-        imagen_producto: form.imagen_producto.trim() || null,
-        variantes: variantesLimpias,
-      };
-
-      const isEditing = Boolean(editing);
-      let response = await fetch('/api/data/tienda_productos', {
-        method: isEditing ? 'PATCH' : 'POST',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify(
-          isEditing
-            ? { filters: [['id', editing!.id]], values }
-            : { records: [{ ...values, fotos_extra: [] }] }
-        ),
-      });
-      let result = await response.json();
-      if (isEditing && response.ok && result.data?.count === 0) {
-        response = await fetch('/api/data/tienda_productos', {
-          method: 'PATCH',
-          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ filters: [['__id', String(editing!.id)]], values }),
-        });
-        result = await response.json();
-      }
-      if (!response.ok) throw new Error(result.error || 'No se pudo guardar el producto.');
-
-      setShowForm(false);
-      setEditing(null);
-      setForm(emptyForm);
-      setNotice(isEditing ? 'Producto actualizado correctamente.' : 'Producto agregado al catálogo.');
-      await load();
-    } catch (err: any) {
-      setError(err.message || 'No se pudo guardar el producto.');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const deleteProduct = async (item: ShopProduct) => {
-    if (!window.confirm(`¿Eliminar "${item.nombre_producto || 'este producto'}" del catálogo?`)) return;
-    setSaving(true);
-    try {
-      const token = await getToken();
-      const response = await fetch('/api/data/tienda_productos', {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ filters: [['id', item.id]] }),
-      });
-      if (!response.ok) throw new Error('No se pudo eliminar el producto.');
-      setNotice('Producto eliminado del catálogo.');
-      await load();
-    } catch (err: any) {
-      setError(err.message || 'No se pudo eliminar.');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const quitarPedidoShop = async (ped: any, nombreCliente: string, devolverStock: boolean) => {
-    const msg = devolverStock
-      ? `¿Quitar "${ped.producto_nombre || 'este artículo'}" de ${nombreCliente} y DEVOLVER +1 al stock?`
-      : `¿Eliminar el duplicado "${ped.producto_nombre || 'este artículo'}" de ${nombreCliente} SIN sumar stock (mantener agotado)?`;
-    if (!window.confirm(msg)) return;
-    setSaving(true);
-    setError('');
-    try {
-      const token = await getToken();
-      let resDel = await fetch('/api/data/pedidos', {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ filters: [['id', ped.id]] }),
-      });
-      const jsonDel = await resDel.json().catch(() => ({}));
-      if (resDel.ok && jsonDel?.data?.count === 0) {
-        resDel = await fetch('/api/data/pedidos', {
-          method: 'DELETE',
-          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ filters: [['__id', String(ped.id)]] }),
-        });
-      }
-      if (!resDel.ok) throw new Error('No se pudo quitar el pedido.');
-
-      if (devolverStock) {
-        const matchCant = limpiarNombrePedidoShop(ped.producto_nombre || '').match(/^(\d+)x\s*/i);
-        const cantDevuelta = matchCant ? Math.max(1, Number(matchCant[1])) : 1;
-        const { prodCat, varCat } = buscarProductoCatalogo(ped);
-
-        if (prodCat) {
-          const vars = Array.isArray(prodCat.variantes) ? [...prodCat.variantes] : [];
-          let nuevoStockTotal = Number(prodCat.cantidad_disponible || 0) + cantDevuelta;
-          if (vars.length > 0 && varCat) {
-            const idxV = vars.findIndex((v) => v === varCat);
-            if (idxV >= 0) {
-              vars[idxV] = { ...vars[idxV], stock: Number(vars[idxV].stock || 0) + cantDevuelta };
-              nuevoStockTotal = vars.reduce((s, v) => s + Math.max(0, Number(v.stock || 0)), 0);
+            const json = await res.json();
+            if (res.ok && Array.isArray(json?.data?.comprobantes_pago)) {
+              setComprobantes(json.data.comprobantes_pago);
             }
           }
-          await fetch('/api/data/tienda_productos', {
-            method: 'PATCH',
-            headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              filters: [['id', prodCat.id]],
-              values: {
-                cantidad_disponible: nuevoStockTotal,
-                estado_pago: nuevoStockTotal > 0 ? 'INSTOCK' : 'SOLD OUT',
-                ...(vars.length > 0 ? { variantes: vars } : {}),
-              },
-            }),
-          });
-        }
+        } catch {}
+      }
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    cargarDatos();
+  }, []);
+
+  async function subirImagenCloudinary(
+    e: React.ChangeEvent<HTMLInputElement>,
+    destino: 'nuevo' | 'nuevo-var' | 'edit' | 'edit-var',
+    varIdx?: number
+  ) {
+    const input = e.currentTarget;
+    const file = Array.from(input.files || []).at(0);
+    if (!file) return;
+    setSubiendoImagen(true);
+    try {
+      await firebaseAuth.authStateReady();
+      const token = await firebaseAuth.currentUser?.getIdToken();
+      if (!token) throw new Error('Tu sesión ha expirado.');
+
+      const optimizada = await optimizarImagenParaSubida(file);
+      const formData = new FormData();
+      formData.append('file', optimizada);
+      formData.append('folder', 'tienda');
+
+      const res = await fetch('/api/media/upload', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: formData,
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.secure_url) {
+        throw new Error(data?.error || 'No se pudo subir la imagen.');
       }
 
-      setNotice(
-        devolverStock
-          ? `✅ Se quitó "${ped.producto_nombre}" y se devolvió el stock.`
-          : `✅ Duplicado "${ped.producto_nombre}" eliminado sin sumar stock.`
-      );
-      await load();
+      const url = String(data.secure_url);
+      if (destino === 'nuevo') setNuevaImagen(url);
+      else if (destino === 'nuevo-var') setVarTempImagen(url);
+      else if (destino === 'edit') setEditImagen(url);
+      else if (destino === 'edit-var' && typeof varIdx === 'number') {
+        setEditVariantes((prev) => prev.map((v, i) => (i === varIdx ? { ...v, imagen: url } : v)));
+      }
+      alert('✅ Imagen subida correctamente.');
     } catch (err: any) {
-      setError(err?.message || 'Error al quitar el pedido.');
+      alert('Error al subir imagen: ' + (err?.message || 'Error inesperado.'));
     } finally {
-      setSaving(false);
+      setSubiendoImagen(false);
+      input.value = '';
     }
-  };
+  }
 
-  const verComprobanteShop = async (proofId: string) => {
+  function agregarVarianteANuevo() {
+    if (!varTempNombre.trim()) return alert('Escribe el nombre de la variante.');
+    const stockNum = Math.max(0, Number(varTempStock || 0));
+    const precioNum = varTempPrecio.trim() ? Number(varTempPrecio) : undefined;
+    setNuevasVariantes((prev) => [
+      ...prev,
+      {
+        nombre: varTempNombre.trim(),
+        stock: stockNum,
+        ...(precioNum !== undefined && !isNaN(precioNum) ? { precio: precioNum } : {}),
+        ...(varTempImagen ? { imagen: varTempImagen } : {}),
+      },
+    ]);
+    setVarTempNombre('');
+    setVarTempStock('1');
+    setVarTempPrecio('');
+    setVarTempImagen('');
+  }
+
+  async function handleCrearProducto(e: React.FormEvent) {
+    e.preventDefault();
+    if (!nuevoNombre.trim() || !nuevoPrecio) return alert('Completa nombre y precio.');
+    setGuardando(true);
     try {
-      const token = await getToken();
+      const stockTotal =
+        nuevasVariantes.length > 0
+          ? nuevasVariantes.reduce((acc, v) => acc + Number(v.stock || 0), 0)
+          : Math.max(0, Number(nuevoStock || 0));
+
+      const { error } = await supabase.from('tienda_productos').insert([
+        {
+          nombre_producto: nuevoNombre.trim().toUpperCase(),
+          precio: Number(nuevoPrecio),
+          stock: stockTotal,
+          categoria: nuevaCategoria.trim() || 'General',
+          descripcion: nuevaDesc.trim() || null,
+          imagen_producto: nuevaImagen || null,
+          variantes: nuevasVariantes.length > 0 ? nuevasVariantes : null,
+          status: 'OPEN',
+        },
+      ]);
+      if (error) throw new Error(error.message);
+
+      alert('✅ ¡Producto publicado en la Tienda!');
+      setNuevoNombre('');
+      setNuevoPrecio('');
+      setNuevoStock('1');
+      setNuevaDesc('');
+      setNuevaImagen('');
+      setNuevasVariantes([]);
+      setTab('productos');
+      await cargarDatos();
+    } catch (err: any) {
+      alert('No se pudo publicar: ' + (err?.message || 'Error desconocido.'));
+    } finally {
+      setGuardando(false);
+    }
+  }
+
+  function iniciarEdicion(prod: ProductoTiendaAdmin) {
+    setEditId(prod.id);
+    setEditNombre(prod.nombre_producto);
+    setEditPrecio(String(prod.precio));
+    setEditStock(String(prod.stock ?? 0));
+    setEditCategoria(prod.categoria || '');
+    setEditDesc(prod.descripcion || '');
+    setEditImagen(prod.imagen_producto || '');
+    setEditVariantes(Array.isArray(prod.variantes) ? prod.variantes.map((v) => ({ ...v })) : []);
+  }
+
+  async function guardarEdicion(prodId: number) {
+    const precioNum = Number(editPrecio);
+    if (!editNombre.trim() || isNaN(precioNum) || precioNum < 0) {
+      return alert('Revisa el nombre y el precio.');
+    }
+    setGuardando(true);
+    try {
+      await firebaseAuth.authStateReady();
+      const token = await firebaseAuth.currentUser?.getIdToken();
+      if (!token) throw new Error('Tu sesión ha expirado.');
+
+      const variantesLimpias = editVariantes
+        .filter((v) => v.nombre.trim())
+        .map((v) => ({
+          nombre: v.nombre.trim(),
+          stock: Math.max(0, Number(v.stock || 0)),
+          ...(v.precio !== undefined && v.precio !== null && !isNaN(Number(v.precio))
+            ? { precio: Number(v.precio) }
+            : {}),
+          ...(v.imagen ? { imagen: v.imagen } : {}),
+        }));
+
+      const stockCalculado =
+        variantesLimpias.length > 0
+          ? variantesLimpias.reduce((s, v) => s + v.stock, 0)
+          : Math.max(0, Number(editStock || 0));
+
+      const res = await fetch('/api/data/tienda_productos', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          filters: [['id', prodId]],
+          values: {
+            nombre_producto: editNombre.trim().toUpperCase(),
+            precio: precioNum,
+            stock: stockCalculado,
+            categoria: editCategoria.trim() || 'General',
+            descripcion: editDesc.trim() || null,
+            imagen_producto: editImagen || null,
+            variantes: variantesLimpias.length > 0 ? variantesLimpias : null,
+          },
+        }),
+      });
+      if (!res.ok) throw new Error('No se pudo actualizar el producto.');
+
+      setEditId(null);
+      alert('✅ Producto actualizado.');
+      await cargarDatos();
+    } catch (err: any) {
+      alert('Error al guardar: ' + (err?.message || 'Error inesperado.'));
+    } finally {
+      setGuardando(false);
+    }
+  }
+
+  async function toggleVisibilidadProducto(prod: ProductoTiendaAdmin) {
+    const nuevoStatus = prod.status === 'HIDDEN' ? 'OPEN' : 'HIDDEN';
+    await supabase.from('tienda_productos').update({ status: nuevoStatus }).eq('id', prod.id);
+    setProductos((prev) => prev.map((p) => (p.id === prod.id ? { ...p, status: nuevoStatus } : p)));
+  }
+
+  async function eliminarProducto(prodId: number) {
+    if (!confirm('⚠️ ¿Eliminar este producto de la tienda?')) return;
+    await supabase.from('tienda_productos').delete().eq('id', prodId);
+    await cargarDatos();
+  }
+
+  async function registrarPedidoManual(e: React.FormEvent) {
+    e.preventDefault();
+    const prod = productos.find((p) => String(p.id) === manualProdId);
+    if (!prod) return alert('Selecciona un producto.');
+    const cant = Math.max(1, Number(manualCantidad || 1));
+
+    let emailFinal = manualEmail.toLowerCase().trim();
+    if (!emailFinal && nuevoClienteNombre.trim() && nuevoClienteTel.trim()) {
+      const telLimpio = nuevoClienteTel.replace(/\D/g, '');
+      if (telLimpio.length < 7) return alert('Ingresa un número de teléfono válido.');
+      const existente = perfiles.find((pf) =>
+        String(pf.telefono || '').replace(/\D/g, '').endsWith(telLimpio.slice(-9))
+      );
+      if (existente?.user_email) {
+        emailFinal = String(existente.user_email).toLowerCase().trim();
+      } else {
+        emailFinal = `wsp-${telLimpio}@hyuneatelier.local`;
+        const perfilNuevo = {
+          user_email: emailFinal,
+          nombre_completo: nuevoClienteNombre.trim(),
+          telefono: nuevoClienteTel.trim(),
+        };
+        await supabase.from('perfiles_joiners').upsert(perfilNuevo, { onConflict: 'user_email' });
+        setPerfiles((prev) => [...prev, perfilNuevo]);
+      }
+    }
+
+    if (!emailFinal) return alert('Selecciona una clienta o escribe su Nombre y Teléfono.');
+
+    setGuardando(true);
+    try {
+      const vars = Array.isArray(prod.variantes) ? [...prod.variantes] : [];
+      const varObj = vars.find((v) => v.nombre === manualVariante);
+      const precioUnit = varObj?.precio !== undefined ? Number(varObj.precio) : Number(prod.precio || 0);
+      const total = precioUnit * cant;
+      const detalleTexto = `${cant}x ${prod.nombre_producto}${manualVariante ? ` [${manualVariante}]` : ''}`;
+
+      const { error } = await supabase.from('pedidos').insert([
+        {
+          user_email: emailFinal,
+          producto_nombre: prod.nombre_producto,
+          detalles: detalleTexto,
+          total_pagar: total,
+          monto_abonado: 0,
+          estado_confirmacion: 'Confirmado',
+          estado_pago: 'Sin pagar',
+          estado_envio: 'En bodega',
+          imagen_producto: varObj?.imagen || prod.imagen_producto || null,
+        },
+      ]);
+      if (error) throw new Error(error.message);
+
+      if (vars.length > 0 && manualVariante) {
+        const varsActualizadas = vars.map((v) =>
+          v.nombre === manualVariante ? { ...v, stock: Math.max(0, Number(v.stock || 0) - cant) } : v
+        );
+        const nuevoStockTotal = varsActualizadas.reduce((s, v) => s + Number(v.stock || 0), 0);
+        await supabase
+          .from('tienda_productos')
+          .update({ variantes: varsActualizadas, stock: nuevoStockTotal })
+          .eq('id', prod.id);
+      } else {
+        await supabase
+          .from('tienda_productos')
+          .update({ stock: Math.max(0, Number(prod.stock || 0) - cant) })
+          .eq('id', prod.id);
+      }
+
+      alert('✅ Pedido de tienda registrado.');
+      setMostrarManual(false);
+      setManualProdId('');
+      setManualVariante('');
+      setManualCantidad('1');
+      setManualEmail('');
+      setNuevoClienteNombre('');
+      setNuevoClienteTel('');
+      await cargarDatos();
+    } catch (err: any) {
+      alert('No se pudo registrar el pedido: ' + (err?.message || 'Error inesperado.'));
+    } finally {
+      setGuardando(false);
+    }
+  }
+
+  async function actualizarPedidoShop(pedId: number, cambios: Partial<PedidoTiendaAdmin>) {
+    await supabase.from('pedidos').update(cambios).eq('id', pedId);
+    setPedidos((prev) => prev.map((p) => (p.id === pedId ? { ...p, ...cambios } : p)));
+  }
+
+  async function eliminarPedidoShop(pedId: number) {
+    if (!confirm('⚠️ ¿Eliminar este pedido de la tienda?')) return;
+    await supabase.from('pedidos').delete().eq('id', pedId);
+    setPedidos((prev) => prev.filter((p) => p.id !== pedId));
+  }
+
+  async function verArchivoComprobante(proofId: string) {
+    try {
+      await firebaseAuth.authStateReady();
+      const token = await firebaseAuth.currentUser?.getIdToken();
+      if (!token) throw new Error('Inicia sesión nuevamente.');
       const res = await fetch(`/api/proofs?id=${encodeURIComponent(proofId)}`, {
         headers: { Authorization: `Bearer ${token}` },
         cache: 'no-store',
@@ -724,550 +461,737 @@ export default function ShopAdmin() {
       if (!res.ok || !json?.url) throw new Error(json?.error || 'No se pudo abrir el comprobante.');
       window.open(json.url, '_blank', 'noopener,noreferrer');
     } catch (err: any) {
-      alert(err?.message || 'Error al abrir comprobante.');
+      alert(err?.message || 'No se pudo abrir el comprobante.');
     }
-  };
+  }
 
-  const aprobarComprobanteShop = async (proofId: string, status: 'Verificado' | 'Rechazado') => {
-    setRevisandoProofId(proofId);
+  async function revisarComprobante(proofId: string, status: 'Verificado' | 'Rechazado') {
     try {
-      const token = await getToken();
+      await firebaseAuth.authStateReady();
+      const token = await firebaseAuth.currentUser?.getIdToken();
+      if (!token) throw new Error('Inicia sesión nuevamente.');
       const res = await fetch('/api/proofs', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({ id: proofId, status }),
       });
-      if (!res.ok) throw new Error('No se pudo actualizar el comprobante.');
-      await load();
-      alert(status === 'Verificado' ? '✅ ¡Comprobante verificado y pago acreditado!' : '❌ Comprobante rechazado.');
+      const json = await res.json();
+      if (!res.ok) throw new Error(json?.error || 'Error al actualizar.');
+      setComprobantes((prev) => prev.map((c) => (c.id === proofId ? { ...c, status } : c)));
+      await cargarDatos();
     } catch (err: any) {
-      alert(err?.message || 'Error al revisar comprobante.');
-    } finally {
-      setRevisandoProofId(null);
+      alert(err?.message || 'No se pudo revisar el comprobante.');
     }
-  };
+  }
 
-  const pedidosActivosShop = pedidosShop.filter((ped) => ped.estado_confirmacion !== 'Cancelado');
-  const productosConPedidos = new Set(
-    pedidosActivosShop
-      .map((ped) => {
-        const raw = limpiarNombrePedidoShop(ped.producto_nombre || '');
-        return raw.split('[')[0]?.split('(')[0]?.trim().toLowerCase() || '';
-      })
-      .filter(Boolean)
-  ).size;
-  const pedidosPagadosShop = pedidosActivosShop.filter((ped) => ped.estado_pago === 'Pagado').length;
-  const pedidosPorEntregar = pedidosActivosShop.filter(
-    (ped) => !['Enviado', 'Entregado'].includes(String(ped.estado_envio || '').trim())
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-[#fff8fb] flex items-center justify-center text-sm font-bold text-pink-700">
+        🛍️ Cargando inventario de Tienda...
+      </div>
+    );
+  }
+
+  if (usuarioEmail.toLowerCase() !== correoAdmin.toLowerCase()) {
+    return (
+      <div className="min-h-screen bg-[#fff8fb] flex items-center justify-center p-6">
+        <div className="w-full max-w-md rounded-3xl border border-pink-100 bg-white p-8 text-center shadow-sm">
+          <div className="text-4xl mb-3">🔒</div>
+          <h1 className="text-xl font-black text-zinc-900">Área privada</h1>
+          <Link href="/mi-escritorio" className="inline-flex mt-5 rounded-xl bg-pink-600 px-5 py-2.5 text-xs font-bold text-white">
+            Volver a Mi escritorio
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  const productosFiltrados = productos.filter((p) =>
+    !busquedaProd.trim() ||
+    p.nombre_producto.toLowerCase().includes(busquedaProd.toLowerCase().trim()) ||
+    String(p.categoria || '').toLowerCase().includes(busquedaProd.toLowerCase().trim())
   );
 
+  const prodManualObj = productos.find((p) => String(p.id) === manualProdId);
+  const variantesManual = Array.isArray(prodManualObj?.variantes) ? prodManualObj.variantes : [];
+
   return (
-    <main className="min-h-screen bg-[#fff9fc] px-3 py-4 pb-24 text-[#594653] sm:px-6 sm:py-6 lg:px-9">
-      <div className="mx-auto max-w-[1450px] space-y-4 sm:space-y-6">
-        <header className="flex flex-col items-stretch justify-between gap-4 rounded-[24px] border border-[#f0e3eb] bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:rounded-[28px] sm:p-7">
-          <div>
-            <p className="text-[10px] font-black uppercase tracking-[.22em] text-[#bd83a0]">Hyuneatelier · administración</p>
-            <h1 className="mt-1 text-2xl font-black sm:text-3xl">Hyuneatelier Shop 🛍️</h1>
-            <p className="mt-1 text-sm text-[#93818d]">Catálogo visual, sets de photocards por PC individual y pedidos de tienda.</p>
+    <div className="min-h-screen bg-[linear-gradient(135deg,#fff4f8_0%,#f7f5ff_45%,#f1fbf7_100%)] font-sans text-[#514653] pb-16">
+      <header className="sticky top-0 z-30 border-b border-[#f4dce8] bg-white/95 backdrop-blur px-3 sm:px-6 py-2.5">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Link href="/admin" className="rounded-xl bg-pink-100 px-2.5 py-1.5 text-xs font-black text-pink-800">
+              👑 Admin
+            </Link>
+            <span className="text-xs font-black text-zinc-800">Gestión de Tienda / Shop</span>
           </div>
-
-          <div className="grid grid-cols-3 gap-2 sm:flex sm:flex-wrap">
-            <Link href="/admin" className="rounded-xl border border-[#efdfE8] px-2 py-3 text-center text-xs font-bold sm:px-4 sm:py-2.5 sm:text-sm">← Dashboard</Link>
-            <Link href="/shop" target="_blank" className="rounded-xl border border-[#efdfE8] px-2 py-3 text-center text-xs font-bold text-[#a4567d] sm:px-4 sm:py-2.5 sm:text-sm">Ver tienda ↗</Link>
-            <button onClick={load} disabled={busy || saving} className="rounded-xl bg-[#f8e8f0] px-2 py-3 text-center text-xs font-bold text-[#a4567d] disabled:opacity-50 sm:px-4 sm:py-2.5 sm:text-sm">↻ Actualizar</button>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Link href="/shop" className="rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-[11px] font-extrabold text-indigo-700">
+              🛍️ Ver Tienda
+            </Link>
+            <Link href="/admin/gos" className="rounded-xl border border-pink-200 bg-pink-50 px-2.5 py-1.5 text-[11px] font-extrabold text-pink-700">
+              🧸 GOs
+            </Link>
+            <Link href="/admin/centro" className="rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-extrabold text-emerald-700">
+              💳 Pagos
+            </Link>
           </div>
-        </header>
-
-        <div className="grid grid-cols-2 gap-2 sm:max-w-md">
+        </div>
+        <div className="mx-auto max-w-6xl grid grid-cols-3 gap-1.5 mt-2.5">
           <button
             type="button"
-            onClick={() => setVistaShop('catalogo')}
-            className={`min-h-12 rounded-2xl px-2 py-3 text-xs font-black transition sm:px-4 sm:text-sm ${vistaShop === 'catalogo' ? 'bg-[#b34c80] text-white shadow-sm' : 'bg-white border border-[#f0e3eb] text-[#8e4e70]'}`}
+            onClick={() => setTab('productos')}
+            className={`py-2 px-2 rounded-xl text-xs font-black transition ${tab === 'productos' ? 'bg-indigo-600 text-white' : 'bg-indigo-50 text-indigo-800'}`}
           >
-            🛍️ Catálogo ({items.length})
+            📦 Catálogo ({productos.length})
           </button>
           <button
             type="button"
-            onClick={() => setVistaShop('pedidos')}
-            className={`min-h-12 rounded-2xl px-2 py-3 text-xs font-black transition sm:px-4 sm:text-sm ${vistaShop === 'pedidos' ? 'bg-[#b34c80] text-white shadow-sm' : 'bg-white border border-[#f0e3eb] text-[#8e4e70]'}`}
+            onClick={() => setTab('nuevo')}
+            className={`py-2 px-2 rounded-xl text-xs font-black transition ${tab === 'nuevo' ? 'bg-indigo-600 text-white' : 'bg-indigo-50 text-indigo-800'}`}
           >
-            📋 Pedidos Shop ({pedidosShop.length})
+            ✨ Nuevo Producto
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('pedidos')}
+            className={`py-2 px-2 rounded-xl text-xs font-black transition ${tab === 'pedidos' ? 'bg-indigo-600 text-white' : 'bg-indigo-50 text-indigo-800'}`}
+          >
+            🧾 Pedidos ({pedidos.length})
           </button>
         </div>
+      </header>
 
-        {vistaShop === 'catalogo' && (
-          <section className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
-            {[
-              { label: 'Productos', value: items.length, icon: '📦', tone: 'bg-white' },
-              { label: 'Con compradores', value: productosConPedidos, icon: '👥', tone: 'bg-[#fff2f8]' },
-              { label: 'Pagados', value: pedidosPagadosShop, icon: '💳', tone: 'bg-[#f0faf4]' },
-              { label: 'Por entregar', value: pedidosPorEntregar.length, icon: '🚚', tone: 'bg-[#f4f3ff]' },
-            ].map((stat) => (
-              <article key={stat.label} className={`${stat.tone} rounded-2xl border border-[#f0e3eb] p-3 sm:rounded-3xl sm:p-4`}>
-                <p className="text-[11px] font-semibold text-[#987f8e]">{stat.icon} {stat.label}</p>
-                <p className="mt-1 text-2xl font-black tabular-nums sm:text-3xl">{stat.value}</p>
-              </article>
-            ))}
-          </section>
-        )}
-
-        {error && <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">{error}</div>}
-        {notice && <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">{notice}</div>}
-
-        {vistaShop === 'catalogo' && (
-          <section className="rounded-[24px] border border-[#f0e3eb] bg-white p-3 sm:rounded-[28px] sm:p-7 space-y-4 sm:space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-xl font-black sm:text-2xl">Tu catálogo visual</h2>
-                <p className="mt-1 text-sm text-[#93818d]">{items.length} publicaciones · {totalStock} unidades disponibles en total.</p>
-              </div>
-              <button onClick={openNew} disabled={saving} className="w-full rounded-2xl bg-[#b34c80] px-5 py-3 text-sm font-black text-white shadow-sm hover:bg-[#9f3e70] sm:w-auto">
-                + Agregar producto / set
+      <main className="mx-auto max-w-6xl px-3 sm:px-6 pt-4 space-y-5">
+        {tab === 'productos' && (
+          <section className="space-y-4">
+            <div className="rounded-3xl border border-[#e6e1f8] bg-white p-4 flex flex-wrap items-center justify-between gap-3">
+              <input
+                type="text"
+                placeholder="🔍 Buscar producto o categoría..."
+                value={busquedaProd}
+                onChange={(e) => setBusquedaProd(e.target.value)}
+                className="border border-zinc-200 rounded-xl px-3.5 py-2.5 text-xs flex-1 min-w-[220px] bg-[#fcfbff]"
+              />
+              <button
+                type="button"
+                onClick={() => setTab('nuevo')}
+                className="rounded-xl bg-indigo-600 text-white px-4 py-2.5 text-xs font-extrabold"
+              >
+                + Publicar artículo
               </button>
             </div>
 
-            <div className="grid gap-3 md:grid-cols-[1fr_220px_190px]">
-              <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar producto, grupo, integrante o PC…" className="min-w-0 rounded-2xl border border-[#eee3eb] bg-[#fffafd] px-4 py-3 text-sm outline-none" />
-              <select value={groupFilter} onChange={(e) => setGroupFilter(e.target.value)} className="rounded-2xl border border-[#eee3eb] bg-white px-4 py-3 text-sm outline-none">
-                <option value="TODOS">Todos los grupos</option>
-                {groups.map((group) => <option key={group} value={group}>{group}</option>)}
-              </select>
-              <select value={stockFilter} onChange={(e) => setStockFilter(e.target.value)} className="rounded-2xl border border-[#eee3eb] bg-white px-4 py-3 text-sm outline-none">
-                <option value="TODOS">Todo el inventario</option>
-                <option value="DISPONIBLE">Con stock</option>
-                <option value="AGOTADO">Agotados</option>
-              </select>
-            </div>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4">
-              {filteredItems.map((item, idx) => {
-                const stock = Number(item.cantidad_disponible || 0);
-                const vars = Array.isArray(item.variantes) ? item.variantes : [];
-                const fotoKey = `cat-${item.id || idx}`;
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {productosFiltrados.map((prod) => {
+                const fotoKey = `shop-prod-${prod.id}`;
+                const vars = Array.isArray(prod.variantes) ? prod.variantes : [];
                 return (
-                  <article key={item.id || idx} className="rounded-3xl border border-[#f0e3eb] bg-[#fffcfd] overflow-hidden flex flex-col justify-between shadow-sm">
-                    <div>
-                      <div className="relative h-60 bg-white border-b border-[#f5eaf0] flex items-center justify-center p-3 sm:h-52">
-                        {item.imagen_producto && !fotosRotas[fotoKey] ? (
+                  <div key={prod.id} className="rounded-3xl border border-[#e6e1f8] bg-white p-4 space-y-3 shadow-xs">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        {prod.imagen_producto && !fotosRotas[fotoKey] ? (
                           <img
-                            src={item.imagen_producto}
-                            alt={item.nombre_producto || ''}
+                            src={prod.imagen_producto}
+                            alt=""
                             onError={() => marcarFotoRota(fotoKey)}
-                            className="max-h-full max-w-full object-contain"
+                            className="w-16 h-16 rounded-2xl object-contain border bg-[#fcfbff] p-1 shrink-0"
                           />
                         ) : (
-                          <span className="text-4xl">🛍️</span>
-                        )}
-                        <span className={`absolute top-3 right-3 rounded-full px-2.5 py-1 text-[10px] font-black ${stock > 0 ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}`}>
-                          {stock > 0 ? `${stock} disp.` : 'AGOTADO'}
-                        </span>
-                      </div>
-
-                      <div className="p-4 space-y-2">
-                        <div className="flex flex-wrap gap-1">
-                          {item.grupo && <span className="rounded-full bg-pink-100 px-2.5 py-0.5 text-[10px] font-black uppercase text-pink-700">{item.grupo}</span>}
-                          {item.integrante && <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-[10px] font-bold text-indigo-700">{item.integrante}</span>}
-                        </div>
-                        <h3 className="text-sm font-black text-zinc-900 line-clamp-2">{item.nombre_producto}</h3>
-                        <p className="text-base font-black text-[#b34c80]">
-                          {vars.length > 0 ? `Desde $${Number(item.precio || 0).toFixed(2)}` : `$${Number(item.precio || 0).toFixed(2)}`} USD
-                        </p>
-
-                        {vars.length > 0 && (
-                          <div className="pt-1 space-y-1">
-                            <p className="text-[10px] font-black uppercase text-zinc-400">PCs del set ({vars.length}):</p>
-                            <div className="flex flex-wrap gap-1">
-                              {vars.map((v, vi) => (
-                                <span key={vi} className={`rounded-lg border px-2 py-0.5 text-[10px] font-bold ${Number(v.stock || 0) > 0 ? 'bg-white border-pink-200 text-zinc-700' : 'bg-zinc-100 border-zinc-200 text-zinc-400 line-through'}`}>
-                                  {v.integrante ? `${v.integrante}: ` : ''}{v.nombre} (${Number(v.precio || 0).toFixed(2)} · x{v.stock})
-                                </span>
-                              ))}
-                            </div>
+                          <div className="w-16 h-16 rounded-2xl bg-indigo-50 border flex items-center justify-center text-2xl shrink-0">
+                            🛍️
                           </div>
                         )}
-                      </div>
-                    </div>
-
-                    {(() => {
-                      const nomProd = String(item.nombre_producto || '').trim().toLowerCase();
-                      const compradores = pedidosActivosShop.filter((ped) => {
-                        const rawP = limpiarNombrePedidoShop(ped.producto_nombre || '');
-                        const baseP = rawP.split('[')[0]?.split('(')[0]?.trim().toLowerCase() || '';
-                        return baseP === nomProd || (nomProd && baseP && (baseP.includes(nomProd) || nomProd.includes(baseP)));
-                      });
-                      return (
-                        <div className="mx-4 mb-3 flex items-center justify-between rounded-xl border border-[#e3efe9] bg-[#f4fbf8] px-3 py-2">
-                          <span className="text-xs font-bold text-[#4c7a65]">👥 {compradores.length} comprador{compradores.length === 1 ? '' : 'es'}</span>
-                          <button type="button" onClick={() => setProductoCompradores(item)} className="text-xs font-extrabold text-[#4c7a65]">Ver detalle ›</button>
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700">
+                              {prod.categoria || 'General'}
+                            </span>
+                            {prod.status === 'HIDDEN' && (
+                              <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-zinc-200 text-zinc-700">
+                                Oculto
+                              </span>
+                            )}
+                          </div>
+                          <h2 className="text-sm font-black text-zinc-900 mt-1 break-words">{prod.nombre_producto}</h2>
+                          <p className="text-xs font-extrabold text-indigo-600">
+                            ${Number(prod.precio).toFixed(2)} USD · Stock: {prod.stock}
+                          </p>
                         </div>
-                      );
-                    })()}
+                      </div>
 
-                    <div className="p-3 pt-0 space-y-2 sm:p-4 sm:pt-0">
-                      <div className="flex gap-2">
-                        <button onClick={() => openEdit(item)} disabled={saving} className="min-h-11 flex-1 rounded-xl bg-[#f8e8f0] hover:bg-[#f0d5e3] py-2.5 text-xs font-black text-[#a4567d]">✏️ Editar</button>
-                        <button onClick={() => deleteProduct(item)} disabled={saving} className="min-h-11 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-bold text-rose-600">🗑️</button>
+                      <div className="flex flex-col gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => (editId === prod.id ? setEditId(null) : iniciarEdicion(prod))}
+                          className="rounded-xl bg-indigo-50 px-2.5 py-1.5 text-[11px] font-extrabold text-indigo-700"
+                        >
+                          {editId === prod.id ? 'Cerrar' : '✏️ Editar'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => toggleVisibilidadProducto(prod)}
+                          className="rounded-xl bg-zinc-100 px-2.5 py-1.5 text-[11px] font-extrabold text-zinc-700"
+                        >
+                          {prod.status === 'HIDDEN' ? '🟢 Mostrar' : '🙈 Ocultar'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => eliminarProducto(prod.id)}
+                          className="rounded-xl bg-rose-50 px-2.5 py-1.5 text-[11px] font-extrabold text-rose-600"
+                        >
+                          🗑️ Borrar
+                        </button>
                       </div>
                     </div>
-                  </article>
+
+                    {vars.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {vars.map((v, idx) => (
+                          <span
+                            key={idx}
+                            className="text-[11px] font-bold bg-[#f8f7ff] border border-indigo-100 rounded-xl px-2.5 py-1 text-zinc-700"
+                          >
+                            {v.nombre}: <strong>{v.stock}</strong>
+                            {v.precio !== undefined ? ` ($${Number(v.precio).toFixed(2)})` : ''}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    {editId === prod.id && (
+                      <div className="rounded-2xl border-2 border-indigo-300 bg-indigo-50/60 p-3.5 space-y-2.5">
+                        <div className="flex items-center gap-3 bg-white p-2 rounded-xl border">
+                          {editImagen ? (
+                            <img src={editImagen} alt="" className="w-12 h-12 rounded-lg object-contain border" />
+                          ) : (
+                            <div className="w-12 h-12 rounded-lg border border-dashed flex items-center justify-center">📸</div>
+                          )}
+                          <label className="flex-1 text-[11px] font-bold text-indigo-700 cursor-pointer">
+                            <span>{subiendoImagen ? 'Subiendo foto...' : '📤 Cambiar foto principal'}</span>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              onChange={(e) => subirImagenCloudinary(e, 'edit')}
+                              className="block w-full text-[10px] mt-1"
+                            />
+                          </label>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2">
+                          <input
+                            type="text"
+                            value={editNombre}
+                            onChange={(e) => setEditNombre(e.target.value)}
+                            placeholder="Nombre"
+                            className="col-span-2 border rounded-xl px-3 py-1.5 text-xs font-bold bg-white"
+                          />
+                          <input
+                            type="number"
+                            step="0.01"
+                            value={editPrecio}
+                            onChange={(e) => setEditPrecio(e.target.value)}
+                            placeholder="Precio"
+                            className="border rounded-xl px-3 py-1.5 text-xs font-bold bg-white"
+                          />
+                          <input
+                            type="number"
+                            min="0"
+                            value={editStock}
+                            onChange={(e) => setEditStock(e.target.value)}
+                            placeholder="Stock"
+                            disabled={editVariantes.length > 0}
+                            className="border rounded-xl px-3 py-1.5 text-xs font-bold bg-white disabled:opacity-50"
+                          />
+                          <input
+                            type="text"
+                            value={editCategoria}
+                            onChange={(e) => setEditCategoria(e.target.value)}
+                            placeholder="Categoría"
+                            className="col-span-2 border rounded-xl px-3 py-1.5 text-xs bg-white"
+                          />
+                        </div>
+
+                        <textarea
+                          rows={2}
+                          value={editDesc}
+                          onChange={(e) => setEditDesc(e.target.value)}
+                          placeholder="Descripción"
+                          className="w-full border rounded-xl px-3 py-1.5 text-xs bg-white"
+                        />
+
+                        <div className="space-y-2 border-t border-indigo-200 pt-2">
+                          <div className="flex justify-between items-center">
+                            <span className="text-[11px] font-black text-indigo-900">Variantes / Opciones</span>
+                            <button
+                              type="button"
+                              onClick={() => setEditVariantes((prev) => [...prev, { nombre: '', stock: 1 }])}
+                              className="text-[11px] font-extrabold text-indigo-700 underline"
+                            >
+                              + Añadir variante
+                            </button>
+                          </div>
+                          {editVariantes.map((v, vIdx) => (
+                            <div key={vIdx} className="grid grid-cols-12 gap-1.5 items-center bg-white p-2 rounded-xl border">
+                              <input
+                                type="text"
+                                placeholder="Opción"
+                                value={v.nombre}
+                                onChange={(e) =>
+                                  setEditVariantes((prev) =>
+                                    prev.map((item, i) => (i === vIdx ? { ...item, nombre: e.target.value } : item))
+                                  )
+                                }
+                                className="col-span-5 border rounded-lg px-2 py-1 text-xs font-bold"
+                              />
+                              <input
+                                type="number"
+                                min="0"
+                                placeholder="Stock"
+                                value={v.stock}
+                                onChange={(e) =>
+                                  setEditVariantes((prev) =>
+                                    prev.map((item, i) =>
+                                      i === vIdx ? { ...item, stock: Number(e.target.value) } : item
+                                    )
+                                  )
+                                }
+                                className="col-span-3 border rounded-lg px-2 py-1 text-xs text-center font-black"
+                              />
+                              <input
+                                type="number"
+                                step="0.01"
+                                placeholder="$"
+                                value={v.precio ?? ''}
+                                onChange={(e) =>
+                                  setEditVariantes((prev) =>
+                                    prev.map((item, i) =>
+                                      i === vIdx
+                                        ? {
+                                            ...item,
+                                            precio: e.target.value === '' ? undefined : Number(e.target.value),
+                                          }
+                                        : item
+                                    )
+                                  )
+                                }
+                                className="col-span-3 border rounded-lg px-2 py-1 text-xs text-center"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setEditVariantes((prev) => prev.filter((_, i) => i !== vIdx))}
+                                className="col-span-1 text-rose-500 font-black text-xs"
+                              >
+                                ✕
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={guardando || subiendoImagen}
+                          onClick={() => guardarEdicion(prod.id)}
+                          className="w-full rounded-xl bg-emerald-600 text-white py-2 text-xs font-extrabold"
+                        >
+                          💾 Guardar cambios
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 );
               })}
             </div>
           </section>
         )}
 
-        {vistaShop === 'pedidos' && (
-          <section className="rounded-[28px] border border-[#f0e3eb] bg-white p-5 sm:p-7 space-y-4">
-            {(() => {
-              const agrupados: Record<string, { correo: string; pedidos: any[]; total: number; pagado: boolean }> = {};
-              pedidosShop.forEach((ped) => {
-                const c = String(ped.user_email || '').toLowerCase().trim() || 'sin-correo';
-                if (!agrupados[c]) agrupados[c] = { correo: c, pedidos: [], total: 0, pagado: true };
-                agrupados[c].pedidos.push(ped);
-                agrupados[c].total += Number(ped.total_pagar || 0);
-                if (ped.estado_pago !== 'Pagado') agrupados[c].pagado = false;
-              });
-              const listaClientes = Object.values(agrupados);
+        {tab === 'nuevo' && (
+          <form onSubmit={handleCrearProducto} className="max-w-2xl mx-auto rounded-3xl border border-[#e6e1f8] bg-white p-6 space-y-4 shadow-xs">
+            <h1 className="text-lg font-black text-zinc-900">✨ Publicar nuevo artículo en Tienda</h1>
 
-              return (
-                <>
-                  <h2 className="text-xl font-black">📋 Compras realizadas en Shop ({listaClientes.length} clientes · {pedidosShop.length} artículos)</h2>
-                  {listaClientes.length === 0 ? (
-                    <p className="text-sm text-zinc-400 py-8 text-center">Aún no hay pedidos registrados en la tienda.</p>
-                  ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                      {listaClientes.map((grupo) => {
-                        const correo = grupo.correo;
-                        const perfil = perfilesJoiners.find((pf) => String(pf.user_email || '').toLowerCase().trim() === correo);
-                        const nombreCliente = perfil?.nombre_completo || correo.split('@').at(0) || 'Cliente';
-                        const tel = perfil?.telefono || '';
-                        const digitos = tel.replace(/\D/g, '');
-                        const numWsp = digitos.startsWith('0') ? '593' + digitos.slice(1) : digitos.startsWith('593') ? digitos : digitos ? '593' + digitos : '';
-                        const proofsCliente = comprobantesShop.filter((c) => String(c.owner_email || '').toLowerCase().trim() === correo);
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <input
+                type="text"
+                placeholder="Nombre del producto *"
+                value={nuevoNombre}
+                onChange={(e) => setNuevoNombre(e.target.value)}
+                className="sm:col-span-2 border rounded-xl px-3.5 py-2.5 text-xs font-bold"
+                required
+              />
+              <input
+                type="number"
+                step="0.01"
+                placeholder="Precio base USD *"
+                value={nuevoPrecio}
+                onChange={(e) => setNuevoPrecio(e.target.value)}
+                className="border rounded-xl px-3.5 py-2.5 text-xs font-bold"
+                required
+              />
+              <input
+                type="number"
+                min="0"
+                placeholder="Stock disponible *"
+                value={nuevoStock}
+                onChange={(e) => setNuevoStock(e.target.value)}
+                disabled={nuevasVariantes.length > 0}
+                className="border rounded-xl px-3.5 py-2.5 text-xs font-bold disabled:opacity-50"
+                required
+              />
+              <input
+                type="text"
+                placeholder="Categoría (ej: Photocards, Álbumes, Merch)"
+                value={nuevaCategoria}
+                onChange={(e) => setNuevaCategoria(e.target.value)}
+                className="sm:col-span-2 border rounded-xl px-3.5 py-2.5 text-xs"
+              />
+            </div>
 
-                        return (
-                          <article key={correo} className="rounded-3xl border border-[#f0e3eb] bg-[#fffcfd] p-4 space-y-3">
-                            <div className="flex justify-between items-start gap-2 border-b pb-2.5">
-                              <div>
-                                <button
-                                  type="button"
-                                  onClick={() => abrirMiniPerfilShop(correo, nombreCliente, tel)}
-                                  className="text-left text-sm font-black text-zinc-900 hover:text-[#b34c80] underline decoration-pink-300"
-                                >
-                                  {nombreCliente} ↗
-                                </button>
-                                {tel ? (
-                                  <div className="flex items-center gap-1.5 mt-1">
-                                    <span className="text-xs font-extrabold text-emerald-700">📱 {tel}</span>
-                                    {numWsp && (
-                                      <a
-                                        href={'https://wa.me/' + numWsp + '?text=' + encodeURIComponent('¡Holis, ' + nombreCliente + '! 🎀 Te escribo de *hyuneatelier* sobre tus compras en Shop ✨')}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="rounded-lg bg-emerald-600 px-2 py-0.5 text-[10px] font-extrabold text-white"
-                                      >
-                                        💬 WhatsApp
-                                      </a>
-                                    )}
-                                  </div>
-                                ) : (
-                                  <p className="text-[11px] text-zinc-400 mt-0.5">Sin teléfono registrado</p>
-                                )}
-                              </div>
-                              <div className="text-right">
-                                <span className="text-xs font-black text-[#b34c80] block">${grupo.total.toFixed(2)}</span>
-                                <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black ${grupo.pagado ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'}`}>
-                                  {grupo.pagado ? 'Pagado' : 'Pendiente'}
-                                </span>
-                              </div>
-                            </div>
+            <textarea
+              rows={3}
+              placeholder="Descripción del producto, estado, incluye POB, etc."
+              value={nuevaDesc}
+              onChange={(e) => setNuevaDesc(e.target.value)}
+              className="w-full border rounded-xl px-3.5 py-2.5 text-xs"
+            />
 
-                            <div className="space-y-2">
-                              {grupo.pedidos.map((ped) => {
-                                const meta = obtenerMetaShop(ped);
-                                const fotoKey = `ped-${ped.id}`;
-                                return (
-                                  <div key={ped.id} className="flex items-center gap-3 bg-white border rounded-2xl p-2.5">
-                                    {meta.foto && !fotosRotas[fotoKey] ? (
-                                      <img
-                                        src={meta.foto}
-                                        alt=""
-                                        onError={() => marcarFotoRota(fotoKey)}
-                                        className="w-12 h-12 rounded-xl object-contain border shrink-0 bg-white"
-                                      />
-                                    ) : (
-                                      <div className="w-12 h-12 rounded-xl bg-pink-50 flex items-center justify-center text-lg shrink-0">🛍️</div>
-                                    )}
-                                    <div className="min-w-0 flex-1 space-y-0.5">
-                                      <p className="text-xs font-black text-zinc-900">{ped.producto_nombre}</p>
-                                      <div className="flex flex-wrap gap-1">
-                                        {meta.integrante && <span className="rounded bg-pink-50 px-1.5 py-0.5 text-[10px] font-extrabold text-pink-700">🎤 {meta.integrante}</span>}
-                                        {meta.era && <span className="rounded bg-purple-50 px-1.5 py-0.5 text-[10px] font-bold text-purple-700">💿 {meta.era}</span>}
-                                        {meta.version && <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">✨ {meta.version}</span>}
-                                      </div>
-                                      {ped.created_at && (
-                                        <p className="text-[10px] text-zinc-400">
-                                          🕒 {new Date(ped.created_at).toLocaleString('es-EC', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
-                                        </p>
-                                      )}
-                                      <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
-                                        <p className="text-xs font-black text-[#b34c80]">${Number(ped.total_pagar || 0).toFixed(2)} USD · <span className="text-[10px] font-bold text-zinc-500">{ped.estado_pago}</span></p>
-                                        <div className="flex gap-1">
-                                          <button
-                                            type="button"
-                                            disabled={saving}
-                                            onClick={() => quitarPedidoShop(ped, nombreCliente, false)}
-                                            className="rounded-lg border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-extrabold text-rose-600 hover:bg-rose-100 disabled:opacity-50"
-                                          >
-                                            🗑️ Duplicado
-                                          </button>
-                                          <button
-                                            type="button"
-                                            disabled={saving}
-                                            onClick={() => quitarPedidoShop(ped, nombreCliente, true)}
-                                            className="rounded-lg border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-extrabold text-amber-800 hover:bg-amber-100 disabled:opacity-50"
-                                          >
-                                            ↩️ +Stock
-                                          </button>
-                                        </div>
-                                      </div>
-                                    </div>
-                                  </div>
-                                );
-                              })}
-                            </div>
+            <div className="rounded-2xl border border-dashed border-indigo-200 bg-[#faf9ff] p-3.5 space-y-2">
+              <p className="text-xs font-extrabold text-indigo-900">📸 Foto principal del artículo</p>
+              <input type="file" accept="image/*" onChange={(e) => subirImagenCloudinary(e, 'nuevo')} className="text-xs w-full" />
+              {nuevaImagen && <img src={nuevaImagen} alt="" className="h-28 rounded-xl border object-contain bg-white p-1" />}
+            </div>
 
-                            {proofsCliente.length > 0 && (
-                              <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-2.5 space-y-2">
-                                <p className="text-[10px] font-black uppercase text-amber-900">💳 Comprobantes ({proofsCliente.length})</p>
-                                {proofsCliente.map((pr) => (
-                                  <div key={pr.id} className="rounded-xl bg-white border p-2 flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
-                                    <div>
-                                      <p className="font-black">${Number(pr.amount || 0).toFixed(2)} USD</p>
-                                      <p className="text-[10px] text-zinc-500">{pr.status}</p>
-                                    </div>
-                                    <div className="flex gap-1">
-                                      <button type="button" onClick={() => verComprobanteShop(pr.id)} className="rounded-lg bg-zinc-100 px-2 py-1 text-[10px] font-bold">👁️ Ver</button>
-                                      {pr.status !== 'Verificado' && (
-                                        <button type="button" disabled={revisandoProofId === pr.id} onClick={() => aprobarComprobanteShop(pr.id, 'Verificado')} className="rounded-lg bg-emerald-600 text-white px-2 py-1 text-[10px] font-bold">✅ Verificado</button>
-                                      )}
-                                    </div>
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-                          </article>
-                        );
-                      })}
-                    </div>
-                  )}
-                </>
-              );
-            })()}
-          </section>
-        )}
-
-        {perfilModalShop && (
-          <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-end justify-center p-0 sm:items-center sm:p-4">
-            <div className="bg-white border border-pink-100 rounded-t-3xl sm:rounded-3xl max-w-2xl w-full max-h-[92vh] overflow-y-auto p-4 pb-8 sm:p-6 space-y-4 shadow-2xl">
-              <div className="flex justify-between items-start gap-3 border-b pb-3">
-                <div>
-                  <p className="text-[10px] font-black uppercase tracking-widest text-pink-500">Perfil del Cliente</p>
-                  <h3 className="text-lg font-black text-zinc-900">{perfilModalShop.nombre}</h3>
-                  <div className="flex flex-wrap items-center gap-2 mt-1">
-                    {perfilModalShop.telefono && <span className="text-xs font-extrabold text-emerald-700">📱 {perfilModalShop.telefono}</span>}
-                    {perfilModalShop.instagram && <span className="text-xs font-bold text-pink-600">{perfilModalShop.instagram}</span>}
-                  </div>
-                </div>
-                <button type="button" onClick={() => setPerfilModalShop(null)} className="rounded-full bg-zinc-100 px-3 py-1.5 text-xs font-black text-zinc-600">✕ Cerrar</button>
+            <div className="rounded-2xl border border-indigo-100 bg-[#f8f7ff] p-4 space-y-3">
+              <p className="text-xs font-black text-indigo-900">🎨 Variantes opcionales (integrantes, versiones, colores)</p>
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                <input
+                  type="text"
+                  placeholder="Ej: Hyunjin / Ver A"
+                  value={varTempNombre}
+                  onChange={(e) => setVarTempNombre(e.target.value)}
+                  className="sm:col-span-2 border rounded-xl px-3 py-2 text-xs bg-white"
+                />
+                <input
+                  type="number"
+                  min="0"
+                  placeholder="Stock"
+                  value={varTempStock}
+                  onChange={(e) => setVarTempStock(e.target.value)}
+                  className="border rounded-xl px-3 py-2 text-xs bg-white"
+                />
+                <input
+                  type="number"
+                  step="0.01"
+                  placeholder="Precio (opcional)"
+                  value={varTempPrecio}
+                  onChange={(e) => setVarTempPrecio(e.target.value)}
+                  className="border rounded-xl px-3 py-2 text-xs bg-white"
+                />
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <input type="file" accept="image/*" onChange={(e) => subirImagenCloudinary(e, 'nuevo-var')} className="text-[11px]" />
+                <button
+                  type="button"
+                  onClick={agregarVarianteANuevo}
+                  className="rounded-xl bg-indigo-100 px-3.5 py-2 text-xs font-extrabold text-indigo-800"
+                >
+                  + Agregar variante
+                </button>
               </div>
 
-              {perfilModalShop.cargando ? (
-                <p className="text-xs text-center text-zinc-400 py-8">Cargando todos sus GOs y compras en Shop...</p>
-              ) : (
-                (() => {
-                  const totalGlobal = perfilModalShop.items.reduce((s, it) => s + it.total, 0);
-                  const abonadoGlobal = perfilModalShop.items.reduce((s, it) => s + it.abonado, 0);
-                  const pendienteGlobal = Math.max(0, totalGlobal - abonadoGlobal);
-                  return (
-                    <div className="space-y-4">
-                      <div className="grid grid-cols-3 gap-2">
-                        <div className="rounded-2xl bg-[#fff7fa] border border-pink-100 p-3 text-center">
-                          <p className="text-base font-black text-zinc-900">${totalGlobal.toFixed(2)}</p>
-                          <p className="text-[10px] font-bold uppercase text-zinc-400">Total pedidos</p>
-                        </div>
-                        <div className="rounded-2xl bg-emerald-50 border border-emerald-100 p-3 text-center">
-                          <p className="text-base font-black text-emerald-700">${abonadoGlobal.toFixed(2)}</p>
-                          <p className="text-[10px] font-bold uppercase text-emerald-700">Pagado / Abonado</p>
-                        </div>
-                        <div className="rounded-2xl bg-amber-50 border border-amber-100 p-3 text-center">
-                          <p className="text-base font-black text-amber-800">${pendienteGlobal.toFixed(2)}</p>
-                          <p className="text-[10px] font-bold uppercase text-amber-800">Pendiente</p>
-                        </div>
-                      </div>
-
-                      <div className="space-y-2">
-                        <p className="text-xs font-black text-zinc-800">📦 Todos sus GOs y compras en Shop ({perfilModalShop.items.length})</p>
-                        {perfilModalShop.items.map((it, idx) => {
-                          const fotoKey = `smodal-${idx}`;
-                          return (
-                            <div key={idx} className="rounded-2xl border p-3 flex items-center justify-between gap-3 bg-[#fffcfd]">
-                              <div className="flex items-center gap-3 min-w-0">
-                                {it.imagenUrl && !fotosRotas[fotoKey] ? (
-                                  <img
-                                    src={it.imagenUrl}
-                                    alt=""
-                                    onError={() => marcarFotoRota(fotoKey)}
-                                    className="w-12 h-12 rounded-xl object-contain border bg-white shrink-0"
-                                  />
-                                ) : (
-                                  <div className="w-12 h-12 rounded-xl bg-pink-50 border flex items-center justify-center shrink-0">🧸</div>
-                                )}
-
-                                <div className="min-w-0">
-                                  <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded-full ${it.origen === 'SHOP' ? 'bg-purple-100 text-purple-700' : 'bg-pink-100 text-pink-700'}`}>
-                                    {it.grupoTitulo}
-                                  </span>
-                                  <p className="text-xs font-black text-zinc-900 truncate mt-0.5">{it.productoNombre}</p>
-                                  <p className="text-[11px] text-zinc-500">{it.slot} · x{it.cantidad} · {it.estadoLogistica}</p>
-                                </div>
-                              </div>
-                              <div className="text-right shrink-0">
-                                <p className="text-xs font-black text-zinc-900">${it.total.toFixed(2)}</p>
-                                <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${it.estadoPago === 'Pagado' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'}`}>
-                                  {it.estadoPago}
-                                </span>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
+              {nuevasVariantes.length > 0 && (
+                <div className="space-y-1.5 pt-2 border-t border-indigo-200">
+                  {nuevasVariantes.map((v, idx) => (
+                    <div key={idx} className="flex items-center justify-between bg-white border rounded-xl px-3 py-1.5 text-xs">
+                      <span>
+                        <strong>{v.nombre}</strong> · Stock: {v.stock}
+                        {v.precio !== undefined ? ` · $${v.precio.toFixed(2)}` : ''}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setNuevasVariantes((prev) => prev.filter((_, i) => i !== idx))}
+                        className="text-rose-500 font-black"
+                      >
+                        ✕
+                      </button>
                     </div>
-                  );
-                })()
+                  ))}
+                </div>
               )}
             </div>
-          </div>
+
+            <button
+              type="submit"
+              disabled={guardando || subiendoImagen}
+              className="w-full rounded-xl bg-indigo-600 text-white py-3 text-xs font-extrabold"
+            >
+              {subiendoImagen ? 'Subiendo imagen...' : guardando ? 'Publicando...' : '🛍️ Publicar en la Tienda'}
+            </button>
+          </form>
         )}
-      </div>
 
-      {showForm && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-[#352532]/40 p-0 backdrop-blur-sm sm:items-center sm:p-3">
-          <div className="my-auto w-full max-w-2xl rounded-t-[28px] border border-[#f0e3eb] bg-white p-4 pb-8 shadow-2xl sm:rounded-[28px] sm:p-7 max-h-[94vh] overflow-y-auto">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <p className="text-[10px] font-black uppercase tracking-[.2em] text-[#bd83a0]">Hyuneatelier Shop</p>
-                <h2 className="mt-1 text-2xl font-black">{editing ? 'Editar producto / set' : 'Agregar producto / set'}</h2>
-              </div>
-              <button onClick={() => setShowForm(false)} disabled={saving} className="rounded-full bg-[#faf2f6] px-3 py-2 text-sm font-bold">✕</button>
-            </div>
-            {saving && <div className="mt-3 rounded-xl bg-amber-50 border border-amber-200 p-2.5 text-xs font-bold text-amber-800">⏳ Procesando y subiendo foto… espera un segundito ♡</div>}
-            {error && <div className="mt-3 rounded-xl bg-rose-50 border border-rose-200 p-2.5 text-xs font-bold text-rose-700">{error}</div>}
-            {notice && <div className="mt-3 rounded-xl bg-emerald-50 border border-emerald-200 p-2.5 text-xs font-bold text-emerald-800">{notice}</div>}
-
-            <div className="mt-5 grid gap-4 sm:grid-cols-2">
-              <label className="sm:col-span-2">
-                <span className="mb-1.5 block text-xs font-bold">Nombre del producto o set *</span>
-                <input value={form.nombre_producto} onChange={(e) => setForm({ ...form, nombre_producto: e.target.value })} className="w-full rounded-xl border border-[#eee3eb] px-4 py-3 text-sm" />
-              </label>
-              <label>
-                <span className="mb-1.5 block text-xs font-bold">Grupo *</span>
-                <input value={form.grupo} onChange={(e) => setForm({ ...form, grupo: e.target.value })} className="w-full rounded-xl border border-[#eee3eb] px-4 py-3 text-sm" />
-              </label>
-              <label>
-                <span className="mb-1.5 block text-xs font-bold">Integrante (si es individual)</span>
-                <input value={form.integrante} onChange={(e) => setForm({ ...form, integrante: e.target.value })} className="w-full rounded-xl border border-[#eee3eb] px-4 py-3 text-sm" />
-              </label>
-              <label>
-                <span className="mb-1.5 block text-xs font-bold">Precio base (USD)</span>
-                <input type="number" min="0" step="0.01" value={form.precio} onChange={(e) => setForm({ ...form, precio: e.target.value })} className="w-full rounded-xl border border-[#eee3eb] px-4 py-3 text-sm" />
-              </label>
-              <label>
-                <span className="mb-1.5 block text-xs font-bold">Stock (si no tiene variantes)</span>
-                <input type="number" min="0" step="1" value={form.cantidad_disponible} onChange={(e) => setForm({ ...form, cantidad_disponible: e.target.value })} className="w-full rounded-xl border border-[#eee3eb] px-4 py-3 text-sm" />
-              </label>
-              <label className="sm:col-span-2">
-                <span className="mb-1.5 block text-xs font-bold">Era / serie</span>
-                <input value={form.era} onChange={(e) => setForm({ ...form, era: e.target.value })} className="w-full rounded-xl border border-[#eee3eb] px-4 py-3 text-sm" />
-              </label>
-              <label className="sm:col-span-2">
-                <span className="mb-1.5 block text-xs font-bold">Descripción</span>
-                <textarea value={form.descripcion} onChange={(e) => setForm({ ...form, descripcion: e.target.value })} rows={2} className="w-full rounded-xl border border-[#eee3eb] px-4 py-3 text-sm" />
-              </label>
-
-              <section className="sm:col-span-2 rounded-2xl border border-[#f0e3eb] bg-[#fffafd] p-4 space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <h3 className="font-black text-[#594653]">PCs del Set / Variantes individuales</h3>
-                    <p className="text-[11px] text-[#93818d]">Cada PC puede tener distinto integrante, precio, foto y stock.</p>
-                  </div>
-                  <button type="button" onClick={addVariant} className="rounded-xl bg-[#b34c80] px-4 py-2 text-xs font-bold text-white shrink-0">+ Añadir PC</button>
-                </div>
-                {variants.map((variant, index) => (
-                  <div key={index} className="rounded-xl border border-[#f0e3eb] bg-white p-3 space-y-2">
-                    <div className="flex justify-between items-center">
-                      <p className="text-xs font-black text-[#a4567d]">PC / Variante {index + 1}</p>
-                      <button type="button" onClick={() => removeVariant(index)} className="text-xs font-bold text-rose-500">Eliminar</button>
-                    </div>
-                    <div className="grid gap-2 sm:grid-cols-2">
-                      <input value={variant.nombre} onChange={(e) => updateVariant(index, 'nombre', e.target.value)} placeholder="Nombre de la PC *" className="rounded-xl border px-3 py-2 text-xs font-bold" />
-                      <input value={variant.integrante} onChange={(e) => updateVariant(index, 'integrante', e.target.value)} placeholder="Integrante (ej: Sunoo...)" className="rounded-xl border px-3 py-2 text-xs" />
-                      <input type="number" min="0" step="0.01" value={variant.precio} onChange={(e) => updateVariant(index, 'precio', e.target.value)} placeholder="Precio ($)" className="rounded-xl border px-3 py-2 text-xs font-bold" />
-                      <input type="number" min="0" step="1" value={variant.stock} onChange={(e) => updateVariant(index, 'stock', e.target.value)} placeholder="Stock" className="rounded-xl border px-3 py-2 text-xs font-bold" />
-                    </div>
-                    <label className="flex cursor-pointer items-center justify-center rounded-xl border border-dashed border-[#d9a6bf] bg-[#fff7fb] px-3 py-2 text-xs font-semibold text-[#a64d78]">
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        disabled={saving}
-                        onChange={(e) => {
-                          const f = e.target.files ? e.target.files.item(0) : null;
-                          if (f) uploadVariantImage(index, f);
-                          e.target.value = '';
-                        }}
-                      />
-                      ♡ Foto de esta PC
-                    </label>
-                    {variant.imagen && <img src={variant.imagen} alt="" className="max-h-24 rounded-xl object-contain" />}
-                  </div>
-                ))}
-              </section>
-
-              <div className="sm:col-span-2 space-y-2">
-                <span className="block text-xs font-bold">Imagen principal (foto general del set o producto)</span>
-                <label className="flex cursor-pointer items-center justify-center rounded-xl border border-dashed border-[#d9a6bf] bg-[#fff7fb] px-4 py-4 text-sm font-semibold text-[#a64d78]">
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    disabled={saving}
-                    onChange={(e) => {
-                      const f = e.target.files ? e.target.files.item(0) : null;
-                      if (f) uploadCover(f);
-                      e.target.value = '';
-                    }}
-                  />
-                  ♡ Seleccionar foto desde mi dispositivo
-                </label>
-                {form.imagen_producto && <img src={form.imagen_producto} alt="" className="max-h-40 rounded-xl object-contain" />}
-              </div>
-            </div>
-
-            <div className="mt-6 flex justify-end gap-2">
-              <button onClick={() => setShowForm(false)} disabled={saving} className="rounded-xl border border-[#eee3eb] px-5 py-3 text-sm font-bold">Cancelar</button>
-              <button onClick={saveProduct} disabled={saving} className="rounded-xl bg-[#b34c80] px-5 py-3 text-sm font-black text-white disabled:opacity-50">
-                {saving ? 'Guardando…' : editing ? 'Guardar cambios' : 'Agregar producto'}
+        {tab === 'pedidos' && (
+          <section className="space-y-4">
+            <div className="flex justify-between items-center">
+              <h2 className="text-base font-black text-zinc-900">🧾 Pedidos de Tienda ({pedidos.length})</h2>
+              <button
+                type="button"
+                onClick={() => setMostrarManual(!mostrarManual)}
+                className="rounded-xl bg-emerald-600 text-white px-3.5 py-2 text-xs font-extrabold"
+              >
+                + Venta WhatsApp
               </button>
             </div>
-          </div>
-        </div>
-      )}
 
-      <ShopCompradoresModal
-        producto={productoCompradores}
-        onClose={() => setProductoCompradores(null)}
-      />
-    </main>
+            {mostrarManual && (
+              <form onSubmit={registrarPedidoManual} className="rounded-3xl border border-emerald-200 bg-emerald-50/70 p-4 space-y-3">
+                <p className="text-xs font-black text-emerald-900">➕ Registrar venta directa por WhatsApp</p>
+                <select
+                  value={manualProdId}
+                  onChange={(e) => {
+                    setManualProdId(e.target.value);
+                    setManualVariante('');
+                  }}
+                  className="w-full border rounded-xl px-3 py-2 text-xs bg-white font-bold"
+                  required
+                >
+                  <option value="">1. Selecciona producto...</option>
+                  {productos.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.nombre_producto} (${Number(p.precio).toFixed(2)})
+                    </option>
+                  ))}
+                </select>
+
+                {variantesManual.length > 0 && (
+                  <select
+                    value={manualVariante}
+                    onChange={(e) => setManualVariante(e.target.value)}
+                    className="w-full border rounded-xl px-3 py-2 text-xs bg-white font-bold"
+                    required
+                  >
+                    <option value="">2. Selecciona variante...</option>
+                    {variantesManual.map((v, i) => (
+                      <option key={i} value={v.nombre}>
+                        {v.nombre} (Stock: {v.stock})
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                <div className="rounded-xl border border-emerald-200 bg-white p-3 space-y-2">
+                  <input
+                    type="text"
+                    placeholder="🔍 Buscar clienta por nombre o teléfono..."
+                    value={busquedaJoiner}
+                    onChange={(e) => setBusquedaJoiner(e.target.value)}
+                    className="w-full border rounded-xl px-3 py-2 text-xs"
+                  />
+                  <select
+                    value={manualEmail}
+                    onChange={(e) => {
+                      setManualEmail(e.target.value);
+                      if (e.target.value) {
+                        setNuevoClienteNombre('');
+                        setNuevoClienteTel('');
+                      }
+                    }}
+                    className="w-full border rounded-xl px-3 py-2 text-xs font-bold bg-white"
+                  >
+                    <option value="">— Elegir clienta registrada —</option>
+                    {perfiles
+                      .filter((pf) => {
+                        const q = busquedaJoiner.toLowerCase().trim();
+                        if (!q) return true;
+                        return (
+                          String(pf.nombre_completo || '').toLowerCase().includes(q) ||
+                          String(pf.telefono || '').toLowerCase().includes(q)
+                        );
+                      })
+                      .map((pf) => (
+                        <option key={pf.user_email} value={pf.user_email}>
+                          {pf.nombre_completo || pf.user_email} {pf.telefono ? `— 📱 ${pf.telefono}` : ''}
+                        </option>
+                      ))}
+                  </select>
+
+                  {!manualEmail && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-dashed">
+                      <input
+                        type="text"
+                        placeholder="Nombre y Apellido *"
+                        value={nuevoClienteNombre}
+                        onChange={(e) => setNuevoClienteNombre(e.target.value)}
+                        className="border rounded-xl px-3 py-2 text-xs"
+                      />
+                      <input
+                        type="tel"
+                        placeholder="Teléfono WhatsApp *"
+                        value={nuevoClienteTel}
+                        onChange={(e) => setNuevoClienteTel(e.target.value)}
+                        className="border rounded-xl px-3 py-2 text-xs"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold">Cantidad:</span>
+                  <input
+                    type="number"
+                    min="1"
+                    value={manualCantidad}
+                    onChange={(e) => setManualCantidad(e.target.value)}
+                    className="w-24 border rounded-xl px-3 py-2 text-xs bg-white font-black"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={guardando}
+                  className="w-full rounded-xl bg-emerald-600 text-white py-2.5 text-xs font-extrabold"
+                >
+                  {guardando ? 'Guardando...' : '💾 Guardar venta en Tienda'}
+                </button>
+              </form>
+            )}
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {pedidos.map((ped) => {
+                const correo = String(ped.user_email || '').toLowerCase().trim();
+                const perfil = perfiles.find((pf) => String(pf.user_email || '').toLowerCase().trim() === correo);
+                const nombre = perfil?.nombre_completo || correo.split('@').at(0) || correo;
+                const tel = perfil?.telefono || '';
+                const soloDigitos = String(tel).replace(/\D/g, '');
+                const numWsp = soloDigitos.startsWith('0')
+                  ? '593' + soloDigitos.slice(1)
+                  : soloDigitos.startsWith('593')
+                  ? soloDigitos
+                  : soloDigitos
+                  ? '593' + soloDigitos
+                  : '';
+
+                const proofsCliente = comprobantes.filter(
+                  (c) => String(c.owner_email || '').toLowerCase().trim() === correo
+                );
+
+                return (
+                  <div key={ped.id} className="rounded-3xl border border-[#e6e1f8] bg-white p-4 space-y-3 shadow-xs">
+                    <div className="flex justify-between items-start gap-2 border-b pb-2.5">
+                      <div>
+                        <h3 className="text-sm font-black text-zinc-900">{nombre}</h3>
+                        {tel && (
+                          <div className="flex items-center gap-1.5 mt-0.5">
+                            <span className="text-[11px] font-extrabold text-emerald-700">📱 {tel}</span>
+                            {numWsp && (
+                              <a
+                                href={`https://wa.me/${numWsp}?text=${encodeURIComponent(`¡Holis, ${nombre}! 🎀 Te escribo de *hyuneatelier* sobre tu compra en Tienda (${ped.detalles || ped.producto_nombre}) ✨`)}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="rounded-lg bg-emerald-600 px-2 py-0.5 text-[10px] font-extrabold text-white"
+                              >
+                                💬 WhatsApp
+                              </a>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                      <div className="text-right">
+                        <p className="text-sm font-black text-indigo-600">${Number(ped.total_pagar || 0).toFixed(2)}</p>
+                        <span
+                          className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
+                            ped.estado_pago === 'Pagado'
+                              ? 'bg-emerald-100 text-emerald-700'
+                              : 'bg-amber-100 text-amber-800'
+                          }`}
+                        >
+                          {ped.estado_pago || 'Sin pagar'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2.5 bg-[#fcfbff] border rounded-2xl p-2.5">
+                      {ped.imagen_producto && (
+                        <img src={ped.imagen_producto} alt="" className="w-12 h-12 rounded-xl object-contain border bg-white shrink-0" />
+                      )}
+                      <div className="text-xs">
+                        <p className="font-black text-zinc-900">{ped.detalles || ped.producto_nombre}</p>
+                        <p className="text-[11px] text-zinc-500">Estado: {ped.estado_envio || 'En bodega'}</p>
+                      </div>
+                    </div>
+
+                    {proofsCliente.length > 0 && (
+                      <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-2.5 space-y-1.5">
+                        <p className="text-[10px] font-black uppercase text-amber-900">💳 Comprobantes ({proofsCliente.length})</p>
+                        {proofsCliente.map((pr) => (
+                          <div key={pr.id} className="flex items-center justify-between gap-2 bg-white border rounded-lg p-2 text-[11px]">
+                            <span>
+                              <strong>${Number(pr.amount || 0).toFixed(2)}</strong> · {pr.status}
+                            </span>
+                            <div className="flex gap-1">
+                              <button
+                                type="button"
+                                onClick={() => verArchivoComprobante(pr.id)}
+                                className="rounded bg-zinc-100 px-2 py-0.5 font-bold"
+                              >
+                                👁️ Ver
+                              </button>
+                              {pr.status !== 'Verificado' && (
+                                <button
+                                  type="button"
+                                  onClick={() => revisarComprobante(pr.id, 'Verificado')}
+                                  className="rounded bg-emerald-600 text-white px-2 py-0.5 font-bold"
+                                >
+                                  ✅
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <select
+                        value={ped.estado_pago || 'Sin pagar'}
+                        onChange={(e) =>
+                          actualizarPedidoShop(ped.id, {
+                            estado_pago: e.target.value,
+                            monto_abonado: e.target.value === 'Pagado' ? Number(ped.total_pagar || 0) : 0,
+                          })
+                        }
+                        className="border rounded-xl px-2.5 py-1.5 text-xs font-bold bg-white"
+                      >
+                        <option value="Sin pagar">⏳ Sin pagar</option>
+                        <option value="Abonado">💵 Abonado</option>
+                        <option value="Pagado">✅ Pagado</option>
+                      </select>
+
+                      <select
+                        value={ped.estado_envio || 'En bodega'}
+                        onChange={(e) => actualizarPedidoShop(ped.id, { estado_envio: e.target.value })}
+                        className="border rounded-xl px-2.5 py-1.5 text-xs font-bold bg-white"
+                      >
+                        <option value="En bodega">📦 En bodega</option>
+                        <option value="Listo para envío">🎀 Listo para envío</option>
+                        <option value="Enviado">🚚 Enviado</option>
+                        <option value="Entregado">✨ Entregado</option>
+                      </select>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => eliminarPedidoShop(ped.id)}
+                      className="w-full py-1.5 rounded-xl bg-zinc-100 hover:bg-rose-600 hover:text-white text-zinc-500 text-[11px] font-bold"
+                    >
+                      🗑️ Eliminar pedido
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+      </main>
+    </div>
   );
 }
