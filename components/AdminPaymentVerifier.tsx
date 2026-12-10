@@ -36,6 +36,18 @@ interface Props {
   onOpenJoiner: (uid: string) => void;
 }
 
+interface IncludedRow {
+  id: string;
+  title: string;
+  source: string;
+  image: string;
+  applied: number;
+  total: number;
+  group?: string;
+  parentName?: string;
+  variant?: string;
+}
+
 export default function AdminPaymentVerifier({
   payments,
   claims,
@@ -43,12 +55,15 @@ export default function AdminPaymentVerifier({
   onDecision,
   onOpenJoiner,
 }: Props) {
-  const [statusTab, setStatusTab] = useState<"Pendiente" | "Aprobado" | "Rechazado" | "Todos">("Pendiente");
+  const [statusTab, setStatusTab] = useState<
+    "Pendiente" | "Aprobado" | "Rechazado" | "Todos"
+  >("Pendiente");
   const [searchText, setSearchText] = useState("");
   const [selectedId, setSelectedId] = useState<string>("");
   const [checkedIds, setCheckedIds] = useState<string[]>([]);
   const [zoomImage, setZoomImage] = useState<string | null>(null);
   const [processing, setProcessing] = useState(false);
+  const [localStatusMsg, setLocalStatusMsg] = useState<string>("");
 
   const pendingList = payments.filter((p) => p.status === "Pendiente");
   const approvedList = payments.filter((p) => p.status === "Aprobado");
@@ -67,7 +82,9 @@ export default function AdminPaymentVerifier({
   });
 
   const currentPayment: any =
-    visiblePayments.find((p) => p.id === selectedId) || visiblePayments[0] || null;
+    visiblePayments.find((p) => p.id === selectedId) ||
+    visiblePayments[0] ||
+    null;
 
   const payerUser = currentPayment
     ? users.find((u) => u.uid === currentPayment.userId)
@@ -77,10 +94,10 @@ export default function AdminPaymentVerifier({
     ? currentPayment.allocations
     : [];
 
-  const includedRows = currentPayment
+  const includedRows: IncludedRow[] = currentPayment
     ? allocations.length > 0 && allocations[0]?.title
       ? allocations.map((al, idx) => {
-          const matchedClaim = claims.find((c) => c.id === al.claimId);
+          const matchedClaim: any = claims.find((c) => c.id === al.claimId);
           return {
             id: al.claimId || `al_${idx}`,
             title: al.title || matchedClaim?.itemTitle || "Ítem",
@@ -88,17 +105,27 @@ export default function AdminPaymentVerifier({
             image: matchedClaim?.itemImage || "",
             applied: Number(al.amount || 0),
             total: matchedClaim?.totalPrice || Number(al.amount || 0),
+            group: al.group || matchedClaim?.group || "",
+            parentName: al.parentName || matchedClaim?.goTitle || "",
+            variant:
+              al.variant ||
+              matchedClaim?.member ||
+              matchedClaim?.variant ||
+              "",
           };
         })
       : claims
           .filter((c) => (currentPayment.claimIds || []).includes(c.id))
-          .map((c) => ({
+          .map((c: any) => ({
             id: c.id,
             title: c.itemTitle,
             source: c.source,
-            image: c.itemImage,
+            image: c.itemImage || "",
             applied: Math.min(currentPayment.amount, c.totalPrice),
             total: c.totalPrice,
+            group: c.group || "",
+            parentName: c.goTitle || "",
+            variant: c.member || c.variant || "",
           }))
     : [];
 
@@ -108,24 +135,74 @@ export default function AdminPaymentVerifier({
     );
   };
 
+  const runDecision = async (payment: PaymentRecord, approve: boolean) => {
+    setProcessing(true);
+    setLocalStatusMsg(
+      approve
+        ? `Aprobando comprobante #${payment.receiptNumber}...`
+        : `Rechazando comprobante #${payment.receiptNumber}...`
+    );
+    try {
+      await onDecision(payment, approve);
+      setLocalStatusMsg("");
+    } catch (err: any) {
+      setLocalStatusMsg(
+        `Error al procesar #${payment.receiptNumber}: ${
+          err?.message || "intenta de nuevo"
+        }`
+      );
+    } finally {
+      setProcessing(false);
+    }
+  };
+
   const handleBulkDecision = async (approve: boolean) => {
     if (checkedIds.length === 0) return;
     setProcessing(true);
-    for (const id of checkedIds) {
-      const target = payments.find((p) => p.id === id);
-      if (target && target.status === "Pendiente") {
-        await onDecision(target, approve);
+    setLocalStatusMsg(
+      `Procesando ${checkedIds.length} comprobante(s)...`
+    );
+    try {
+      for (const id of checkedIds) {
+        const target = payments.find((p) => p.id === id);
+        if (target && target.status === "Pendiente") {
+          await onDecision(target, approve);
+        }
       }
+      setCheckedIds([]);
+      setLocalStatusMsg("");
+    } catch (err: any) {
+      setLocalStatusMsg(
+        `Error en acción masiva: ${err?.message || "intenta de nuevo"}`
+      );
+    } finally {
+      setProcessing(false);
     }
-    setCheckedIds([]);
-    setProcessing(false);
   };
+
   return (
     <div className="space-y-4 text-[#141414]">
+      {localStatusMsg && (
+        <div className="bg-[#f9d8e6] border border-[#e89bb9] text-[#7a2648] rounded-2xl px-4 py-2.5 text-xs font-extrabold flex items-center justify-between">
+          <span>{localStatusMsg}</span>
+          {!processing && (
+            <button
+              type="button"
+              onClick={() => setLocalStatusMsg("")}
+              className="underline"
+            >
+              Cerrar
+            </button>
+          )}
+        </div>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
         <div className="lg:col-span-4 bg-white border border-[#eaeaea] rounded-3xl p-4 sm:p-5 space-y-3.5">
           <div>
-            <h2 className="text-lg font-extrabold text-[#141414]">Pagos por verificar ♡</h2>
+            <h2 className="text-lg font-extrabold text-[#141414]">
+              Pagos por verificar ♡
+            </h2>
             <p className="text-xs text-[#666666] mt-0.5">
               Revisa y gestiona los comprobantes de pago de tus joiners.
             </p>
@@ -236,7 +313,7 @@ export default function AdminPaymentVerifier({
                   type="button"
                   disabled={processing}
                   onClick={() => handleBulkDecision(false)}
-                  className="border border-[#eaeaea] bg-white hover:border-red-400 text-[#666666] px-3 py-1.5 rounded-full font-extrabold text-[11px]"
+                  className="border border-[#eaeaea] bg-white hover:border-red-400 text-[#666666] px-3 py-1.5 rounded-full font-extrabold text-[11px] disabled:opacity-50"
                 >
                   ✕ Rechazar
                 </button>
@@ -244,7 +321,7 @@ export default function AdminPaymentVerifier({
                   type="button"
                   disabled={processing}
                   onClick={() => handleBulkDecision(true)}
-                  className="bg-[#b84c78] text-white px-3.5 py-1.5 rounded-full font-extrabold text-[11px]"
+                  className="bg-[#b84c78] text-white px-3.5 py-1.5 rounded-full font-extrabold text-[11px] disabled:opacity-50"
                 >
                   ✓ Verificar pago
                 </button>
@@ -252,6 +329,7 @@ export default function AdminPaymentVerifier({
             </div>
           )}
         </div>
+
         <div className="lg:col-span-5 bg-white border border-[#eaeaea] rounded-3xl p-4 sm:p-5 space-y-4">
           {!currentPayment ? (
             <div className="py-16 text-center text-xs text-[#888888]">
@@ -336,11 +414,14 @@ export default function AdminPaymentVerifier({
                     <span>Fecha</span>
                   </p>
                   <p className="text-xs font-extrabold mt-0.5">
-                    {new Date(currentPayment.createdAt).toLocaleDateString("es-EC", {
-                      day: "2-digit",
-                      month: "short",
-                      year: "numeric",
-                    })}
+                    {new Date(currentPayment.createdAt).toLocaleDateString(
+                      "es-EC",
+                      {
+                        day: "2-digit",
+                        month: "short",
+                        year: "numeric",
+                      }
+                    )}
                   </p>
                 </div>
 
@@ -354,6 +435,7 @@ export default function AdminPaymentVerifier({
                   </p>
                 </div>
               </div>
+
               <div className="bg-[#fafafa] border border-[#eaeaea] rounded-2xl p-3 space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-extrabold">Comprobante</span>
@@ -378,11 +460,15 @@ export default function AdminPaymentVerifier({
                         src={currentPayment.receiptImage}
                         alt={`Comprobante ${currentPayment.receiptNumber}`}
                         className="max-h-60 w-auto object-contain cursor-zoom-in"
-                        onClick={() => setZoomImage(currentPayment.receiptImage)}
+                        onClick={() =>
+                          setZoomImage(currentPayment.receiptImage)
+                        }
                       />
                       <button
                         type="button"
-                        onClick={() => setZoomImage(currentPayment.receiptImage)}
+                        onClick={() =>
+                          setZoomImage(currentPayment.receiptImage)
+                        }
                         className="absolute bottom-2 right-2 p-1.5 bg-white/95 border border-[#eaeaea] rounded-full shadow-xs"
                         title="Ampliar comprobante"
                       >
@@ -390,7 +476,9 @@ export default function AdminPaymentVerifier({
                       </button>
                     </>
                   ) : (
-                    <p className="text-xs text-[#888888]">Sin imagen adjunta</p>
+                    <p className="text-xs text-[#888888]">
+                      Sin imagen adjunta
+                    </p>
                   )}
                 </div>
               </div>
@@ -407,9 +495,10 @@ export default function AdminPaymentVerifier({
                     </span>
                   </div>
 
-            
-                   {includedRows.length === 0 ? (
-                    <p className="text-[11px] text-[#777777]">Abono general a la cuenta.</p>
+                  {includedRows.length === 0 ? (
+                    <p className="text-[11px] text-[#777777]">
+                      Abono general a la cuenta.
+                    </p>
                   ) : (
                     <div className="space-y-2">
                       {includedRows.map((row) => (
@@ -477,7 +566,6 @@ export default function AdminPaymentVerifier({
                   )}
                 </div>
 
-
                 <div className="bg-[#fafafa] border border-[#eaeaea] rounded-2xl p-3 space-y-1">
                   <p className="text-[11px] font-extrabold flex items-center gap-1.5 text-[#555555]">
                     <MessageSquare className="w-3.5 h-3.5 text-[#7a2648]" />
@@ -495,38 +583,35 @@ export default function AdminPaymentVerifier({
                   <button
                     type="button"
                     disabled={processing}
-                    onClick={async () => {
-                      setProcessing(true);
-                      await onDecision(currentPayment, false);
-                      setProcessing(false);
-                    }}
-                    className="bg-white border border-[#eaeaea] hover:border-red-400 hover:text-red-600 rounded-full py-2.5 text-xs font-extrabold flex items-center justify-center gap-1.5 transition"
+                    onClick={() => runDecision(currentPayment, false)}
+                    className="bg-white border border-[#eaeaea] hover:border-red-400 hover:text-red-600 rounded-full py-2.5 text-xs font-extrabold flex items-center justify-center gap-1.5 transition disabled:opacity-50"
                   >
                     <X className="w-4 h-4" />
-                    <span>Rechazar</span>
+                    <span>{processing ? "Procesando..." : "Rechazar"}</span>
                   </button>
 
                   <button
                     type="button"
                     disabled={processing}
-                    onClick={async () => {
-                      setProcessing(true);
-                      await onDecision(currentPayment, true);
-                      setProcessing(false);
-                    }}
-                    className="bg-[#b84c78] hover:bg-[#9e3c64] text-white rounded-full py-2.5 text-xs font-extrabold flex items-center justify-center gap-1.5 transition"
+                    onClick={() => runDecision(currentPayment, true)}
+                    className="bg-[#b84c78] hover:bg-[#9e3c64] text-white rounded-full py-2.5 text-xs font-extrabold flex items-center justify-center gap-1.5 transition disabled:opacity-50"
                   >
                     <Check className="w-4 h-4" />
-                    <span>Aprobar pago</span>
+                    <span>
+                      {processing ? "Aprobando..." : "Aprobar pago"}
+                    </span>
                   </button>
                 </div>
               )}
             </>
           )}
         </div>
+
         <div className="lg:col-span-3 space-y-4">
           <div className="bg-white border border-[#eaeaea] rounded-3xl p-4 sm:p-5 space-y-3">
-            <h3 className="text-sm font-extrabold text-[#141414]">Estados del pago</h3>
+            <h3 className="text-sm font-extrabold text-[#141414]">
+              Estados del pago
+            </h3>
             <div className="space-y-3 text-xs">
               <div className="flex items-start gap-2.5">
                 <span className="w-7 h-7 rounded-full bg-[#f9d8e6] text-[#7a2648] flex items-center justify-center flex-shrink-0">
@@ -559,7 +644,8 @@ export default function AdminPaymentVerifier({
                 <div>
                   <p className="font-extrabold">Rechazado</p>
                   <p className="text-[11px] text-[#666666]">
-                    El pago no es válido o requiere corrección (por ejemplo, monto incorrecto).
+                    El pago no es válido o requiere corrección (por ejemplo,
+                    monto incorrecto).
                   </p>
                 </div>
               </div>
@@ -578,11 +664,16 @@ export default function AdminPaymentVerifier({
               </li>
               <li className="flex items-start gap-1.5">
                 <Check className="w-3.5 h-3.5 text-[#7a2648] mt-0.5 flex-shrink-0" />
-                <span>Se descuenta del saldo pendiente de los artículos (GO o Shop).</span>
+                <span>
+                  Se descuenta del saldo pendiente de los artículos (GO o Shop).
+                </span>
               </li>
               <li className="flex items-start gap-1.5">
                 <Check className="w-3.5 h-3.5 text-[#7a2648] mt-0.5 flex-shrink-0" />
-                <span>El estado de los artículos se actualiza a &ldquo;Pagado&rdquo; o &ldquo;Parcialmente pagado&rdquo;.</span>
+                <span>
+                  El estado de los artículos se actualiza a &ldquo;Pagado&rdquo;
+                  o &ldquo;Parcialmente pagado&rdquo;.
+                </span>
               </li>
             </ul>
           </div>
