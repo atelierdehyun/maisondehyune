@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { firebaseAuth } from "@/lib/firebaseClient";
 import type { ShopItem, ClaimRecord, JoinerProfile } from "@/lib/types";
 import PhotoUploader from "@/components/PhotoUploader";
@@ -13,6 +13,10 @@ import {
   Users,
   X,
   Phone,
+  Pencil,
+  AlertTriangle,
+  ShoppingBag,
+  Package,
 } from "lucide-react";
 
 interface Props {
@@ -30,9 +34,11 @@ type ExpandedOrderRow = {
   price: number;
   image: string;
   phone: string;
+  instagram: string;
   displayName: string;
   resolvedUserId: string;
   groupName: string;
+  isDuplicateCandidate: boolean;
 };
 
 function inferGroupFromText(text: string): string {
@@ -56,6 +62,19 @@ function inferGroupFromText(text: string): string {
     "BTS",
   ];
   return knownGroups.find((g) => upper.includes(g)) || "SIN GRUPO";
+}
+
+function getPaymentBadge(total: number, paid: number): {
+  label: "Pagado" | "Parcial" | "Sin pagar";
+  className: string;
+} {
+  if (total > 0 && paid >= total - 0.001) {
+    return { label: "Pagado", className: "bg-emerald-100 text-emerald-800 border-emerald-200" };
+  }
+  if (paid > 0.001) {
+    return { label: "Parcial", className: "bg-amber-100 text-amber-800 border-amber-200" };
+  }
+  return { label: "Sin pagar", className: "bg-rose-50 text-rose-700 border-rose-200" };
 }
 
 export default function AdminShopManager({
@@ -92,17 +111,32 @@ export default function AdminShopManager({
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState("");
   const [orderGroupFilter, setOrderGroupFilter] = useState<string>("TODOS");
+  const [onlyDuplicates, setOnlyDuplicates] = useState(false);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
 
+  // Modal de edición rápida de grupo / nombre del pedido
+  const [editingOrder, setEditingOrder] = useState<{
+    claim: ClaimRecord;
+    groupName: string;
+    joinerName: string;
+    joinerCode: string;
+    itemTitle: string;
+  } | null>(null);
+
+  // Modal de perfil del joiner estilo tercera captura
   const [joinerProfilePreview, setJoinerProfilePreview] = useState<{
     userId: string;
     name: string;
     code: string;
     phone: string;
+    instagram: string;
+    filterTab: "ALL" | "SHOP" | "GO";
     goClaims: ClaimRecord[];
     shopClaims: ClaimRecord[];
+    allClaims: ClaimRecord[];
+    totalAmount: number;
+    totalPaid: number;
     totalDebt: number;
-    alsoOrdered: string[];
   } | null>(null);
 
   useEffect(() => {
@@ -117,6 +151,12 @@ export default function AdminShopManager({
         setAvatars({ groups: data.groups || {}, members: data.members || {} });
       }
     } catch {}
+  };
+
+  const getToken = async () => {
+    const user = firebaseAuth.currentUser;
+    if (!user) throw new Error("Inicia sesión como administradora.");
+    return user.getIdToken();
   };
 
   const detectedGroups = Array.from(
@@ -139,9 +179,7 @@ export default function AdminShopManager({
   const handleSaveAvatar = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingAvatar || !editingAvatar.url.trim()) return;
-    const user = firebaseAuth.currentUser;
-    if (!user) return;
-    const token = await user.getIdToken();
+    const token = await getToken();
     const res = await fetch("/api/avatars", {
       method: "POST",
       headers: {
@@ -163,12 +201,10 @@ export default function AdminShopManager({
 
   const handleCreateProduct = async (e: React.FormEvent) => {
     e.preventDefault();
-    const user = firebaseAuth.currentUser;
-    if (!user) return;
     setSaving(true);
     setMsg("");
     try {
-      const token = await user.getIdToken();
+      const token = await getToken();
       const itemsToCreate = isMultiSet
         ? setOptions
             .filter((o) => o.label.trim())
@@ -223,6 +259,35 @@ export default function AdminShopManager({
     0
   );
 
+  // Detectar ítems con múltiples pedidos cuando el stock era 1 o repetidos por mismo usuario/artículo
+  const duplicateKeysSet = useMemo(() => {
+    const countsByItem: Record<string, number> = {};
+    const countsByUserItem: Record<string, number> = {};
+
+    shopClaims.forEach((c) => {
+      const itemKey = String(c.itemTitle || "").trim().toLowerCase();
+      const userKey = `${String(c.userId || c.joinerCode || c.joinerName || "").trim().toLowerCase()}__${itemKey}`;
+      if (itemKey) countsByItem[itemKey] = (countsByItem[itemKey] || 0) + 1;
+      if (userKey) countsByUserItem[userKey] = (countsByUserItem[userKey] || 0) + 1;
+    });
+
+    const dupIds = new Set<string>();
+    shopClaims.forEach((c) => {
+      const itemKey = String(c.itemTitle || "").trim().toLowerCase();
+      const userKey = `${String(c.userId || c.joinerCode || c.joinerName || "").trim().toLowerCase()}__${itemKey}`;
+      const matchedItem = shopItems.find(
+        (it) => String(it.title || "").trim().toLowerCase() === itemKey
+      );
+      const itemStock = Number(matchedItem?.stock ?? 1);
+      const exceedsStock = itemKey && countsByItem[itemKey] > Math.max(1, itemStock);
+      const repeatedForSameUser = userKey && countsByUserItem[userKey] > 1;
+      if (exceedsStock || repeatedForSameUser) {
+        dupIds.add(String(c.id));
+      }
+    });
+    return dupIds;
+  }, [shopClaims, shopItems]);
+
   const getClaimPhone = (c: any, matchedUser?: JoinerProfile): string =>
     String(
       matchedUser?.phone ||
@@ -232,6 +297,14 @@ export default function AdminShopManager({
         c?.whatsapp ||
         c?.telefono ||
         c?.userPhone ||
+        ""
+    ).trim();
+
+  const getClaimInstagram = (c: any, matchedUser?: JoinerProfile): string =>
+    String(
+      (matchedUser as any)?.instagram ||
+        (matchedUser as any)?.usuario_red ||
+        c?.instagram ||
         ""
     ).trim();
 
@@ -256,7 +329,10 @@ export default function AdminShopManager({
         ""
     ).trim();
 
-    const isGenericName = !rawName || rawName.toLowerCase() === "joiner";
+    const isGenericName =
+      !rawName ||
+      rawName.toLowerCase() === "joiner" ||
+      (claimCode && rawName.toLowerCase() === claimCode);
     const fallbackEmailName = claimEmail ? claimEmail.split("@")[0] : "";
     const displayName = !isGenericName
       ? rawName
@@ -266,6 +342,7 @@ export default function AdminShopManager({
       displayName,
       resolvedUserId: matchedUser?.uid || claimUid,
       phone: getClaimPhone(anyClaim, matchedUser),
+      instagram: getClaimInstagram(anyClaim, matchedUser),
     };
   };
 
@@ -293,8 +370,9 @@ export default function AdminShopManager({
 
   const expandClaimIntoRows = (c: ClaimRecord): ExpandedOrderRow[] => {
     const anyClaim = c as any;
-    const { displayName, resolvedUserId, phone } = resolveJoinerInfo(c);
+    const { displayName, resolvedUserId, phone, instagram } = resolveJoinerInfo(c);
     const groupName = resolveClaimGroup(c);
+    const isDuplicateCandidate = duplicateKeysSet.has(String(c.id));
 
     const rawParts = Array.isArray(anyClaim.items)
       ? anyClaim.items
@@ -325,9 +403,11 @@ export default function AdminShopManager({
           price: Number.isFinite(partPrice) ? partPrice : 0,
           image: partImg,
           phone,
+          instagram,
           displayName,
           resolvedUserId,
           groupName,
+          isDuplicateCandidate,
         };
       });
     }
@@ -346,9 +426,11 @@ export default function AdminShopManager({
         price: Number.isFinite(unitPrice) ? unitPrice : 0,
         image: c.itemImage,
         phone,
+        instagram,
         displayName,
         resolvedUserId,
         groupName,
+        isDuplicateCandidate,
       }));
     }
 
@@ -360,9 +442,11 @@ export default function AdminShopManager({
         price: Number(c.totalPrice || 0),
         image: c.itemImage,
         phone,
+        instagram,
         displayName,
         resolvedUserId,
         groupName,
+        isDuplicateCandidate,
       },
     ];
   };
@@ -373,10 +457,11 @@ export default function AdminShopManager({
     new Set(expandedOrderRows.map((r) => r.groupName).filter(Boolean))
   ).sort();
 
-  const filteredOrderRows =
-    orderGroupFilter === "TODOS"
-      ? expandedOrderRows
-      : expandedOrderRows.filter((r) => r.groupName === orderGroupFilter);
+  const filteredOrderRows = expandedOrderRows.filter((r) => {
+    const matchesGroup = orderGroupFilter === "TODOS" || r.groupName === orderGroupFilter;
+    const matchesDup = !onlyDuplicates || r.isDuplicateCandidate;
+    return matchesGroup && matchesDup;
+  });
 
   const groupedOrderRows = filteredOrderRows.reduce<Record<string, ExpandedOrderRow[]>>(
     (acc, row) => {
@@ -388,38 +473,102 @@ export default function AdminShopManager({
     {}
   );
 
+  const handleSaveOrderEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingOrder) return;
+    setSaving(true);
+    setMsg("");
+    try {
+      const token = await getToken();
+      const targetCol =
+        (editingOrder.claim as any).source === "shop" ? "pedidos" : "seguimiento_claims";
+      const values: Record<string, any> = {
+        group: editingOrder.groupName.trim().toUpperCase(),
+        joinerName: editingOrder.joinerName.trim(),
+        joinerCode: editingOrder.joinerCode.trim(),
+        itemTitle: editingOrder.itemTitle.trim(),
+      };
+
+      const res = await fetch(`/api/data/${targetCol}`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          filters: [["id", editingOrder.claim.id]],
+          values,
+        }),
+      });
+      if (!res.ok) throw new Error("No se pudo guardar el cambio del pedido.");
+      setMsg(`Pedido actualizado (${values.group} · ${values.joinerName}).`);
+      setEditingOrder(null);
+      await onRefresh();
+    } catch (err: any) {
+      setMsg(err?.message || "Error al editar pedido.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleRemoveDuplicateClaim = async (claim: ClaimRecord, label: string) => {
+    if (!window.confirm(`¿Quitar este pedido duplicado de "${label}"?`)) return;
+    setSaving(true);
+    setMsg("");
+    try {
+      const token = await getToken();
+      const targetCol = (claim as any).source === "shop" ? "pedidos" : "seguimiento_claims";
+      const res = await fetch(`/api/data/${targetCol}`, {
+        method: "DELETE",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ filters: [["id", claim.id]] }),
+      });
+      if (!res.ok) throw new Error("No se pudo eliminar el pedido duplicado.");
+      setMsg(`Pedido duplicado eliminado: ${label}`);
+      await onRefresh();
+    } catch (err: any) {
+      setMsg(err?.message || "Error al eliminar duplicado.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleOpenJoinerAdminView = (row: ExpandedOrderRow) => {
     const c = row.claim;
     const targetUid = row.resolvedUserId || c.userId;
-    const allUserClaims = claims.filter(
-      (item) =>
-        (targetUid && item.userId === targetUid) ||
+    const allUserClaims = claims.filter((item) => {
+      const itemInfo = resolveJoinerInfo(item);
+      return (
+        (targetUid && (item.userId === targetUid || itemInfo.resolvedUserId === targetUid)) ||
         (c.userId && item.userId === c.userId) ||
         (c.joinerCode &&
           item.joinerCode &&
-          item.joinerCode.toLowerCase() === c.joinerCode.toLowerCase())
-    );
-    const userGoClaims = allUserClaims.filter((item) => item.source === "go");
+          item.joinerCode.toLowerCase() === c.joinerCode.toLowerCase()) ||
+        itemInfo.displayName.toLowerCase() === row.displayName.toLowerCase()
+      );
+    });
+    const userGoClaims = allUserClaims.filter((item) => item.source !== "shop");
     const userShopClaims = allUserClaims.filter((item) => item.source === "shop");
-    const totalDebt = allUserClaims.reduce(
-      (sum, item) =>
-        sum + Math.max(0, Number(item.totalPrice || 0) - Number(item.amountPaid || 0)),
-      0
-    );
-    const alsoOrdered = allUserClaims
-      .filter((item) => item.id !== c.id)
-      .map((item) => item.itemTitle)
-      .filter(Boolean);
+    const totalAmount = allUserClaims.reduce((s, x) => s + Number(x.totalPrice || 0), 0);
+    const totalPaid = allUserClaims.reduce((s, x) => s + Number(x.amountPaid || 0), 0);
+    const totalDebt = Math.max(0, totalAmount - totalPaid);
 
     setJoinerProfilePreview({
       userId: targetUid,
       name: row.displayName,
       code: c.joinerCode || "",
       phone: row.phone,
+      instagram: row.instagram,
+      filterTab: "ALL",
       goClaims: userGoClaims,
       shopClaims: userShopClaims,
+      allClaims: allUserClaims,
+      totalAmount,
+      totalPaid,
       totalDebt,
-      alsoOrdered,
     });
   };
 
@@ -464,9 +613,14 @@ export default function AdminShopManager({
       </div>
 
       {msg && (
-        <div className="bg-[#d7f3ea] border border-[#68b89e] text-[#1c5946] p-3 text-xs font-bold flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4" />
-          <span>{msg}</span>
+        <div className="bg-[#d7f3ea] border border-[#68b89e] text-[#1c5946] p-3 text-xs font-bold flex items-center justify-between gap-2">
+          <span className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4" />
+            <span>{msg}</span>
+          </span>
+          <button type="button" onClick={() => setMsg("")} className="underline">
+            Cerrar
+          </button>
         </div>
       )}
 
@@ -823,9 +977,18 @@ export default function AdminShopManager({
               <Users className="w-4 h-4 text-[#68b89e]" />
               <span>Pedidos por Grupo ({filteredOrderRows.length})</span>
             </h3>
-            <span className="text-[11px] text-[#666666]">
-              Toca un pedido para ver el perfil del joiner
-            </span>
+            <button
+              type="button"
+              onClick={() => setOnlyDuplicates(!onlyDuplicates)}
+              className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold border inline-flex items-center gap-1 transition ${
+                onlyDuplicates
+                  ? "bg-amber-200 text-amber-950 border-amber-400"
+                  : "bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100"
+              }`}
+            >
+              <AlertTriangle className="w-3 h-3" />
+              <span>Posibles duplicados ({duplicateKeysSet.size})</span>
+            </button>
           </div>
 
           {availableOrderGroups.length > 0 && (
@@ -908,11 +1071,16 @@ export default function AdminShopManager({
                             </div>
                           )}
                           <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
                               <span className="font-extrabold text-[#1e4e79] underline decoration-pink-300 text-left">
                                 {c.joinerCode ? `${c.joinerCode} · ` : ""}
                                 {row.displayName} ↗
                               </span>
+                              {row.isDuplicateCandidate && (
+                                <span className="bg-amber-100 text-amber-900 text-[9px] font-black uppercase px-1.5 py-0.5 rounded-full">
+                                  Posible duplicado
+                                </span>
+                              )}
                               {row.phone && (
                                 <span className="text-[11px] font-bold text-[#1c5946] inline-flex items-center gap-1">
                                   <Phone className="w-3 h-3" />
@@ -924,9 +1092,48 @@ export default function AdminShopManager({
                             <p className="text-[10px] text-[#888888]">{dateLabel}</p>
                           </div>
                         </div>
-                        <span className="font-extrabold flex-shrink-0">
-                          ${Number(row.price || 0).toFixed(2)}
-                        </span>
+
+                        <div
+                          className="flex flex-col items-end gap-1.5 flex-shrink-0"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <span className="font-extrabold text-xs">
+                            ${Number(row.price || 0).toFixed(2)}
+                          </span>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={saving}
+                              onClick={() =>
+                                setEditingOrder({
+                                  claim: c,
+                                  groupName: row.groupName === "SIN GRUPO" ? "STRAY KIDS" : row.groupName,
+                                  joinerName: row.displayName,
+                                  joinerCode: c.joinerCode || "",
+                                  itemTitle: c.itemTitle || row.subLabel,
+                                })
+                              }
+                              className="border border-[#eaeaea] bg-[#fafafa] hover:bg-[#f9d8e6]/60 px-2 py-1 text-[10px] font-bold inline-flex items-center gap-0.5"
+                              title="Editar grupo o nombre"
+                            >
+                              <Pencil className="w-3 h-3" />
+                              <span>Editar</span>
+                            </button>
+                            {row.isDuplicateCandidate && (
+                              <button
+                                type="button"
+                                disabled={saving}
+                                onClick={() =>
+                                  handleRemoveDuplicateClaim(c, `${row.displayName} — ${row.subLabel}`)
+                                }
+                                className="border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 px-2 py-1 text-[10px] font-bold"
+                                title="Quitar pedido duplicado"
+                              >
+                                Quitar
+                              </button>
+                            )}
+                          </div>
+                        </div>
                       </div>
                     );
                   })}
@@ -937,23 +1144,110 @@ export default function AdminShopManager({
         </div>
       </div>
 
-      {joinerProfilePreview && (
+      {/* MODAL PARA EDITAR GRUPO / NOMBRE / ARTÍCULO DE UN PEDIDO */}
+      {editingOrder && (
         <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4">
-          <div className="bg-white border border-[#eaeaea] max-w-2xl w-full max-h-[88vh] overflow-y-auto p-6 space-y-5 text-xs">
-            <div className="flex items-start justify-between gap-3 border-b border-[#eaeaea] pb-3">
+          <form
+            onSubmit={handleSaveOrderEdit}
+            className="bg-white border border-[#eaeaea] max-w-md w-full p-5 space-y-4 text-xs shadow-xl"
+          >
+            <div className="flex items-center justify-between border-b border-[#eaeaea] pb-2.5">
+              <h4 className="text-sm font-black uppercase">Editar Pedido</h4>
+              <button
+                type="button"
+                onClick={() => setEditingOrder(null)}
+                className="p-1 border border-[#eaeaea]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
               <div>
-                <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#7a2648]">
-                  Perfil del Joiner · Vista Admin
-                </p>
-                <h4 className="text-lg font-black text-[#141414]">
-                  {joinerProfilePreview.code ? `${joinerProfilePreview.code} · ` : ""}
-                  {joinerProfilePreview.name}
-                </h4>
-                {joinerProfilePreview.phone && (
-                  <p className="text-xs font-bold text-[#1c5946] mt-0.5">
-                    Tel: {joinerProfilePreview.phone}
-                  </p>
-                )}
+                <label className="block font-bold mb-1">Grupo</label>
+                <input
+                  type="text"
+                  required
+                  value={editingOrder.groupName}
+                  onChange={(e) =>
+                    setEditingOrder({ ...editingOrder, groupName: e.target.value })
+                  }
+                  placeholder="Ej: STRAY KIDS, ENHYPEN, EVAN"
+                  className="w-full border border-[#dcdcdc] px-3 py-2"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block font-bold mb-1">Código Joiner</label>
+                  <input
+                    type="text"
+                    value={editingOrder.joinerCode}
+                    onChange={(e) =>
+                      setEditingOrder({ ...editingOrder, joinerCode: e.target.value })
+                    }
+                    placeholder="Ej: HYU-003"
+                    className="w-full border border-[#dcdcdc] px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold mb-1">Nombre de quien pidió</label>
+                  <input
+                    type="text"
+                    required
+                    value={editingOrder.joinerName}
+                    onChange={(e) =>
+                      setEditingOrder({ ...editingOrder, joinerName: e.target.value })
+                    }
+                    className="w-full border border-[#dcdcdc] px-3 py-2"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold mb-1">Artículo / Detalle</label>
+                <input
+                  type="text"
+                  required
+                  value={editingOrder.itemTitle}
+                  onChange={(e) =>
+                    setEditingOrder({ ...editingOrder, itemTitle: e.target.value })
+                  }
+                  className="w-full border border-[#dcdcdc] px-3 py-2"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditingOrder(null)}
+                className="border border-[#dcdcdc] px-4 py-2 font-bold"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="bg-[#141414] text-white px-4 py-2 font-extrabold uppercase"
+              >
+                {saving ? "Guardando..." : "Guardar cambios"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* MODAL PERFIL DEL JOINER — ESTILO TERCERA CAPTURA */}
+      {joinerProfilePreview && (
+        <div className="fixed inset-0 z-50 bg-[#1e141b]/45 backdrop-blur-[1px] flex items-center justify-center p-3 sm:p-5">
+          <div className="bg-[#fffafc] border border-[#f0dce6] rounded-3xl max-w-4xl w-full max-h-[90vh] overflow-y-auto p-4 sm:p-6 space-y-5 text-xs shadow-2xl">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#f0e3eb] pb-3">
+              <div className="flex items-center gap-2 text-xs font-extrabold text-[#6b4c5e]">
+                <span>← Clientes / Perfil</span>
+                <span className="bg-[#f9d8e6] text-[#7a2648] text-[10px] px-2 py-0.5 rounded-full">
+                  Vista Admin
+                </span>
               </div>
               <div className="flex items-center gap-2">
                 {joinerProfilePreview.userId && (
@@ -964,113 +1258,298 @@ export default function AdminShopManager({
                       setJoinerProfilePreview(null);
                       onOpenJoiner(uid);
                     }}
-                    className="border border-[#141414] px-3 py-1.5 font-bold hover:bg-[#fafafa]"
+                    className="bg-white border border-[#e5d5de] hover:border-[#7a2648] text-[#7a2648] rounded-full px-3.5 py-1.5 font-extrabold"
                   >
-                    Abrir expediente completo
+                    Editar cliente / Expediente ↗
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={() => setJoinerProfilePreview(null)}
-                  className="p-1.5 border border-[#eaeaea] hover:bg-[#fafafa]"
+                  className="bg-white border border-[#e5d5de] rounded-full p-1.5 text-[#555555] hover:bg-[#fafafa]"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-3">
-              <div className="border border-[#eaeaea] bg-[#f9d8e6]/25 p-3">
-                <p className="text-[10px] font-extrabold uppercase text-[#7a2648]">
-                  Compró en GO
-                </p>
-                <p className="text-base font-black mt-0.5">
-                  {joinerProfilePreview.goClaims.length} ítems ($
-                  {joinerProfilePreview.goClaims
-                    .reduce((s, x) => s + Number(x.totalPrice || 0), 0)
-                    .toFixed(2)}
-                  )
-                </p>
-              </div>
-
-              <div className="border border-[#eaeaea] bg-[#d8ecfa]/30 p-3">
-                <p className="text-[10px] font-extrabold uppercase text-[#1e4e79]">
-                  Compró en Shop
-                </p>
-                <p className="text-base font-black mt-0.5">
-                  {joinerProfilePreview.shopClaims.length} ítems ($
-                  {joinerProfilePreview.shopClaims
-                    .reduce((s, x) => s + Number(x.totalPrice || 0), 0)
-                    .toFixed(2)}
-                  )
-                </p>
-              </div>
-
-              <div className="border border-[#eaeaea] bg-[#fff8e6] p-3">
-                <p className="text-[10px] font-extrabold uppercase text-[#8a5a00]">
-                  Cuánto debe
-                </p>
-                <p className="text-base font-black text-[#8a5a00] mt-0.5">
-                  ${joinerProfilePreview.totalDebt.toFixed(2)} USD
-                </p>
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <h5 className="font-extrabold uppercase text-[11px] text-[#333333]">
-                Compras en GO
-              </h5>
-              {joinerProfilePreview.goClaims.length === 0 ? (
-                <p className="text-[#888888] border border-[#eaeaea] p-3">
-                  No registra compras en GO.
-                </p>
-              ) : (
-                <div className="border border-[#eaeaea] divide-y divide-[#f2f2f2]">
-                  {joinerProfilePreview.goClaims.map((gc) => (
-                    <div key={gc.id} className="p-2.5 flex justify-between gap-2">
-                      <span>{gc.itemTitle}</span>
-                      <span className="font-bold">
-                        ${Number(gc.totalPrice || 0).toFixed(2)}
-                      </span>
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
+              {/* Tarjeta izquierda de perfil y resumen */}
+              <div className="md:col-span-4 space-y-3">
+                <div className="bg-white border border-[#f0e3eb] rounded-3xl p-4 space-y-3">
+                  <div className="flex items-center gap-3">
+                    <div className="w-12 h-12 rounded-2xl bg-[#f9d8e6]/70 border border-[#f2c6da] flex items-center justify-center text-lg font-black text-[#7a2648] flex-shrink-0">
+                      {joinerProfilePreview.name.charAt(0).toUpperCase() || "J"}
                     </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="space-y-2">
-              <h5 className="font-extrabold uppercase text-[11px] text-[#333333]">
-                Compras en Shop
-              </h5>
-              {joinerProfilePreview.shopClaims.length === 0 ? (
-                <p className="text-[#888888] border border-[#eaeaea] p-3">
-                  No registra compras en Shop.
-                </p>
-              ) : (
-                <div className="border border-[#eaeaea] divide-y divide-[#f2f2f2]">
-                  {joinerProfilePreview.shopClaims.map((sc) => (
-                    <div key={sc.id} className="p-2.5 flex justify-between gap-2">
-                      <span>{sc.itemTitle}</span>
-                      <span className="font-bold">
-                        ${Number(sc.totalPrice || 0).toFixed(2)}
-                      </span>
+                    <div className="min-w-0">
+                      <h4 className="text-base font-black text-[#141414] truncate">
+                        {joinerProfilePreview.name}
+                      </h4>
+                      {joinerProfilePreview.code && (
+                        <p className="text-[11px] font-bold text-[#7a2648]">
+                          {joinerProfilePreview.code}
+                        </p>
+                      )}
+                      {joinerProfilePreview.phone && (
+                        <p className="text-[11px] font-bold text-[#1c5946]">
+                          📞 {joinerProfilePreview.phone}
+                        </p>
+                      )}
+                      {joinerProfilePreview.instagram && (
+                        <p className="text-[11px] font-bold text-[#7a2648]">
+                          @{joinerProfilePreview.instagram.replace(/^@/, "")}
+                        </p>
+                      )}
                     </div>
-                  ))}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 pt-1">
+                    <div className="rounded-2xl bg-[#fff7fa] border border-[#f7e1eb] p-2.5 text-center">
+                      <p className="text-sm font-black text-[#141414]">
+                        {joinerProfilePreview.allClaims.length}
+                      </p>
+                      <p className="text-[10px] text-[#777777]">Items</p>
+                    </div>
+                    <div className="rounded-2xl bg-[#f4f9ff] border border-[#dcebfa] p-2.5 text-center">
+                      <p className="text-sm font-black text-[#141414]">
+                        ${joinerProfilePreview.totalAmount.toFixed(2)}
+                      </p>
+                      <p className="text-[10px] text-[#777777]">Total</p>
+                    </div>
+                    <div className="rounded-2xl bg-[#f3fbf7] border border-[#d6efe3] p-2.5 text-center">
+                      <p className="text-sm font-black text-[#1c5946]">
+                        ${joinerProfilePreview.totalPaid.toFixed(2)}
+                      </p>
+                      <p className="text-[10px] text-[#1c5946]">Pagado</p>
+                    </div>
+                    <div className="rounded-2xl bg-[#fffaf0] border border-[#f5e4bd] p-2.5 text-center">
+                      <p className="text-sm font-black text-[#8a5a00]">
+                        ${joinerProfilePreview.totalDebt.toFixed(2)}
+                      </p>
+                      <p className="text-[10px] text-[#8a5a00]">Pendiente</p>
+                    </div>
+                  </div>
                 </div>
-              )}
+
+                <div className="bg-white border border-[#f0e3eb] rounded-3xl p-4 space-y-2">
+                  <h5 className="text-xs font-black text-[#141414]">Resumen de cuenta</h5>
+                  <div className="flex justify-between text-[11px] text-[#666666]">
+                    <span>Total de compras</span>
+                    <span className="font-bold text-[#141414]">
+                      ${joinerProfilePreview.totalAmount.toFixed(2)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-[11px] text-[#666666]">
+                    <span>Total pagado</span>
+                    <span className="font-bold text-[#1c5946]">
+                      ${joinerProfilePreview.totalPaid.toFixed(2)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between border-t border-[#f5eef2] pt-2 text-xs font-black">
+                    <span className="text-[#a83868]">Saldo pendiente</span>
+                    <span className="text-[#a83868]">
+                      ${joinerProfilePreview.totalDebt.toFixed(2)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Columna derecha: Pestañas y bloques agrupados por GO o Tienda */}
+              <div className="md:col-span-8 space-y-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setJoinerProfilePreview({ ...joinerProfilePreview, filterTab: "ALL" })
+                    }
+                    className={`rounded-full px-4 py-1.5 text-xs font-extrabold transition ${
+                      joinerProfilePreview.filterTab === "ALL"
+                        ? "bg-[#b85a8a] text-white"
+                        : "bg-white border border-[#ebd9e3] text-[#6b4c5e]"
+                    }`}
+                  >
+                    Todos ({joinerProfilePreview.allClaims.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setJoinerProfilePreview({ ...joinerProfilePreview, filterTab: "SHOP" })
+                    }
+                    className={`rounded-full px-4 py-1.5 text-xs font-extrabold inline-flex items-center gap-1 transition ${
+                      joinerProfilePreview.filterTab === "SHOP"
+                        ? "bg-[#b85a8a] text-white"
+                        : "bg-white border border-[#ebd9e3] text-[#6b4c5e]"
+                    }`}
+                  >
+                    <ShoppingBag className="w-3.5 h-3.5" />
+                    <span>Tienda ({joinerProfilePreview.shopClaims.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setJoinerProfilePreview({ ...joinerProfilePreview, filterTab: "GO" })
+                    }
+                    className={`rounded-full px-4 py-1.5 text-xs font-extrabold inline-flex items-center gap-1 transition ${
+                      joinerProfilePreview.filterTab === "GO"
+                        ? "bg-[#b85a8a] text-white"
+                        : "bg-white border border-[#ebd9e3] text-[#6b4c5e]"
+                    }`}
+                  >
+                    <Package className="w-3.5 h-3.5" />
+                    <span>GOs ({joinerProfilePreview.goClaims.length})</span>
+                  </button>
+                </div>
+
+                {(() => {
+                  const baseList =
+                    joinerProfilePreview.filterTab === "SHOP"
+                      ? joinerProfilePreview.shopClaims
+                      : joinerProfilePreview.filterTab === "GO"
+                      ? joinerProfilePreview.goClaims
+                      : joinerProfilePreview.allClaims;
+
+                  if (baseList.length === 0) {
+                    return (
+                      <div className="bg-white border border-[#f0e3eb] rounded-3xl p-6 text-center text-[#888888]">
+                        No hay registros en esta categoría.
+                      </div>
+                    );
+                  }
+
+                  const groupedSections = baseList.reduce<Record<string, ClaimRecord[]>>(
+                    (acc, item) => {
+                      const isShop = item.source === "shop";
+                      const sectionTitle = isShop
+                        ? `TIENDA · ${resolveClaimGroup(item)}`
+                        : `GO: ${
+                            (item as any).goTitle ||
+                            (item as any).goName ||
+                            resolveClaimGroup(item)
+                          }`;
+                      if (!acc[sectionTitle]) acc[sectionTitle] = [];
+                      acc[sectionTitle].push(item);
+                      return acc;
+                    },
+                    {}
+                  );
+
+                  return (
+                    <div className="space-y-3">
+                      {Object.entries(groupedSections).map(([secTitle, secItems]) => {
+                        const secTotal = secItems.reduce(
+                          (s, x) => s + Number(x.totalPrice || 0),
+                          0
+                        );
+                        const secPaid = secItems.reduce(
+                          (s, x) => s + Number(x.amountPaid || 0),
+                          0
+                        );
+                        const secBadge = getPaymentBadge(secTotal, secPaid);
+
+                        return (
+                          <div
+                            key={secTitle}
+                            className="bg-white border border-[#f0e3eb] rounded-3xl p-4 space-y-2.5"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="text-xs font-black text-[#141414] truncate">
+                                  {secTitle}
+                                </span>
+                                <span className="text-[11px] text-[#888888]">
+                                  ({secItems.length} {secItems.length === 1 ? "item" : "items"})
+                                </span>
+                              </div>
+                              <span
+                                className={`text-[10px] font-extrabold px-2.5 py-0.5 rounded-full border ${secBadge.className}`}
+                              >
+                                {secBadge.label}
+                              </span>
+                            </div>
+
+                            <div className="divide-y divide-[#f6edf2]">
+                              {secItems.map((it, idx) => {
+                                const itemTotal = Number(it.totalPrice || 0);
+                                const itemPaid = Number(it.amountPaid || 0);
+                                const badge = getPaymentBadge(itemTotal, itemPaid);
+                                const imgKey = `preview-${it.id}-${idx}`;
+                                const isBroken = Boolean(brokenImages[imgKey]);
+
+                                return (
+                                  <div
+                                    key={it.id || idx}
+                                    className="py-2.5 flex items-center justify-between gap-3"
+                                  >
+                                    <div className="flex items-center gap-3 min-w-0">
+                                      {it.itemImage && !isBroken ? (
+                                        <img
+                                          src={it.itemImage}
+                                          alt={it.itemTitle || ""}
+                                          onError={() =>
+                                            setBrokenImages((prev) => ({ ...prev, [imgKey]: true }))
+                                          }
+                                          className="w-11 h-11 rounded-xl object-cover border border-[#f0e3eb] bg-[#fafafa] flex-shrink-0"
+                                        />
+                                      ) : (
+                                        <div className="w-11 h-11 rounded-xl bg-[#fdf2f7] border border-[#f0e3eb] flex items-center justify-center text-sm flex-shrink-0">
+                                          🎀
+                                        </div>
+                                      )}
+                                      <div className="min-w-0">
+                                        <p className="text-xs font-extrabold text-[#141414] truncate">
+                                          {it.itemTitle}
+                                        </p>
+                                        <div className="flex flex-wrap gap-1 mt-0.5">
+                                          {(it as any).member && (
+                                            <span className="bg-[#fdf2f7] text-[#8a3b62] text-[10px] font-bold px-2 py-0.5 rounded-full">
+                                              {(it as any).member}
+                                            </span>
+                                          )}
+                                          {resolveClaimGroup(it) !== "SIN GRUPO" && (
+                                            <span className="bg-[#f3f0ff] text-[#5c3ea8] text-[10px] font-bold px-2 py-0.5 rounded-full">
+                                              {resolveClaimGroup(it)}
+                                            </span>
+                                          )}
+                                        </div>
+                                      </div>
+                                    </div>
+
+                                    <div className="flex items-center gap-2.5 flex-shrink-0">
+                                      <div className="text-right">
+                                        <p className="text-xs font-black text-[#141414]">
+                                          ${itemTotal.toFixed(2)} USD
+                                        </p>
+                                        <p className="text-[10px] text-[#888888]">x1</p>
+                                      </div>
+                                      <span
+                                        className={`text-[10px] font-extrabold px-2.5 py-1 rounded-full border ${badge.className}`}
+                                      >
+                                        {badge.label}
+                                      </span>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
+              </div>
             </div>
 
-            <div className="border border-[#eaeaea] bg-[#fafafa] p-3.5 space-y-1">
-              <h5 className="font-extrabold uppercase text-[11px] text-[#7a2648]">
-                También ordenó:
-              </h5>
-              {joinerProfilePreview.alsoOrdered.length === 0 ? (
-                <p className="text-[#777777]">Sin otros pedidos adicionales.</p>
-              ) : (
-                <p className="text-[#222222] font-medium">
-                  {joinerProfilePreview.alsoOrdered.join(" · ")}
-                </p>
-              )}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#f0e3eb] pt-3 bg-white rounded-2xl px-4 py-2.5">
+              <span className="font-bold text-[#555555]">
+                Total de items: <strong>{joinerProfilePreview.allClaims.length}</strong>
+              </span>
+              <span className="font-extrabold text-[#141414]">
+                Total: ${joinerProfilePreview.totalAmount.toFixed(2)} USD
+              </span>
+              <span className="font-black text-[#a83868]">
+                Saldo pendiente: ${joinerProfilePreview.totalDebt.toFixed(2)} USD
+              </span>
             </div>
           </div>
         </div>
