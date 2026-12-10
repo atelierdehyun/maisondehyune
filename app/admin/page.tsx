@@ -125,7 +125,7 @@ export default function AdminDashboardPage() {
 
     if (!approve) {
       await updateDoc(payRef, {
-        status: isLegacyProof ? "Rechazado" : "Rechazado",
+        status: "Rechazado",
         rejectedAt: new Date().toISOString(),
       });
       const receiptKey = String(payment.receiptNumber || "").replace(
@@ -224,7 +224,6 @@ export default function AdminDashboardPage() {
           if (errData?.error) errMsg = errData.error;
         } catch {}
 
-        // Intentar respaldo directo en Firestore si el pago existe ahí
         await applyClientFallbackDecision(payment, approve).catch(() => {
           throw new Error(errMsg);
         });
@@ -239,6 +238,49 @@ export default function AdminDashboardPage() {
     } catch (err: any) {
       setFeedback(
         `No se pudo procesar el comprobante #${payment.receiptNumber}: ${
+          err?.message || "error desconocido"
+        }`
+      );
+    }
+  };
+
+  const handleDeletePayment = async (payment: PaymentRecord) => {
+    const currentUser = firebaseAuth.currentUser || authUser;
+    if (!currentUser) {
+      setFeedback("Error: tu sesión expiró. Vuelve a iniciar sesión.");
+      return;
+    }
+
+    setFeedback("");
+
+    try {
+      const token = await currentUser.getIdToken();
+      const res = await fetch(
+        `/api/payments?paymentId=${encodeURIComponent(payment.id)}`,
+        {
+          method: "DELETE",
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+
+      if (!res.ok) {
+        let errMsg = `Error ${res.status}`;
+        try {
+          const errData = await res.json();
+          if (errData?.error) errMsg = errData.error;
+        } catch {}
+        throw new Error(errMsg);
+      }
+
+      setFeedback(
+        `Comprobante #${payment.receiptNumber} eliminado. La joiner ya puede volver a subirlo.`
+      );
+      await refreshAllData();
+    } catch (err: any) {
+      setFeedback(
+        `No se pudo eliminar el comprobante #${payment.receiptNumber}: ${
           err?.message || "error desconocido"
         }`
       );
@@ -527,16 +569,15 @@ export default function AdminDashboardPage() {
               claims={claims}
               users={users}
               onDecision={handlePaymentDecision}
+              onDelete={handleDeletePayment}
               onOpenJoiner={openJoinerCard}
             />
           )}
 
           {activeTab === "gos" && authUser && (
             <AdminGosManager
-              authUser={authUser}
               gos={gos}
               claims={claims}
-              users={users}
               onRefresh={refreshAllData}
               onOpenJoiner={openJoinerCard}
             />
