@@ -158,7 +158,6 @@ export default function AdminShopManager({
   const [onlyDuplicates, setOnlyDuplicates] = useState(false);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
 
-  // Modal de edición de producto en catálogo
   const [editingProduct, setEditingProduct] = useState<{
     id: string;
     group: string;
@@ -169,7 +168,6 @@ export default function AdminShopManager({
     image: string;
   } | null>(null);
 
-  // Modal de edición rápida de grupo / nombre del pedido
   const [editingOrder, setEditingOrder] = useState<{
     claim: ClaimRecord;
     groupName: string;
@@ -178,14 +176,12 @@ export default function AdminShopManager({
     itemTitle: string;
   } | null>(null);
 
-  // Modal opcional para confirmar si se devuelve o no +1 al stock al quitar duplicado
   const [duplicateConfirm, setDuplicateConfirm] = useState<{
     claim: ClaimRecord;
     label: string;
     matchedShopItem?: ShopItem;
   } | null>(null);
 
-  // Modal de perfil del joiner
   const [joinerProfilePreview, setJoinerProfilePreview] = useState<{
     userId: string;
     name: string;
@@ -332,13 +328,14 @@ export default function AdminShopManager({
     0
   );
 
-  // Calcula reservados y compradores reales por producto del catálogo
   const getReservedCountForItem = (item: ShopItem): number => {
     const normTitle = normalizeItemTitle(item.title || "");
     return shopClaims.filter((c: any) => {
       if (c.itemId && String(c.itemId) === String(item.id)) return true;
       const cNorm = normalizeItemTitle(c.itemTitle || "");
-      return Boolean(normTitle && cNorm && (cNorm === normTitle || cNorm.includes(normTitle)));
+      return Boolean(
+        normTitle && cNorm && (cNorm === normTitle || cNorm.includes(normTitle))
+      );
     }).length;
   };
 
@@ -347,7 +344,9 @@ export default function AdminShopManager({
     return shopClaims.filter((c: any) => {
       if (c.itemId && String(c.itemId) === String(item.id)) return true;
       const cNorm = normalizeItemTitle(c.itemTitle || "");
-      return Boolean(normTitle && cNorm && (cNorm === normTitle || cNorm.includes(normTitle)));
+      return Boolean(
+        normTitle && cNorm && (cNorm === normTitle || cNorm.includes(normTitle))
+      );
     });
   };
 
@@ -389,8 +388,9 @@ export default function AdminShopManager({
   const activeDetailProduct = useMemo(() => {
     if (filteredProducts.length === 0) return null;
     return (
-      filteredProducts.find((p) => String(p.id) === String(selectedProductId)) ||
-      filteredProducts[0]
+      filteredProducts.find(
+        (p) => String(p.id) === String(selectedProductId)
+      ) || filteredProducts[0]
     );
   }, [filteredProducts, selectedProductId]);
 
@@ -451,7 +451,8 @@ export default function AdminShopManager({
             {
               group: item.group || "Stray Kids",
               member: item.member || "",
-              category: (item as any).category || classifyProductCategory(item),
+              category:
+                (item as any).category || classifyProductCategory(item),
               isFanmade: Boolean((item as any).isFanmade),
               title: `${item.title} (Copia)`,
               price: Number(item.price || 0),
@@ -479,11 +480,16 @@ export default function AdminShopManager({
   const toggleSelectAllPage = () => {
     const pageIds = paginatedProducts.map((p) => String(p.id));
     const allSelected =
-      pageIds.length > 0 && pageIds.every((id) => selectedProductIds.includes(id));
+      pageIds.length > 0 &&
+      pageIds.every((id) => selectedProductIds.includes(id));
     if (allSelected) {
-      setSelectedProductIds((prev) => prev.filter((id) => !pageIds.includes(id)));
+      setSelectedProductIds((prev) =>
+        prev.filter((id) => !pageIds.includes(id))
+      );
     } else {
-      setSelectedProductIds((prev) => Array.from(new Set([...prev, ...pageIds])));
+      setSelectedProductIds((prev) =>
+        Array.from(new Set([...prev, ...pageIds]))
+      );
     }
   };
 
@@ -810,9 +816,7 @@ export default function AdminShopManager({
       });
       if (!res.ok)
         throw new Error("No se pudo guardar el cambio del pedido.");
-      setMsg(
-        `Pedido actualizado (${values.group} · ${values.joinerName}).`
-      );
+      setMsg(`Pedido actualizado (${values.group} · ${values.joinerName}).`);
       setEditingOrder(null);
       await onRefresh();
     } catch (err: any) {
@@ -840,7 +844,7 @@ export default function AdminShopManager({
         body: JSON.stringify({ filters: [["id", claim.id]] }),
       });
       if (!delRes.ok)
-        throw new Error("No se pudo eliminar el pedido duplicado.");
+        throw new Error("No se pudo eliminar el pedido.");
 
       if (restoreStock && matchedShopItem) {
         const currentStock = Number(matchedShopItem.stock ?? 0);
@@ -918,7 +922,6 @@ export default function AdminShopManager({
 
   return (
     <div className="space-y-6 text-[#141414]">
-      {/* Resumen superior */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
         <div className="border border-[#eaeaea] bg-[#f9d8e6]/25 rounded-2xl p-4">
           <p className="text-[10px] font-extrabold uppercase text-[#7a2648]">
@@ -981,7 +984,6 @@ export default function AdminShopManager({
         </div>
       )}
 
-      {/* Pestañas principales: Productos y Pedidos + Buscador */}
       <div className="bg-white border border-[#eaeaea] rounded-3xl p-4 sm:p-5 space-y-4">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-[#f0f0f0] pb-3.5">
           <div className="flex flex-wrap items-center gap-2">
@@ -1026,7 +1028,6 @@ export default function AdminShopManager({
 
         {activeTab === "productos" ? (
           <div className="space-y-4">
-            {/* Filtros por categoría */}
             <div className="flex flex-wrap items-center gap-2">
               {["Todos", "Álbumes", "Photocards", "Merch", "Fanmade"].map(
                 (cat) => {
@@ -1052,7 +1053,6 @@ export default function AdminShopManager({
               )}
             </div>
 
-            {/* Layout tabla + panel lateral de detalle */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
               <div className="lg:col-span-8 bg-white border border-[#eaeaea] rounded-2xl overflow-hidden">
                 <div className="overflow-x-auto">
@@ -1149,7 +1149,8 @@ export default function AdminShopManager({
                                       {item.title}
                                     </p>
                                     <p className="text-[11px] text-[#777777] truncate max-w-[210px]">
-                                      {item.member || classifyProductCategory(item)}
+                                      {item.member ||
+                                        classifyProductCategory(item)}
                                     </p>
                                   </div>
                                 </div>
@@ -1232,7 +1233,6 @@ export default function AdminShopManager({
                   </table>
                 </div>
 
-                {/* Pie de tabla: selección masiva y paginación */}
                 <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 border-t border-[#eaeaea] bg-[#fafafa] text-xs">
                   <div className="flex items-center gap-2">
                     <span className="font-bold text-[#666666]">
@@ -1276,7 +1276,6 @@ export default function AdminShopManager({
                 </div>
               </div>
 
-              {/* Panel lateral de detalle del artículo seleccionado */}
               <div className="lg:col-span-4 bg-[#fafafa] border border-[#eaeaea] rounded-2xl p-4 space-y-4">
                 {!activeDetailProduct ? (
                   <p className="text-xs text-[#888888] text-center py-10">
@@ -1342,7 +1341,6 @@ export default function AdminShopManager({
                       </p>
                     </div>
 
-                    {/* 3 métricas clave: Stock, Reservados, Pagados */}
                     <div className="grid grid-cols-3 gap-2 bg-white border border-[#eaeaea] rounded-2xl p-2.5 text-center">
                       <div>
                         <p className="text-[10px] text-[#777777]">Stock</p>
@@ -1371,7 +1369,6 @@ export default function AdminShopManager({
                       </div>
                     </div>
 
-                    {/* Lista de compradores de este artículo */}
                     <div className="bg-white border border-[#eaeaea] rounded-2xl p-3 space-y-2">
                       <p className="text-xs font-extrabold text-[#141414]">
                         Compradores ({activeProductClaims.length})
@@ -1436,7 +1433,6 @@ export default function AdminShopManager({
             </div>
           </div>
         ) : (
-          /* Pestaña Pedidos */
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-extrabold uppercase flex items-center gap-1.5">
@@ -1602,23 +1598,22 @@ export default function AdminShopManager({
                                 <Pencil className="w-3 h-3" />
                                 <span>Editar</span>
                               </button>
-                              {row.isDuplicateCandidate && (
-                                <button
-                                  type="button"
-                                  disabled={saving}
-                                  onClick={() =>
-                                    setDuplicateConfirm({
-                                      claim: c,
-                                      label: `${row.displayName} — ${row.subLabel}`,
-                                      matchedShopItem: findMatchingShopItem(c),
-                                    })
-                                  }
-                                  className="border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 px-2 py-1 text-[10px] font-bold"
-                                  title="Quitar pedido duplicado"
-                                >
-                                  Quitar
-                                </button>
-                              )}
+                              <button
+                                type="button"
+                                disabled={saving}
+                                onClick={() =>
+                                  setDuplicateConfirm({
+                                    claim: c,
+                                    label: `${row.displayName} — ${row.subLabel}`,
+                                    matchedShopItem: findMatchingShopItem(c),
+                                  })
+                                }
+                                className="border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 px-2 py-1 text-[10px] font-bold inline-flex items-center gap-0.5"
+                                title="Quitar pedido"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                                <span>Quitar</span>
+                              </button>
                             </div>
                           </div>
                         </div>
@@ -1632,7 +1627,6 @@ export default function AdminShopManager({
         )}
       </div>
 
-      {/* Formulario para publicar nuevos artículos en Tienda */}
       <form
         onSubmit={handleCreateProduct}
         className="border border-[#eaeaea] bg-[#fafafa] rounded-3xl p-6 space-y-4 text-xs"
@@ -1900,7 +1894,6 @@ export default function AdminShopManager({
         </button>
       </form>
 
-      {/* Avatares Circulares de Grupos e Idols */}
       <div className="border border-[#eaeaea] bg-[#fafafa] rounded-3xl p-5 space-y-4">
         <div>
           <h3 className="text-sm font-extrabold uppercase tracking-wider flex items-center gap-1.5">
@@ -2036,7 +2029,6 @@ export default function AdminShopManager({
         )}
       </div>
 
-      {/* Modal para editar un artículo de la tienda */}
       {editingProduct && (
         <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4">
           <form
@@ -2056,7 +2048,9 @@ export default function AdminShopManager({
 
             <div className="space-y-3">
               <div>
-                <label className="block font-bold mb-1">Nombre del artículo</label>
+                <label className="block font-bold mb-1">
+                  Nombre del artículo
+                </label>
                 <input
                   type="text"
                   required
@@ -2173,13 +2167,12 @@ export default function AdminShopManager({
         </div>
       )}
 
-      {/* Modal opcional para quitar duplicado y preguntar por stock */}
       {duplicateConfirm && (
         <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4">
           <div className="bg-white border border-[#eaeaea] max-w-md w-full p-5 space-y-4 text-xs shadow-xl">
             <div className="flex items-center justify-between border-b border-[#eaeaea] pb-2.5">
               <h4 className="text-sm font-black uppercase text-rose-800">
-                Quitar pedido duplicado
+                Quitar pedido
               </h4>
               <button
                 type="button"
@@ -2221,7 +2214,6 @@ export default function AdminShopManager({
         </div>
       )}
 
-      {/* Modal para editar grupo / nombre / artículo de un pedido */}
       {editingOrder && (
         <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4">
           <form
@@ -2331,7 +2323,6 @@ export default function AdminShopManager({
         </div>
       )}
 
-      {/* Modal perfil del joiner */}
       {joinerProfilePreview && (
         <div className="fixed inset-0 z-50 bg-[#1e141b]/45 backdrop-blur-[1px] flex items-center justify-center p-3 sm:p-5">
           <div className="bg-[#fffafc] border border-[#f0dce6] rounded-3xl max-w-4xl w-full max-h-[90vh] overflow-y-auto p-4 sm:p-6 space-y-5 text-xs shadow-2xl">
