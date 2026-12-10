@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { firebaseAuth } from "@/lib/firebaseClient";
-import type { ShopItem, ClaimRecord } from "@/lib/types";
+import type { ShopItem, ClaimRecord, JoinerProfile } from "@/lib/types";
 import PhotoUploader from "@/components/PhotoUploader";
 import {
   Plus,
@@ -18,6 +18,7 @@ import {
 interface Props {
   shopItems: ShopItem[];
   claims: ClaimRecord[];
+  users?: JoinerProfile[];
   onRefresh: () => Promise<void>;
   onOpenJoiner: (uid: string) => void;
 }
@@ -30,11 +31,37 @@ type ExpandedOrderRow = {
   image: string;
   phone: string;
   displayName: string;
+  resolvedUserId: string;
+  groupName: string;
 };
+
+function inferGroupFromText(text: string): string {
+  const upper = String(text || "").toUpperCase();
+  const knownGroups = [
+    "STRAY KIDS",
+    "ENHYPEN",
+    "EVAN",
+    "BOYNEXTDOOR",
+    "TXT",
+    "ATEEZ",
+    "SEVENTEEN",
+    "RIIZE",
+    "ZEROBASEONE",
+    "NCT",
+    "AESPA",
+    "NEWJEANS",
+    "LESSERAFIM",
+    "IVE",
+    "TWICE",
+    "BTS",
+  ];
+  return knownGroups.find((g) => upper.includes(g)) || "SIN GRUPO";
+}
 
 export default function AdminShopManager({
   shopItems,
   claims,
+  users = [],
   onRefresh,
   onOpenJoiner,
 }: Props) {
@@ -64,6 +91,8 @@ export default function AdminShopManager({
   ]);
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState("");
+  const [orderGroupFilter, setOrderGroupFilter] = useState<string>("TODOS");
+  const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
 
   const [joinerProfilePreview, setJoinerProfilePreview] = useState<{
     userId: string;
@@ -194,9 +223,11 @@ export default function AdminShopManager({
     0
   );
 
-  const getClaimPhone = (c: any): string =>
+  const getClaimPhone = (c: any, matchedUser?: JoinerProfile): string =>
     String(
-      c?.joinerPhone ||
+      matchedUser?.phone ||
+        (matchedUser as any)?.telefono ||
+        c?.joinerPhone ||
         c?.phone ||
         c?.whatsapp ||
         c?.telefono ||
@@ -204,10 +235,66 @@ export default function AdminShopManager({
         ""
     ).trim();
 
+  const resolveJoinerInfo = (c: ClaimRecord) => {
+    const anyClaim = c as any;
+    const claimUid = String(c.userId || anyClaim.uid || "").trim();
+    const claimEmail = String(anyClaim.userEmail || anyClaim.email || "").trim().toLowerCase();
+    const claimCode = String(c.joinerCode || "").trim().toLowerCase();
+
+    const matchedUser = users.find(
+      (u) =>
+        (claimUid && String(u.uid || "").trim() === claimUid) ||
+        (claimEmail && String(u.email || "").trim().toLowerCase() === claimEmail) ||
+        (claimCode && String(u.joinerCode || "").trim().toLowerCase() === claimCode)
+    );
+
+    const rawName = String(
+      matchedUser?.name ||
+        (matchedUser as any)?.nombre_completo ||
+        c.joinerName ||
+        anyClaim.userName ||
+        ""
+    ).trim();
+
+    const isGenericName = !rawName || rawName.toLowerCase() === "joiner";
+    const fallbackEmailName = claimEmail ? claimEmail.split("@")[0] : "";
+    const displayName = !isGenericName
+      ? rawName
+      : fallbackEmailName || c.joinerCode || "Joiner";
+
+    return {
+      displayName,
+      resolvedUserId: matchedUser?.uid || claimUid,
+      phone: getClaimPhone(anyClaim, matchedUser),
+    };
+  };
+
+  const resolveClaimGroup = (c: ClaimRecord): string => {
+    const anyClaim = c as any;
+    const directGroup = String(anyClaim.group || anyClaim.artist || anyClaim.grupo || "").trim();
+    if (directGroup) return directGroup.toUpperCase();
+
+    const titleLower = String(c.itemTitle || "").toLowerCase();
+    const baseTitle = titleLower.split("—")[0].split("[")[0].trim();
+
+    const matchedShopItem = shopItems.find((it) => {
+      const itTitle = String(it.title || "").trim().toLowerCase();
+      return (
+        (anyClaim.itemId && String(it.id) === String(anyClaim.itemId)) ||
+        (itTitle && (itTitle === titleLower || itTitle === baseTitle || titleLower.includes(itTitle)))
+      );
+    });
+
+    const shopGroup = String(matchedShopItem?.group || (matchedShopItem as any)?.artist || "").trim();
+    if (shopGroup) return shopGroup.toUpperCase();
+
+    return inferGroupFromText(`${c.itemTitle || ""} ${anyClaim.details || ""}`);
+  };
+
   const expandClaimIntoRows = (c: ClaimRecord): ExpandedOrderRow[] => {
     const anyClaim = c as any;
-    const phone = getClaimPhone(anyClaim);
-    const displayName = c.joinerName || "Joiner";
+    const { displayName, resolvedUserId, phone } = resolveJoinerInfo(c);
+    const groupName = resolveClaimGroup(c);
 
     const rawParts = Array.isArray(anyClaim.items)
       ? anyClaim.items
@@ -239,6 +326,8 @@ export default function AdminShopManager({
           image: partImg,
           phone,
           displayName,
+          resolvedUserId,
+          groupName,
         };
       });
     }
@@ -258,6 +347,8 @@ export default function AdminShopManager({
         image: c.itemImage,
         phone,
         displayName,
+        resolvedUserId,
+        groupName,
       }));
     }
 
@@ -270,19 +361,41 @@ export default function AdminShopManager({
         image: c.itemImage,
         phone,
         displayName,
+        resolvedUserId,
+        groupName,
       },
     ];
   };
 
   const expandedOrderRows: ExpandedOrderRow[] = shopClaims.flatMap(expandClaimIntoRows);
 
+  const availableOrderGroups = Array.from(
+    new Set(expandedOrderRows.map((r) => r.groupName).filter(Boolean))
+  ).sort();
+
+  const filteredOrderRows =
+    orderGroupFilter === "TODOS"
+      ? expandedOrderRows
+      : expandedOrderRows.filter((r) => r.groupName === orderGroupFilter);
+
+  const groupedOrderRows = filteredOrderRows.reduce<Record<string, ExpandedOrderRow[]>>(
+    (acc, row) => {
+      const key = row.groupName || "SIN GRUPO";
+      if (!acc[key]) acc[key] = [];
+      acc[key].push(row);
+      return acc;
+    },
+    {}
+  );
+
   const handleOpenJoinerAdminView = (row: ExpandedOrderRow) => {
     const c = row.claim;
+    const targetUid = row.resolvedUserId || c.userId;
     const allUserClaims = claims.filter(
       (item) =>
+        (targetUid && item.userId === targetUid) ||
         (c.userId && item.userId === c.userId) ||
-        (!c.userId &&
-          c.joinerCode &&
+        (c.joinerCode &&
           item.joinerCode &&
           item.joinerCode.toLowerCase() === c.joinerCode.toLowerCase())
     );
@@ -299,7 +412,7 @@ export default function AdminShopManager({
       .filter(Boolean);
 
     setJoinerProfilePreview({
-      userId: c.userId,
+      userId: targetUid,
       name: row.displayName,
       code: c.joinerCode || "",
       phone: row.phone,
@@ -705,59 +818,121 @@ export default function AdminShopManager({
         </form>
 
         <div className="lg:col-span-6 space-y-3">
-          <h3 className="text-sm font-extrabold uppercase flex items-center gap-1.5">
-            <Users className="w-4 h-4 text-[#68b89e]" />
-            <span>Orden Cronológico de Pedidos ({expandedOrderRows.length})</span>
-          </h3>
-          <div className="border border-[#eaeaea] divide-y divide-[#eaeaea] bg-white max-h-[72vh] overflow-y-auto">
-            {expandedOrderRows.map((row) => {
-              const c = row.claim;
-              const parsedDate = new Date(c.createdAt);
-              const dateLabel = isNaN(parsedDate.getTime())
-                ? "Pedido registrado"
-                : parsedDate.toLocaleDateString("es-EC", {
-                    day: "2-digit",
-                    month: "short",
-                    year: "numeric",
-                  });
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-extrabold uppercase flex items-center gap-1.5">
+              <Users className="w-4 h-4 text-[#68b89e]" />
+              <span>Pedidos por Grupo ({filteredOrderRows.length})</span>
+            </h3>
+            <span className="text-[11px] text-[#666666]">
+              Toca un pedido para ver el perfil del joiner
+            </span>
+          </div>
 
-              return (
-                <div
-                  key={row.rowKey}
-                  className="p-3.5 text-xs flex items-center justify-between gap-3"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <img
-                      src={row.image}
-                      alt={row.subLabel}
-                      className="w-10 h-12 object-contain border border-[#eaeaea] bg-[#fafafa] flex-shrink-0"
-                    />
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                        <button
-                          type="button"
-                          onClick={() => handleOpenJoinerAdminView(row)}
-                          className="font-extrabold text-[#1e4e79] hover:underline text-left"
-                        >
-                          {c.joinerCode} · {row.displayName}
-                        </button>
-                        {row.phone && (
-                          <span className="text-[11px] font-bold text-[#1c5946] inline-flex items-center gap-1">
-                            <Phone className="w-3 h-3" />
-                            <span>{row.phone}</span>
-                          </span>
-                        )}
-                      </div>
-                      <p className="truncate text-[#333333]">{row.subLabel}</p>
-                      <p className="text-[10px] text-[#888888]">{dateLabel}</p>
-                    </div>
-                  </div>
-                  <span className="font-extrabold flex-shrink-0">
-                    ${Number(row.price || 0).toFixed(2)}
+          {availableOrderGroups.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => setOrderGroupFilter("TODOS")}
+                className={`px-2.5 py-1 text-[10px] font-extrabold uppercase border transition ${
+                  orderGroupFilter === "TODOS"
+                    ? "bg-[#141414] text-white border-[#141414]"
+                    : "bg-white text-[#555555] border-[#eaeaea]"
+                }`}
+              >
+                Todos ({expandedOrderRows.length})
+              </button>
+              {availableOrderGroups.map((grp) => {
+                const count = expandedOrderRows.filter((r) => r.groupName === grp).length;
+                return (
+                  <button
+                    key={grp}
+                    type="button"
+                    onClick={() => setOrderGroupFilter(grp)}
+                    className={`px-2.5 py-1 text-[10px] font-extrabold uppercase border transition ${
+                      orderGroupFilter === grp
+                        ? "bg-[#f9d8e6] text-[#7a2648] border-[#f3d1df]"
+                        : "bg-white text-[#555555] border-[#eaeaea]"
+                    }`}
+                  >
+                    {grp} ({count})
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          <div className="space-y-4 max-h-[72vh] overflow-y-auto pr-0.5">
+            {Object.entries(groupedOrderRows).map(([grpName, rows]) => (
+              <div key={grpName} className="border border-[#eaeaea] bg-white">
+                <div className="flex items-center justify-between bg-[#fafafa] border-b border-[#eaeaea] px-3.5 py-2">
+                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#7a2648]">
+                    🎤 {grpName}
+                  </span>
+                  <span className="bg-[#f9d8e6] text-[#7a2648] text-[10px] font-extrabold px-2 py-0.5 rounded-full">
+                    {rows.length} pedido{rows.length === 1 ? "" : "s"}
                   </span>
                 </div>
-              );
-            })}
+
+                <div className="divide-y divide-[#eaeaea]">
+                  {rows.map((row) => {
+                    const c = row.claim;
+                    const parsedDate = new Date(c.createdAt);
+                    const dateLabel = isNaN(parsedDate.getTime())
+                      ? "Pedido registrado"
+                      : parsedDate.toLocaleDateString("es-EC", {
+                          day: "2-digit",
+                          month: "short",
+                          year: "numeric",
+                        });
+                    const isBroken = Boolean(brokenImages[row.rowKey]);
+
+                    return (
+                      <div
+                        key={row.rowKey}
+                        onClick={() => handleOpenJoinerAdminView(row)}
+                        className="p-3.5 text-xs flex items-center justify-between gap-3 cursor-pointer hover:bg-[#fff7fb] transition"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          {row.image && !isBroken ? (
+                            <img
+                              src={row.image}
+                              alt={row.subLabel}
+                              onError={() =>
+                                setBrokenImages((prev) => ({ ...prev, [row.rowKey]: true }))
+                              }
+                              className="w-10 h-12 object-contain border border-[#eaeaea] bg-[#fafafa] flex-shrink-0"
+                            />
+                          ) : (
+                            <div className="w-10 h-12 border border-[#eaeaea] bg-[#fafafa] flex items-center justify-center text-sm flex-shrink-0">
+                              🛍️
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                              <span className="font-extrabold text-[#1e4e79] underline decoration-pink-300 text-left">
+                                {c.joinerCode ? `${c.joinerCode} · ` : ""}
+                                {row.displayName} ↗
+                              </span>
+                              {row.phone && (
+                                <span className="text-[11px] font-bold text-[#1c5946] inline-flex items-center gap-1">
+                                  <Phone className="w-3 h-3" />
+                                  <span>{row.phone}</span>
+                                </span>
+                              )}
+                            </div>
+                            <p className="truncate text-[#333333]">{row.subLabel}</p>
+                            <p className="text-[10px] text-[#888888]">{dateLabel}</p>
+                          </div>
+                        </div>
+                        <span className="font-extrabold flex-shrink-0">
+                          ${Number(row.price || 0).toFixed(2)}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
           </div>
         </div>
       </div>
