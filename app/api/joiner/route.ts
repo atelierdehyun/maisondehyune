@@ -15,11 +15,18 @@ function parseObject(value: unknown): Record<string, any> {
   return {};
 }
 
+function isPaidWord(value: unknown): boolean {
+  const s = String(value || '').trim().toLowerCase();
+  return s === 'pagado' || s === 'pagado completo' || s === 'aprobado' || s === 'confirmado';
+}
+
 function normalizePaymentStatus(value: unknown): string {
   const status = String(value || 'Pendiente de pago').trim();
   const normalized = status.toLowerCase();
-  if (normalized === 'pagado') return 'Pagado completo';
-  if (normalized === 'abonado' || normalized === 'abono parcial') return 'Pagado parcial';
+  if (normalized === 'pagado' || normalized === 'pagado completo') return 'Pagado completo';
+  if (normalized === 'abonado' || normalized === 'abono parcial' || normalized === 'pagado parcial') {
+    return 'Pagado parcial';
+  }
   if (normalized === 'sin pagar') return 'Pendiente de pago';
   return status;
 }
@@ -30,6 +37,11 @@ function cleanStr(v: unknown): string {
 
 function cleanLower(v: unknown): string {
   return cleanStr(v).toLowerCase();
+}
+
+function toNum(v: unknown): number {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
 }
 
 export async function GET(request: Request) {
@@ -60,7 +72,9 @@ export async function GET(request: Request) {
       email = cleanLower(userDocData.email);
     }
 
-    let joinerCode = cleanStr(userDocData?.joinerCode || userDocData?.codigo_joiner || userDocData?.codigo);
+    let joinerCode = cleanStr(
+      userDocData?.joinerCode || userDocData?.codigo_joiner || userDocData?.codigo
+    );
 
     if ((!email || !joinerCode) && email) {
       const byEmailUsers = await db.collection('users').where('email', '==', email).limit(1).get();
@@ -71,7 +85,11 @@ export async function GET(request: Request) {
     }
 
     if (!email && joinerCode) {
-      const byCodeUsers = await db.collection('users').where('joinerCode', '==', joinerCode).limit(1).get();
+      const byCodeUsers = await db
+        .collection('users')
+        .where('joinerCode', '==', joinerCode)
+        .limit(1)
+        .get();
       if (!byCodeUsers.empty) {
         const u = byCodeUsers.docs[0].data();
         email = cleanLower(u.email);
@@ -105,22 +123,44 @@ export async function GET(request: Request) {
     ] = await Promise.all([
       db.collection('claims').where('userId', '==', targetUid).get(),
       db.collection('claims').where('uid', '==', targetUid).get(),
-      email ? db.collection('claims').where('email', '==', email).get() : Promise.resolve({ docs: [] } as any),
-      email ? db.collection('claims').where('userEmail', '==', email).get() : Promise.resolve({ docs: [] } as any),
-      codeUpper ? db.collection('claims').where('joinerCode', '==', codeUpper).get() : Promise.resolve({ docs: [] } as any),
-      email ? db.collection('pedidos').where('user_email', '==', email).get() : Promise.resolve({ docs: [] } as any),
-      email ? db.collection('pedidos').where('correo_joiner', '==', email).get() : Promise.resolve({ docs: [] } as any),
-      codeUpper ? db.collection('pedidos').where('codigo_joiner', '==', codeUpper).get() : Promise.resolve({ docs: [] } as any),
+      email
+        ? db.collection('claims').where('email', '==', email).get()
+        : Promise.resolve({ docs: [] } as any),
+      email
+        ? db.collection('claims').where('userEmail', '==', email).get()
+        : Promise.resolve({ docs: [] } as any),
+      codeUpper
+        ? db.collection('claims').where('joinerCode', '==', codeUpper).get()
+        : Promise.resolve({ docs: [] } as any),
+      email
+        ? db.collection('pedidos').where('user_email', '==', email).get()
+        : Promise.resolve({ docs: [] } as any),
+      email
+        ? db.collection('pedidos').where('correo_joiner', '==', email).get()
+        : Promise.resolve({ docs: [] } as any),
+      codeUpper
+        ? db.collection('pedidos').where('codigo_joiner', '==', codeUpper).get()
+        : Promise.resolve({ docs: [] } as any),
       db.collection('pedidos').where('userId', '==', targetUid).get(),
-      email ? db.collection('seguimiento_claims').where('user_email', '==', email).get() : Promise.resolve({ docs: [] } as any),
-      codeUpper ? db.collection('seguimiento_claims').where('codigo_joiner', '==', codeUpper).get() : Promise.resolve({ docs: [] } as any),
+      email
+        ? db.collection('seguimiento_claims').where('user_email', '==', email).get()
+        : Promise.resolve({ docs: [] } as any),
+      codeUpper
+        ? db.collection('seguimiento_claims').where('codigo_joiner', '==', codeUpper).get()
+        : Promise.resolve({ docs: [] } as any),
       db.collection('productos').get(),
       db.collection('gos').get(),
       db.collection('group_orders').get(),
       db.collection('payments').where('userId', '==', targetUid).get(),
-      email ? db.collection('payments').where('email', '==', email).get() : Promise.resolve({ docs: [] } as any),
-      email ? db.collection('payments').where('userEmail', '==', email).get() : Promise.resolve({ docs: [] } as any),
-      codeUpper ? db.collection('payments').where('joinerCode', '==', codeUpper).get() : Promise.resolve({ docs: [] } as any),
+      email
+        ? db.collection('payments').where('email', '==', email).get()
+        : Promise.resolve({ docs: [] } as any),
+      email
+        ? db.collection('payments').where('userEmail', '==', email).get()
+        : Promise.resolve({ docs: [] } as any),
+      codeUpper
+        ? db.collection('payments').where('joinerCode', '==', codeUpper).get()
+        : Promise.resolve({ docs: [] } as any),
     ]);
 
     const goMap = new Map<string, { title: string; image: string }>();
@@ -128,19 +168,24 @@ export async function GET(request: Request) {
       const go = d.data();
       const entry = {
         title: cleanStr(go.title || go.titulo || go.nombre || go.group_name || 'Group Order'),
-        image: cleanStr(go.imagen_general || go.coverImage || go.cover_image || go.image || go.image_url || ''),
+        image: cleanStr(
+          go.imagen_general || go.coverImage || go.cover_image || go.image || go.image_url || ''
+        ),
       };
       goMap.set(String(d.id), entry);
       if (go.id !== undefined && go.id !== null) goMap.set(String(go.id), entry);
     });
 
-    const prodMap = new Map<string, { price: number; image: string; title: string; goId: string; goTitle: string; goImage: string; claims: any }>();
+    const prodMap = new Map<
+      string,
+      { price: number; image: string; title: string; goId: string; goTitle: string; goImage: string; claims: any }
+    >();
     prodSnap.docs.forEach((d) => {
       const p = d.data();
       const goId = cleanStr(p.go_id || '');
       const goInfo = goMap.get(goId);
       const entry = {
-        price: Number(p.precio || p.price || 0),
+        price: toNum(p.precio || p.price || 0),
         image: cleanStr(p.imagen_producto || p.image || ''),
         title: cleanStr(p.nombre_producto || p.title || ''),
         goId,
@@ -204,13 +249,17 @@ export async function GET(request: Request) {
       const newGoInfo = newGoMap.get(goId);
       const legacyGoInfo = goMap.get(goId);
       const variant = newGoInfo?.items.find((item: any) => cleanStr(item.id || '') === itemId);
-      const goTitle = cleanStr(claim.goTitle || newGoInfo?.title || productInfo?.goTitle || legacyGoInfo?.title || '');
-      const memberName = cleanStr(claim.member || claim.memberName || claim.integrante || claim.variant || '');
+      const goTitle = cleanStr(
+        claim.goTitle || newGoInfo?.title || productInfo?.goTitle || legacyGoInfo?.title || ''
+      );
+      const memberName = cleanStr(
+        claim.member || claim.memberName || claim.integrante || claim.variant || ''
+      );
       const productTitle = cleanStr(productInfo?.title || variant?.label || variant?.name || '');
       const currentTitle = cleanStr(claim.itemTitle || claim.productTitle || claim.title || '');
       const genericTitle =
         !currentTitle ||
-        /^(group order|art[ií]culo de group order|art[ií]culo|slot go|photocard \/ artículo go|ítem sin nombre)$/i.test(
+        /^(group order|art[ií]culo de group order|art[ií]culo|slot go|photocard \/ art[ií]culo go|[ií]tem sin nombre)$/i.test(
           currentTitle
         );
       const itemTitle = genericTitle
@@ -226,6 +275,13 @@ export async function GET(request: Request) {
           legacyGoInfo?.image ||
           ''
       );
+      const totalPrice = toNum(claim.totalPrice ?? claim.precio_total ?? claim.total ?? 0);
+      const rawSt = cleanStr(claim.status || claim.estado_pago || 'Pendiente de pago');
+      const normalizedSt = normalizePaymentStatus(rawSt);
+      const amountPaid = isPaidWord(rawSt)
+        ? totalPrice
+        : Math.min(totalPrice, toNum(claim.amountPaid ?? claim.monto_abonado ?? claim.abonado ?? 0));
+
       return {
         ...claim,
         userId: cleanStr(claim.userId || claim.uid || targetUid),
@@ -235,7 +291,9 @@ export async function GET(request: Request) {
         itemTitle,
         itemImage,
         member: memberName || claim.member,
-        status: normalizePaymentStatus(claim.status),
+        totalPrice,
+        amountPaid,
+        status: normalizedSt,
       };
     });
 
@@ -246,27 +304,29 @@ export async function GET(request: Request) {
       ...oldPedidosCodeSnap.docs,
       ...oldPedidosUidSnap.docs,
     ].forEach((d: any) => {
-      oldPedidosMap.set(d.id, d.data());
+      if (cleanLower(d.data()?.estado_confirmacion) !== 'cancelado') {
+        oldPedidosMap.set(d.id, d.data());
+      }
     });
 
     const oldClaims = Array.from(oldPedidosMap.entries()).map(([docId, p]) => {
-      const total = Number(p.total_pagar || p.precio_total || p.totalPrice || 0);
+      const total = toNum(p.total_pagar ?? p.precio_total ?? p.totalPrice ?? 0);
       const rawPaymentStatus = cleanStr(p.estado_pago || p.status || 'Pendiente de pago');
       const estadoPago = normalizePaymentStatus(rawPaymentStatus);
-      const paid =
-        rawPaymentStatus.toLowerCase() === 'pagado' || estadoPago === 'Pagado completo'
-          ? total
-          : Number(p.monto_abonado || p.abonado || p.amountPaid || 0);
+      const paid = isPaidWord(rawPaymentStatus)
+        ? total
+        : Math.min(total, toNum(p.monto_abonado ?? p.abonado ?? p.amountPaid ?? 0));
 
       return {
         id: `shop-${cleanStr(p.id || docId)}`,
         userId: cleanStr(p.userId || p.uid || targetUid),
         joinerCode: cleanStr(p.codigo_joiner || p.joinerCode || codeUpper || email),
         joinerName: cleanStr(p.nombre_joiner || p.joinerName || userDocData?.name || email),
-        source: cleanStr(p.tipo_servicio || p.source || '').toUpperCase() === 'GO' ? 'go' : 'shop',
+        source:
+          cleanStr(p.tipo_servicio || p.source || '').toUpperCase() === 'GO' ? 'go' : 'shop',
         goId: p.go_id ? cleanStr(p.go_id) : undefined,
         itemId: cleanStr(p.producto_id || p.itemId || docId),
-        itemTitle: cleanStr(p.producto_nombre || p.itemTitle || 'Ítem'),
+        itemTitle: cleanStr(p.producto_nombre || p.itemTitle || p.detalles || 'Ítem'),
         itemImage: cleanStr(p.imagen_producto || p.image || p.itemImage || ''),
         totalPrice: total,
         amountPaid: paid,
@@ -294,16 +354,15 @@ export async function GET(request: Request) {
       const fullTitle = `${goName} — ${memberName ? `${memberName} · ` : ''}${itemName}`;
       const memberClaims = prodInfo?.claims?.[memberName];
       const ownQuantity =
-        memberClaims && typeof memberClaims === 'object' ? Number(memberClaims[email] || 0) : 0;
-      const quantity = Math.max(1, Number(sc.cantidad || ownQuantity || 1));
-      const unitPrice = Number(sc.precio_unitario || prodInfo?.price || 0);
-      const total = Number(sc.precio_total || unitPrice * quantity || sc.monto_abonado || 0);
+        memberClaims && typeof memberClaims === 'object' ? toNum(memberClaims[email] || 0) : 0;
+      const quantity = Math.max(1, toNum(sc.cantidad || ownQuantity || 1));
+      const unitPrice = toNum(sc.precio_unitario || prodInfo?.price || 0);
+      const total = toNum(sc.precio_total || unitPrice * quantity || sc.monto_abonado || 0);
       const rawPaymentStatus = cleanStr(sc.estado_pago || 'Sin pagar');
       const st = normalizePaymentStatus(rawPaymentStatus);
-      const paid =
-        rawPaymentStatus.toLowerCase() === 'pagado' || st === 'Pagado completo'
-          ? total
-          : Number(sc.monto_abonado || 0);
+      const paid = isPaidWord(rawPaymentStatus)
+        ? total
+        : Math.min(total, toNum(sc.monto_abonado || 0));
 
       return {
         id: claimKey,
@@ -339,30 +398,41 @@ export async function GET(request: Request) {
     const approvedPaymentsTotal = payments
       .filter((pay: any) => {
         const st = cleanLower(pay.status || pay.estado || '');
-        return st === 'aprobado' || st === 'approved' || st === 'verificado' || st === 'confirmado';
+        return (
+          st === 'aprobado' ||
+          st === 'approved' ||
+          st === 'verificado' ||
+          st === 'confirmado'
+        );
       })
-      .reduce((sum: number, pay: any) => sum + Number(pay.amount || pay.monto || pay.total || 0), 0);
+      .reduce(
+        (sum: number, pay: any) =>
+          sum + toNum(pay.amount ?? pay.monto ?? pay.total ?? pay.amountPaid ?? 0),
+        0
+      );
 
     const rawCombinedClaims = [...newClaims, ...oldClaims, ...segClaims];
     const dedupedClaimsMap = new Map<string, any>();
     rawCombinedClaims.forEach((c: any) => {
-      const key = `${cleanStr(c.source || 'go').toLowerCase()}__${cleanLower(c.itemTitle)}__${Number(c.totalPrice || 0).toFixed(2)}`;
+      const key = `${cleanStr(c.source || 'go').toLowerCase()}__${cleanLower(c.itemTitle)}__${toNum(
+        c.totalPrice || 0
+      ).toFixed(2)}`;
       const existing = dedupedClaimsMap.get(key);
-      if (!existing || Number(c.amountPaid || 0) > Number(existing.amountPaid || 0)) {
+      if (!existing || toNum(c.amountPaid || 0) > toNum(existing.amountPaid || 0)) {
         dedupedClaimsMap.set(key, c);
       }
     });
 
     const claims = Array.from(dedupedClaimsMap.values());
-    const currentPaidSum = claims.reduce((sum: number, c: any) => sum + Number(c.amountPaid || 0), 0);
-    const totalPriceSum = claims.reduce((sum: number, c: any) => sum + Number(c.totalPrice || 0), 0);
+    const currentPaidSum = claims.reduce((sum: number, c: any) => sum + toNum(c.amountPaid || 0), 0);
+    const totalPriceSum = claims.reduce((sum: number, c: any) => sum + toNum(c.totalPrice || 0), 0);
 
     if (approvedPaymentsTotal > currentPaidSum && totalPriceSum > 0) {
       let remainingCredit = approvedPaymentsTotal - currentPaidSum;
       for (const c of claims) {
         if (remainingCredit <= 0) break;
-        const total = Number(c.totalPrice || 0);
-        const paid = Number(c.amountPaid || 0);
+        const total = toNum(c.totalPrice || 0);
+        const paid = toNum(c.amountPaid || 0);
         const pending = Math.max(0, total - paid);
         if (pending > 0) {
           const applyNow = Math.min(pending, remainingCredit);
