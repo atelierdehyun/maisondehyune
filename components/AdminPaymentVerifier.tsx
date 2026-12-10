@@ -20,6 +20,7 @@ import {
   ArrowLeft,
   Info,
   Package,
+  Trash2,
 } from "lucide-react";
 import {
   PaymentRecord,
@@ -33,6 +34,7 @@ interface Props {
   claims: ClaimRecord[];
   users: JoinerProfile[];
   onDecision: (payment: PaymentRecord, approve: boolean) => Promise<void>;
+  onDelete: (payment: PaymentRecord) => Promise<void>;
   onOpenJoiner: (uid: string) => void;
 }
 
@@ -53,6 +55,7 @@ export default function AdminPaymentVerifier({
   claims,
   users,
   onDecision,
+  onDelete,
   onOpenJoiner,
 }: Props) {
   const [statusTab, setStatusTab] = useState<
@@ -156,12 +159,34 @@ export default function AdminPaymentVerifier({
     }
   };
 
+  const runDelete = async (payment: PaymentRecord) => {
+    const confirmed = window.confirm(
+      `¿Eliminar el comprobante #${payment.receiptNumber} de ${payment.joinerName} ($${Number(
+        payment.amount
+      ).toFixed(2)} USD)? Se liberará el número para que pueda resubirlo.`
+    );
+    if (!confirmed) return;
+
+    setProcessing(true);
+    setLocalStatusMsg(`Eliminando comprobante #${payment.receiptNumber}...`);
+    try {
+      await onDelete(payment);
+      setLocalStatusMsg("");
+    } catch (err: any) {
+      setLocalStatusMsg(
+        `Error al eliminar #${payment.receiptNumber}: ${
+          err?.message || "intenta de nuevo"
+        }`
+      );
+    } finally {
+      setProcessing(false);
+    }
+  };
+
   const handleBulkDecision = async (approve: boolean) => {
     if (checkedIds.length === 0) return;
     setProcessing(true);
-    setLocalStatusMsg(
-      `Procesando ${checkedIds.length} comprobante(s)...`
-    );
+    setLocalStatusMsg(`Procesando ${checkedIds.length} comprobante(s)...`);
     try {
       for (const id of checkedIds) {
         const target = payments.find((p) => p.id === id);
@@ -174,6 +199,33 @@ export default function AdminPaymentVerifier({
     } catch (err: any) {
       setLocalStatusMsg(
         `Error en acción masiva: ${err?.message || "intenta de nuevo"}`
+      );
+    } finally {
+      setProcessing(false);
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    if (checkedIds.length === 0) return;
+    const confirmed = window.confirm(
+      `¿Eliminar ${checkedIds.length} comprobante(s) seleccionado(s)? Se liberarán sus números para que puedan resubirlos.`
+    );
+    if (!confirmed) return;
+
+    setProcessing(true);
+    setLocalStatusMsg(`Eliminando ${checkedIds.length} comprobante(s)...`);
+    try {
+      for (const id of checkedIds) {
+        const target = payments.find((p) => p.id === id);
+        if (target) {
+          await onDelete(target);
+        }
+      }
+      setCheckedIds([]);
+      setLocalStatusMsg("");
+    } catch (err: any) {
+      setLocalStatusMsg(
+        `Error al eliminar seleccionados: ${err?.message || "intenta de nuevo"}`
       );
     } finally {
       setProcessing(false);
@@ -308,7 +360,15 @@ export default function AdminPaymentVerifier({
               <span className="font-bold text-[#666666]">
                 Seleccionados: {checkedIds.length}
               </span>
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={processing}
+                  onClick={handleBulkDelete}
+                  className="border border-red-300 bg-red-50/60 hover:bg-red-100 text-red-600 px-3 py-1.5 rounded-full font-extrabold text-[11px] disabled:opacity-50"
+                >
+                  Eliminar
+                </button>
                 <button
                   type="button"
                   disabled={processing}
@@ -578,31 +638,43 @@ export default function AdminPaymentVerifier({
                 </div>
               </div>
 
-              {currentPayment.status === "Pendiente" && (
-                <div className="grid grid-cols-2 gap-2.5 pt-1">
-                  <button
-                    type="button"
-                    disabled={processing}
-                    onClick={() => runDecision(currentPayment, false)}
-                    className="bg-white border border-[#eaeaea] hover:border-red-400 hover:text-red-600 rounded-full py-2.5 text-xs font-extrabold flex items-center justify-center gap-1.5 transition disabled:opacity-50"
-                  >
-                    <X className="w-4 h-4" />
-                    <span>{processing ? "Procesando..." : "Rechazar"}</span>
-                  </button>
+              <div className="pt-1 space-y-2">
+                {currentPayment.status === "Pendiente" && (
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      disabled={processing}
+                      onClick={() => runDecision(currentPayment, false)}
+                      className="bg-white border border-[#eaeaea] hover:border-red-400 hover:text-red-600 rounded-full py-2.5 text-xs font-extrabold flex items-center justify-center gap-1.5 transition disabled:opacity-50"
+                    >
+                      <X className="w-4 h-4" />
+                      <span>{processing ? "Procesando..." : "Rechazar"}</span>
+                    </button>
 
-                  <button
-                    type="button"
-                    disabled={processing}
-                    onClick={() => runDecision(currentPayment, true)}
-                    className="bg-[#b84c78] hover:bg-[#9e3c64] text-white rounded-full py-2.5 text-xs font-extrabold flex items-center justify-center gap-1.5 transition disabled:opacity-50"
-                  >
-                    <Check className="w-4 h-4" />
-                    <span>
-                      {processing ? "Aprobando..." : "Aprobar pago"}
-                    </span>
-                  </button>
-                </div>
-              )}
+                    <button
+                      type="button"
+                      disabled={processing}
+                      onClick={() => runDecision(currentPayment, true)}
+                      className="bg-[#b84c78] hover:bg-[#9e3c64] text-white rounded-full py-2.5 text-xs font-extrabold flex items-center justify-center gap-1.5 transition disabled:opacity-50"
+                    >
+                      <Check className="w-4 h-4" />
+                      <span>
+                        {processing ? "Aprobando..." : "Aprobar pago"}
+                      </span>
+                    </button>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  disabled={processing}
+                  onClick={() => runDelete(currentPayment)}
+                  className="w-full bg-white border border-[#eaeaea] hover:border-red-500 hover:bg-red-50/50 text-red-600 rounded-full py-2 text-xs font-extrabold flex items-center justify-center gap-1.5 transition disabled:opacity-50"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Eliminar comprobante viejo</span>
+                </button>
+              </div>
             </>
           )}
         </div>
