@@ -20,7 +20,6 @@ import {
   query,
   where,
   getDocs,
-  addDoc,
 } from "firebase/firestore";
 import { firebaseAuth, firebaseDb } from "@/lib/firebaseClient";
 import type {
@@ -52,6 +51,7 @@ import {
   Bell,
   ArrowRight,
   Layers,
+  X,
 } from "lucide-react";
 
 type JoinerTab = "inicio" | "compras" | "bodega" | "propuestas" | "datos";
@@ -75,6 +75,8 @@ export default function JoinerDeskPage() {
   const [activeTab, setActiveTab] = useState<JoinerTab>("inicio");
   const [claims, setClaims] = useState<ClaimRecord[]>([]);
   const [shipments, setShipments] = useState<ShipmentRequest[]>([]);
+  const [cesiones, setCesiones] = useState<any[]>([]);
+  const [respondingCesionId, setRespondingCesionId] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
   const [showPayModal, setShowPayModal] = useState(false);
   const [bannerMsg, setBannerMsg] = useState("");
@@ -120,8 +122,9 @@ export default function JoinerDeskPage() {
         ? `/api/joiner?povUid=${encodeURIComponent(targetPovUid!)}`
         : "/api/joiner";
 
-      const [joinerRes, shipsByUidSnap, shipsByUserIdSnap] = await Promise.all([
+      const [joinerRes, cesionesRes, shipsByUidSnap, shipsByUserIdSnap] = await Promise.all([
         fetch(joinerUrl, { headers, cache: "no-store" }),
+        fetch("/api/cesiones-pedidos", { headers, cache: "no-store" }).catch(() => null),
         getDocs(query(collection(firebaseDb, "shipments"), where("uid", "==", uidToLoad))).catch(
           () => ({ docs: [] } as any)
         ),
@@ -139,7 +142,11 @@ export default function JoinerDeskPage() {
         loadedClaims = Array.isArray(data.claims) ? data.claims : [];
       }
 
-      // Si aún no existe perfil en Firestore y es sesión propia, crearlo vía POST /api/joiner o setDoc
+      if (cesionesRes && cesionesRes.ok) {
+        const cData = await cesionesRes.json();
+        setCesiones(Array.isArray(cData.data) ? cData.data : []);
+      }
+
       if (!loadedProfile && !isAdminPov) {
         const defaultName =
           currentUser.displayName || currentUser.email?.split("@")[0] || "Joiner";
@@ -203,7 +210,6 @@ export default function JoinerDeskPage() {
         )
       );
 
-      // Envíos (combinando Firestore y, si es admin POV, respaldo desde /api/admin/todo)
       const shipsMap = new Map<string, ShipmentRequest>();
       [...shipsByUidSnap.docs, ...shipsByUserIdSnap.docs].forEach((d: any) => {
         shipsMap.set(d.id, { id: d.id, ...(d.data() as Omit<ShipmentRequest, "id">) });
@@ -302,30 +308,50 @@ export default function JoinerDeskPage() {
 
   const handleTransferClaim = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!transferClaimId || !targetJoinerCode.trim() || !authUser || !profile) return;
+    if (!transferClaimId || !targetJoinerCode.trim() || !authUser) return;
+    const selectedClaim: any = claims.find((c) => c.id === transferClaimId);
+    if (!selectedClaim) {
+      setBannerMsg("No se encontró el artículo seleccionado.");
+      setTransferClaimId(null);
+      return;
+    }
+
     setTransferring(true);
     try {
-      const codeUpper = targetJoinerCode.trim().toUpperCase();
-      const targetSnap = await getDocs(
-        query(collection(firebaseDb, "users"), where("joinerCode", "==", codeUpper))
-      );
-
-      if (targetSnap.empty) {
-        setBannerMsg(`No existe ninguna joiner con el código ${codeUpper}.`);
+      const token = await authUser.getIdToken();
+      const isShop = String(selectedClaim.source || "").toLowerCase() === "shop";
+      const res = await fetch("/api/cesiones-pedidos", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          action: "create",
+          recipient_email: targetJoinerCode.trim(),
+          item: {
+            origen: isShop ? "SHOP" : "GO",
+            idUnico: selectedClaim.id,
+            shop_order_id: isShop ? String(selectedClaim.id).replace(/^shop-/, "") : undefined,
+            claim_key: !isShop ? selectedClaim.id : undefined,
+            slot: selectedClaim.member || "",
+            productoNombre: selectedClaim.itemTitle || "Artículo",
+            goTitulo: selectedClaim.goTitle || "",
+            cantidad: selectedClaim.quantity || 1,
+            totalPrice: selectedClaim.totalPrice || 0,
+            montoAbonado: selectedClaim.amountPaid || 0,
+            estadoPago: selectedClaim.status || "Pendiente de pago",
+          },
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setBannerMsg(json.error || "No se pudo enviar la solicitud de cesión.");
       } else {
-        const targetDoc = targetSnap.docs[0];
-        const targetData = targetDoc.data() as JoinerProfile;
-        await addDoc(collection(firebaseDb, "transfers"), {
-          claimId: transferClaimId,
-          fromUid: profile.uid,
-          fromCode: profile.joinerCode,
-          toUid: targetDoc.id,
-          toCode: codeUpper,
-          toName: targetData.name,
-          status: "Pendiente",
-          createdAt: new Date().toISOString(),
-        });
-        setBannerMsg(`¡Solicitud de cesión enviada a ${targetData.name} (${codeUpper})! ♡`);
+        setBannerMsg(
+          `¡Solicitud de cesión enviada a ${json.data?.recipient_name || targetJoinerCode.trim()}! Debe aceptarla desde su Joiner Desk ♡`
+        );
+        await loadJoinerData(authUser, povUid);
       }
       setTransferClaimId(null);
       setTargetJoinerCode("");
@@ -333,6 +359,66 @@ export default function JoinerDeskPage() {
       setBannerMsg("No se pudo procesar la cesión.");
     } finally {
       setTransferring(false);
+    }
+  };
+
+  const handleRespondCesion = async (cesionId: string, accept: boolean) => {
+    if (!authUser) return;
+    setRespondingCesionId(cesionId);
+    try {
+      const token = await authUser.getIdToken();
+      const res = await fetch("/api/cesiones-pedidos", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          action: "respond",
+          id: cesionId,
+          accept,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setBannerMsg(json.error || "No se pudo procesar la respuesta.");
+      } else {
+        setBannerMsg(
+          accept
+            ? "¡Cesión aceptada! El artículo ya está en tu lista de pedidos ♡"
+            : "Has rechazado la solicitud de cesión."
+        );
+        await loadJoinerData(authUser, povUid);
+      }
+    } catch {
+      setBannerMsg("Error al responder la cesión.");
+    } finally {
+      setRespondingCesionId(null);
+    }
+  };
+
+  const handleCancelCesion = async (cesionId: string) => {
+    if (!authUser) return;
+    setRespondingCesionId(cesionId);
+    try {
+      const token = await authUser.getIdToken();
+      const res = await fetch("/api/cesiones-pedidos", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          action: "cancel",
+          id: cesionId,
+        }),
+      });
+      if (res.ok) {
+        setBannerMsg("Solicitud de cesión cancelada.");
+        await loadJoinerData(authUser, povUid);
+      }
+    } finally {
+      setRespondingCesionId(null);
     }
   };
 
@@ -512,6 +598,18 @@ export default function JoinerDeskPage() {
     );
   }
 
+  const currentEmail = (profile?.email || authUser.email || "").trim().toLowerCase();
+  const incomingPendingCesiones = cesiones.filter(
+    (c) =>
+      c.status === "PENDIENTE" &&
+      String(c.recipient_email || "").trim().toLowerCase() === currentEmail
+  );
+  const outgoingPendingCesiones = cesiones.filter(
+    (c) =>
+      c.status === "PENDIENTE" &&
+      String(c.requester_email || "").trim().toLowerCase() === currentEmail
+  );
+
   const pendingClaims = claims.filter((c) => {
     const owed = Math.max(0, Number(c.totalPrice || 0) - Number(c.amountPaid || 0));
     return owed > 0.001 && c.status !== "Abandonado";
@@ -679,6 +777,77 @@ export default function JoinerDeskPage() {
               </div>
             </div>
 
+            {/* BANDEJA DE CESIONES PENDIENTES (RECIBIDAS Y ENVIADAS) */}
+            {(incomingPendingCesiones.length > 0 || outgoingPendingCesiones.length > 0) && (
+              <div className="space-y-3">
+                {incomingPendingCesiones.map((ces) => (
+                  <div
+                    key={ces.id}
+                    className="bg-[#fff7fb] border-2 border-[#e89bb9] rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                  >
+                    <div className="space-y-1">
+                      <span className="inline-flex items-center gap-1.5 bg-[#f9d8e6] text-[#7a2648] text-[10px] font-extrabold uppercase px-2.5 py-0.5 rounded-full">
+                        <Repeat className="w-3 h-3" />
+                        <span>Solicitud de cesión recibida</span>
+                      </span>
+                      <p className="text-sm font-extrabold text-[#141414] pt-1">
+                        {ces.product_name} {ces.slot ? `(${ces.slot})` : ""}
+                      </p>
+                      <p className="text-xs text-[#666666]">
+                        Te lo cede <strong>{ces.requester_name || ces.requester_email}</strong> ·{" "}
+                        {ces.origen === "SHOP" ? "Tienda" : "Group Order"} · Abonado previo:{" "}
+                        <strong>${Number(ces.amount_paid || 0).toFixed(2)} USD</strong>
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        disabled={respondingCesionId === ces.id}
+                        onClick={() => handleRespondCesion(ces.id, false)}
+                        className="border border-[#dcdcdc] bg-white hover:border-red-400 hover:text-red-600 rounded-xl px-3.5 py-2 text-xs font-bold flex items-center gap-1"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                        <span>Rechazar</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={respondingCesionId === ces.id}
+                        onClick={() => handleRespondCesion(ces.id, true)}
+                        className="bg-[#b84c78] hover:bg-[#9e3c64] text-white rounded-xl px-4 py-2 text-xs font-extrabold flex items-center gap-1"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                        <span>
+                          {respondingCesionId === ces.id ? "Procesando..." : "Aceptar cesión ♡"}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                ))}
+
+                {outgoingPendingCesiones.map((ces) => (
+                  <div
+                    key={ces.id}
+                    className="bg-white border border-[#eaeaea] rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs"
+                  >
+                    <span className="text-[#555555]">
+                      <Repeat className="w-3.5 h-3.5 inline mr-1.5 text-[#e89bb9]" />
+                      Cesión enviada de <strong>{ces.product_name}</strong> a{" "}
+                      <strong>{ces.recipient_name || ces.recipient_email}</strong> · Esperando que
+                      acepte
+                    </span>
+                    <button
+                      type="button"
+                      disabled={respondingCesionId === ces.id}
+                      onClick={() => handleCancelCesion(ces.id)}
+                      className="text-[11px] font-bold text-red-600 underline"
+                    >
+                      Cancelar solicitud
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
             {activeTab === "inicio" && (
               <div className="space-y-6">
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
@@ -732,7 +901,8 @@ export default function JoinerDeskPage() {
                         ${totalOwed.toFixed(2)} USD
                       </p>
                       <p className="text-[11px] text-[#666666] mt-1">
-                        GOs: <strong>${owedGo.toFixed(2)}</strong> · Shop: <strong>${owedShop.toFixed(2)}</strong>
+                        GOs: <strong>${owedGo.toFixed(2)}</strong> · Shop:{" "}
+                        <strong>${owedShop.toFixed(2)}</strong>
                       </p>
                     </div>
                     <button
@@ -923,16 +1093,16 @@ export default function JoinerDeskPage() {
               <span>Ceder Ítem a otra Joiner ♡</span>
             </div>
             <p className="text-[#666666]">
-              Ingresa el código HYU de la joiner que recibirá este pedido (ej:{" "}
-              <strong>HYU-004</strong>).
+              Ingresa el código HYU (ej: <strong>HYU-004</strong>) o el correo de la joiner que
+              recibirá este pedido:
             </p>
             <input
               type="text"
               required
               value={targetJoinerCode}
               onChange={(e) => setTargetJoinerCode(e.target.value)}
-              placeholder="HYU-000"
-              className="w-full border border-[#dcdcdc] rounded-xl px-3.5 py-2.5 uppercase font-bold"
+              placeholder="HYU-000 o correo@gmail.com"
+              className="w-full border border-[#dcdcdc] rounded-xl px-3.5 py-2.5 font-bold"
             />
             <div className="flex justify-end gap-2 pt-2">
               <button
