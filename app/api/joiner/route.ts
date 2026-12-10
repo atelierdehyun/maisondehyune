@@ -66,13 +66,16 @@ export async function GET(request: Request) {
 
     let targetUid = decoded.uid;
     let email = cleanLower(decoded.email);
+    let rawEmail = cleanStr(decoded.email);
 
     if (isAdminUser && povUid) {
       targetUid = povUid;
       const targetUserSnap = await db.collection('users').doc(povUid).get();
       if (targetUserSnap.exists && targetUserSnap.data()?.email) {
-        email = cleanLower(targetUserSnap.data()?.email);
+        rawEmail = cleanStr(targetUserSnap.data()?.email);
+        email = cleanLower(rawEmail);
       } else if (povUid.includes('@')) {
+        rawEmail = povUid;
         email = cleanLower(povUid);
       }
     }
@@ -82,7 +85,8 @@ export async function GET(request: Request) {
     const userDocData = snap.exists ? (snap.data() as Record<string, any>) : {};
 
     if (!email && userDocData?.email) {
-      email = cleanLower(userDocData.email);
+      rawEmail = cleanStr(userDocData.email);
+      email = cleanLower(rawEmail);
     }
 
     let joinerCode = cleanStr(
@@ -111,7 +115,8 @@ export async function GET(request: Request) {
         .get();
       if (!byCodeUsers.empty) {
         const u = byCodeUsers.docs[0].data();
-        email = cleanLower(u.email);
+        rawEmail = cleanStr(u.email);
+        email = cleanLower(rawEmail);
         if (!targetUid || targetUid === decoded.uid) {
           targetUid = byCodeUsers.docs[0].id;
         }
@@ -119,89 +124,75 @@ export async function GET(request: Request) {
     }
 
     const codeUpper = joinerCode.toUpperCase();
+    const emailVariants = Array.from(new Set([email, rawEmail].filter(Boolean)));
+
+    const queryByEmailFields = async (
+      colName: string,
+      fields: string[]
+    ): Promise<any[]> => {
+      if (emailVariants.length === 0) return [];
+      const promises: Promise<any>[] = [];
+      for (const field of fields) {
+        for (const val of emailVariants) {
+          promises.push(db.collection(colName).where(field, '==', val).get());
+        }
+      }
+      const snaps = await Promise.all(promises);
+      return snaps.flatMap((s) => s.docs || []);
+    };
 
     const [
       newClaimsSnap,
       newClaimsUidSnap,
-      newClaimsEmailSnap,
-      newClaimsUserEmailSnap,
       newClaimsCodeSnap,
-      oldPedidosEmailSnap,
-      oldPedidosCorreoSnap,
+      newClaimsEmailDocs,
       oldPedidosCodeSnap,
       oldPedidosUidSnap,
-      segClaimsSnap,
-      segClaimsEmailAltSnap,
+      oldPedidosUidAltSnap,
+      oldPedidosEmailDocs,
       segClaimsCodeSnap,
+      segClaimsUidSnap,
+      segClaimsEmailDocs,
       prodSnap,
       shopProdSnap,
       gosSnap,
       newGosSnap,
       paymentsByUidSnap,
-      paymentsByEmailSnap,
-      paymentsByUserEmailSnap,
       paymentsByCodeSnap,
-      compsByOwnerSnap,
-      compsByUserEmailSnap,
-      compsByEmailSnap,
+      paymentsEmailDocs,
       compsByCodeSnap,
+      compsEmailDocs,
     ] = await Promise.all([
       db.collection('claims').where('userId', '==', targetUid).get(),
       db.collection('claims').where('uid', '==', targetUid).get(),
-      email
-        ? db.collection('claims').where('email', '==', email).get()
-        : Promise.resolve({ docs: [] } as any),
-      email
-        ? db.collection('claims').where('userEmail', '==', email).get()
-        : Promise.resolve({ docs: [] } as any),
       codeUpper
         ? db.collection('claims').where('joinerCode', '==', codeUpper).get()
         : Promise.resolve({ docs: [] } as any),
-      email
-        ? db.collection('pedidos').where('user_email', '==', email).get()
-        : Promise.resolve({ docs: [] } as any),
-      email
-        ? db.collection('pedidos').where('correo_joiner', '==', email).get()
-        : Promise.resolve({ docs: [] } as any),
+      queryByEmailFields('claims', ['email', 'userEmail', 'user_email']),
       codeUpper
         ? db.collection('pedidos').where('codigo_joiner', '==', codeUpper).get()
         : Promise.resolve({ docs: [] } as any),
       db.collection('pedidos').where('userId', '==', targetUid).get(),
-      email
-        ? db.collection('seguimiento_claims').where('user_email', '==', email).get()
-        : Promise.resolve({ docs: [] } as any),
-      email
-        ? db.collection('seguimiento_claims').where('email', '==', email).get()
-        : Promise.resolve({ docs: [] } as any),
+      db.collection('pedidos').where('uid', '==', targetUid).get(),
+      queryByEmailFields('pedidos', ['user_email', 'correo_joiner', 'email', 'userEmail']),
       codeUpper
         ? db.collection('seguimiento_claims').where('codigo_joiner', '==', codeUpper).get()
         : Promise.resolve({ docs: [] } as any),
+      db.collection('seguimiento_claims').where('userId', '==', targetUid).get(),
+      queryByEmailFields('seguimiento_claims', ['user_email', 'correo_joiner', 'email']),
       db.collection('productos').get(),
       db.collection('tienda_productos').get(),
       db.collection('gos').get(),
       db.collection('group_orders').get(),
       db.collection('payments').where('userId', '==', targetUid).get(),
-      email
-        ? db.collection('payments').where('email', '==', email).get()
-        : Promise.resolve({ docs: [] } as any),
-      email
-        ? db.collection('payments').where('userEmail', '==', email).get()
-        : Promise.resolve({ docs: [] } as any),
       codeUpper
         ? db.collection('payments').where('joinerCode', '==', codeUpper).get()
         : Promise.resolve({ docs: [] } as any),
-      email
-        ? db.collection('comprobantes_pago').where('owner_email', '==', email).get()
-        : Promise.resolve({ docs: [] } as any),
-      email
-        ? db.collection('comprobantes_pago').where('user_email', '==', email).get()
-        : Promise.resolve({ docs: [] } as any),
-      email
-        ? db.collection('comprobantes_pago').where('email', '==', email).get()
-        : Promise.resolve({ docs: [] } as any),
+      queryByEmailFields('payments', ['email', 'userEmail', 'user_email']),
       codeUpper
         ? db.collection('comprobantes_pago').where('codigo_joiner', '==', codeUpper).get()
         : Promise.resolve({ docs: [] } as any),
+      queryByEmailFields('comprobantes_pago', ['owner_email', 'user_email', 'email']),
     ]);
 
     const goMap = new Map<string, { title: string; image: string }>();
@@ -220,6 +211,7 @@ export async function GET(request: Request) {
     const prodMap = new Map<
       string,
       {
+        docId: string;
         price: number;
         image: string;
         title: string;
@@ -234,6 +226,7 @@ export async function GET(request: Request) {
       const goId = cleanStr(p.go_id || '');
       const goInfo = goMap.get(goId);
       const entry = {
+        docId: String(d.id),
         price: toNum(p.precio || p.price || 0),
         image: cleanStr(p.imagen_producto || p.image || ''),
         title: cleanStr(p.nombre_producto || p.title || ''),
@@ -317,16 +310,16 @@ export async function GET(request: Request) {
       return matchingIds.length ? prodMap.get(matchingIds[0]) : undefined;
     };
 
+    // 1. Colección `claims`
     const newClaimsMap = new Map<string, any>();
     [
       ...newClaimsSnap.docs,
       ...newClaimsUidSnap.docs,
-      ...newClaimsEmailSnap.docs,
-      ...newClaimsUserEmailSnap.docs,
       ...newClaimsCodeSnap.docs,
+      ...newClaimsEmailDocs,
     ].forEach((d: any) => {
       const data = d.data();
-      if (cleanLower(data?.estado_confirmacion) !== 'cancelado') {
+      if (cleanLower(data?.estado_confirmacion) !== 'cancelado' && cleanLower(data?.status) !== 'cancelado') {
         newClaimsMap.set(d.id, { id: d.id, ...data });
       }
     });
@@ -403,15 +396,16 @@ export async function GET(request: Request) {
       };
     });
 
+    // 2. Colección `pedidos` (Tienda / Shop y legacy)
     const oldPedidosMap = new Map<string, any>();
     [
-      ...oldPedidosEmailSnap.docs,
-      ...oldPedidosCorreoSnap.docs,
       ...oldPedidosCodeSnap.docs,
       ...oldPedidosUidSnap.docs,
+      ...oldPedidosUidAltSnap.docs,
+      ...oldPedidosEmailDocs,
     ].forEach((d: any) => {
       const data = d.data();
-      if (cleanLower(data?.estado_confirmacion) !== 'cancelado') {
+      if (cleanLower(data?.estado_confirmacion) !== 'cancelado' && cleanLower(data?.status) !== 'cancelado') {
         oldPedidosMap.set(d.id, data);
       }
     });
@@ -425,7 +419,7 @@ export async function GET(request: Request) {
         : Math.min(total, toNum(p.monto_abonado ?? p.abonado ?? p.amountPaid ?? 0));
 
       return {
-        id: `shop-${cleanStr(p.id || docId)}`,
+        id: `shop-${docId}`,
         userId: cleanStr(p.userId || p.uid || targetUid),
         joinerCode: cleanStr(p.codigo_joiner || p.joinerCode || codeUpper || email),
         joinerName: cleanStr(p.nombre_joiner || p.joinerName || userDocData?.name || email),
@@ -435,6 +429,7 @@ export async function GET(request: Request) {
         itemId: cleanStr(p.producto_id || p.itemId || docId),
         itemTitle: cleanStr(p.producto_nombre || p.itemTitle || p.detalles || 'Ítem'),
         itemImage: resolveShopImage(p, docId),
+        quantity: Math.max(1, toNum(p.cantidad || p.quantity || 1)),
         totalPrice: total,
         amountPaid: paid,
         status: estadoPago,
@@ -442,8 +437,9 @@ export async function GET(request: Request) {
       };
     });
 
+    // 3. Colección `seguimiento_claims`
     const segMap = new Map<string, any>();
-    [...segClaimsSnap.docs, ...segClaimsEmailAltSnap.docs, ...segClaimsCodeSnap.docs].forEach(
+    [...segClaimsCodeSnap.docs, ...segClaimsUidSnap.docs, ...segClaimsEmailDocs].forEach(
       (d: any) => {
         const data = d.data();
         if (cleanLower(data?.estado_confirmacion) !== 'cancelado') {
@@ -452,8 +448,10 @@ export async function GET(request: Request) {
       }
     );
 
+    const existingSegKeys = new Set<string>();
     const segClaims = Array.from(segMap.entries()).map(([docId, sc]) => {
       const claimKey = cleanStr(sc.claim_key || docId);
+      existingSegKeys.add(cleanLower(claimKey));
       const resolved = resolveLegacyProduct(claimKey);
       const prodId = resolved.id;
       const prodInfo = resolved.info;
@@ -496,15 +494,76 @@ export async function GET(request: Request) {
       };
     });
 
+    // 4. Respaldo directo desde `productos.claims_integrantes` (ej. álbumes/ítems de GO sin fila en seguimiento_claims)
+    const directProductClaims: any[] = [];
+    if (email || codeUpper) {
+      prodSnap.docs.forEach((d) => {
+        const p = d.data();
+        const prodId = String(p.id ?? d.id);
+        const goId = cleanStr(p.go_id || '');
+        const goInfo = goMap.get(goId);
+        const goName = cleanStr(goInfo?.title || 'Group Order');
+        const itemName = cleanStr(p.nombre_producto || p.title || 'Artículo GO');
+        const unitPrice = toNum(p.precio || p.price || 0);
+        const itemImg = cleanStr(p.imagen_producto || p.image || goInfo?.image || '');
+        const claimsObj = parseObject(p.claims_integrantes);
+
+        Object.entries(claimsObj).forEach(([slot, rawVal]: [string, any]) => {
+          let qty = 0;
+          if (typeof rawVal === 'string') {
+            const v = cleanLower(rawVal);
+            if ((email && v === email) || (codeUpper && v === cleanLower(codeUpper))) {
+              qty = 1;
+            }
+          } else if (rawVal && typeof rawVal === 'object') {
+            for (const [k, count] of Object.entries(rawVal)) {
+              const kl = cleanLower(k);
+              if ((email && kl === email) || (codeUpper && kl === cleanLower(codeUpper))) {
+                qty += toNum(count);
+              }
+            }
+          }
+
+          if (qty <= 0) return;
+
+          const claimKey = `${prodId}-${slot}`;
+          if (existingSegKeys.has(cleanLower(claimKey))) return;
+
+          const alreadyInNewClaims = newClaims.some(
+            (nc) =>
+              cleanLower(nc.id) === cleanLower(claimKey) ||
+              (cleanStr(nc.itemId) === prodId && cleanLower(nc.member) === cleanLower(slot))
+          );
+          if (alreadyInNewClaims) return;
+
+          directProductClaims.push({
+            id: claimKey,
+            userId: targetUid,
+            joinerCode: codeUpper || email,
+            joinerName: cleanStr(userDocData?.name || email),
+            source: 'go' as const,
+            goId: goId || undefined,
+            goTitle: goName,
+            itemId: prodId,
+            itemTitle: `${goName} — ${slot ? `${slot} · ` : ''}${itemName}`,
+            member: slot,
+            itemImage: itemImg,
+            quantity: qty,
+            totalPrice: unitPrice * qty,
+            amountPaid: 0,
+            status: 'Pendiente de pago',
+            createdAt: cleanStr(p.created_at || '2026-11-19'),
+          });
+        });
+      });
+    }
+
     const paymentsMap = new Map<string, any>();
-    [
-      ...paymentsByUidSnap.docs,
-      ...paymentsByEmailSnap.docs,
-      ...paymentsByUserEmailSnap.docs,
-      ...paymentsByCodeSnap.docs,
-    ].forEach((d: any) => {
-      paymentsMap.set(d.id, { id: d.id, ...d.data() });
-    });
+    [...paymentsByUidSnap.docs, ...paymentsByCodeSnap.docs, ...paymentsEmailDocs].forEach(
+      (d: any) => {
+        paymentsMap.set(d.id, { id: d.id, ...d.data() });
+      }
+    );
     const payments = Array.from(paymentsMap.values());
 
     const approvedPaymentsTotal = payments
@@ -524,12 +583,7 @@ export async function GET(request: Request) {
       );
 
     const extraCompsMap = new Map<string, any>();
-    [
-      ...compsByOwnerSnap.docs,
-      ...compsByUserEmailSnap.docs,
-      ...compsByEmailSnap.docs,
-      ...compsByCodeSnap.docs,
-    ].forEach((d: any) => {
+    [...compsByCodeSnap.docs, ...compsEmailDocs].forEach((d: any) => {
       extraCompsMap.set(d.id, { id: d.id, ...d.data() });
     });
 
@@ -551,13 +605,17 @@ export async function GET(request: Request) {
 
     const totalApprovedCredit = Math.max(approvedPaymentsTotal, extraApprovedTotal);
 
-    const rawCombinedClaims = [...newClaims, ...oldClaims, ...segClaims];
+    const rawCombinedClaims = [
+      ...newClaims,
+      ...oldClaims,
+      ...segClaims,
+      ...directProductClaims,
+    ];
     const dedupedClaimsMap = new Map<string, any>();
     rawCombinedClaims.forEach((c: any) => {
       const rawId = cleanLower(c.id || '');
-      const baseId = rawId.replace(/^shop-/, '');
       const dedupKey =
-        baseId ||
+        rawId ||
         `${cleanStr(c.source || 'go').toLowerCase()}__${cleanLower(c.itemId)}__${cleanLower(
           c.itemTitle
         )}__${toNum(c.totalPrice || 0).toFixed(2)}__${cleanStr(c.createdAt)}`;
