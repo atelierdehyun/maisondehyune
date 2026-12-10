@@ -1,172 +1,140 @@
-import { NextResponse } from "next/server";
-import { db, requireUser, requireAdmin } from "@/lib/firebaseAdmin";
-import type { ClaimRecord, JoinerProfile } from "@/lib/types";
+import { NextResponse } from 'next/server';
+import { db, requireUser, requireAdmin } from '@/lib/firebaseAdmin';
+import type { ClaimRecord, JoinerProfile } from '@/lib/types';
 
-export const dynamic = "force-dynamic";
+export const dynamic = 'force-dynamic';
 
-function money(value: unknown): number {
-  const parsed = Number(value ?? 0);
-  return Number.isFinite(parsed) ? Math.round(parsed * 100) / 100 : 0;
+function asNumber(value: unknown, fallback = 0): number {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
 }
 
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-
-    const itemId = String(body.itemId ?? "").trim();
+    const itemId = String(body.itemId || '').trim();
     const fairMode = body.fairMode === true;
-    const fairBuyerName = String(body.fairBuyerName ?? "").trim();
+    const fairBuyerName = String(body.fairBuyerName || '').trim();
 
     if (!itemId) {
-      return NextResponse.json(
-        { error: "Ítem no especificado." },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: 'Ítem no especificado.' }, { status: 400 });
+    }
+    if (fairMode && !fairBuyerName) {
+      return NextResponse.json({ error: 'Escribe el nombre del cliente de feria.' }, { status: 400 });
     }
 
-    let buyerUid = "";
-    let buyerCode = "";
-    let buyerName = "";
+    let buyerUid = 'FAIR_SALE';
+    let buyerCode = 'FERIA';
+    let buyerName = fairBuyerName || 'Cliente Feria';
 
     if (fairMode) {
       await requireAdmin(request);
-      buyerUid = "FAIR_SALE";
-      buyerCode = "FERIA";
-      buyerName = fairBuyerName || "Cliente Feria";
     } else {
       const decoded = await requireUser(request);
-      const userSnap = await db.collection("users").doc(decoded.uid).get();
-
+      const userSnap = await db.collection('users').doc(decoded.uid).get();
       if (!userSnap.exists) {
         return NextResponse.json(
-          { error: "Completa tu perfil de Joiner primero." },
+          { error: 'Completa tu perfil de Joiner primero.' },
           { status: 404 }
         );
       }
-
       const profile = userSnap.data() as JoinerProfile;
-
       buyerUid = decoded.uid;
-      buyerCode = String(profile.joinerCode || "HYU");
-      buyerName = String(profile.name || decoded.name || decoded.email || "Joiner");
+      buyerCode = String(profile.joinerCode || 'HYU');
+      buyerName = String(profile.name || decoded.email || 'Joiner');
     }
 
-    const claimRef = db.collection("claims").doc();
+    const claimRef = db.collection('claims').doc();
 
     const result = await db.runTransaction(async (tx) => {
-      // Primero buscamos el formato principal de la tienda.
-      const tiendaRef = db.collection("tienda_productos").doc(itemId);
       let productRef: FirebaseFirestore.DocumentReference | null = null;
-      let productData: Record<string, any> | null = null;
-      let productSource: "tienda_productos" | "shop_items" | null = null;
+      let product: Record<string, any> | null = null;
+      let source: 'shop_items' | 'tienda_productos' | 'productos' | null = null;
 
-      const tiendaSnap = await tx.get(tiendaRef);
+      for (const collectionName of ['shop_items', 'tienda_productos', 'productos'] as const) {
+        const directRef = db.collection(collectionName).doc(itemId);
+        const directSnap = await tx.get(directRef);
 
-      if (tiendaSnap.exists) {
-        productRef = tiendaRef;
-        productData = tiendaSnap.data() as Record<string, any>;
-        productSource = "tienda_productos";
-      } else {
-        // Algunos productos antiguos tienen ID numérico guardado como campo.
-        const numericId = Number(itemId);
-
-        if (Number.isFinite(numericId)) {
-          const legacyQuery = db
-            .collection("tienda_productos")
-            .where("id", "==", numericId)
-            .limit(1);
-
-          const legacySnap = await tx.get(legacyQuery);
-
-          if (!legacySnap.empty) {
-            productRef = legacySnap.docs[0].ref;
-            productData = legacySnap.docs[0].data();
-            productSource = "tienda_productos";
+        if (directSnap.exists) {
+          const candidate = directSnap.data() || {};
+          const isShopProduct = collectionName !== 'productos' ||
+            candidate.isShop === true || candidate.is_shop === true || !candidate.go_id;
+          if (isShopProduct) {
+            productRef = directSnap.ref;
+            product = candidate;
+            source = collectionName;
+            break;
           }
         }
-      }
 
-      // Compatibilidad con los productos del sistema nuevo.
-      if (!productRef || !productData) {
-        const shopRef = db.collection("shop_items").doc(itemId);
-        const shopSnap = await tx.get(shopRef);
-
-        if (shopSnap.exists) {
-          productRef = shopRef;
-          productData = shopSnap.data() as Record<string, any>;
-          productSource = "shop_items";
+        const idCandidates: Array<string | number> = [itemId];
+        const numericId = Number(itemId);
+        if (itemId && Number.isFinite(numericId) && String(numericId) !== itemId) {
+          idCandidates.push(numericId);
         }
+
+        for (const candidateId of idCandidates) {
+          const querySnap = await tx.get(
+            db.collection(collectionName).where('id', '==', candidateId).limit(1)
+          );
+          if (querySnap.empty) continue;
+
+          const found = querySnap.docs[0];
+          const candidate = found.data() || {};
+          const isShopProduct = collectionName !== 'productos' ||
+            candidate.isShop === true || candidate.is_shop === true || !candidate.go_id;
+          if (!isShopProduct) continue;
+
+          productRef = found.ref;
+          product = candidate;
+          source = collectionName;
+          break;
+        }
+
+        if (productRef) break;
       }
 
-      if (!productRef || !productData || !productSource) {
-        throw new Error("NOT_FOUND");
-      }
+      if (!productRef || !product || !source) throw new Error('NOT_FOUND');
 
-      const product = productData;
+      const stockField = source === 'shop_items' && product.stock !== undefined
+        ? 'stock'
+        : product.cantidad_disponible !== undefined
+          ? 'cantidad_disponible'
+          : 'stock';
+      const currentStock = asNumber(product[stockField]);
+      if (currentStock <= 0) throw new Error('OUT_OF_STOCK');
 
-      const currentStock = Number(
-        productSource === "tienda_productos"
-          ? product.cantidad_disponible ?? product.stock ?? 0
-          : product.stock ?? 0
-      );
+      const price = asNumber(product.price ?? product.precio, -1);
+      if (price < 0) throw new Error('INVALID_PRICE');
 
-      if (!Number.isFinite(currentStock) || currentStock <= 0) {
-        throw new Error("OUT_OF_STOCK");
-      }
-
-      const unitPrice = money(
-        productSource === "tienda_productos"
-          ? product.precio ?? product.price
-          : product.price ?? product.precio
-      );
-
-      if (unitPrice < 0) {
-        throw new Error("INVALID_PRICE");
-      }
-
-      const group = String(
-        product.group || product.grupo || product.group_name || "K-POP"
-      ).trim();
-
-      const title = String(
-        product.title || product.nombre_producto || "Producto"
-      ).trim();
-
+      const group = String(product.group || product.grupo || product.group_name || 'K-POP').trim();
+      const title = String(product.title || product.nombre_producto || 'Producto').trim();
+      const member = String(product.member || product.integrante || '').trim();
       const image = String(
-        product.image ||
-          product.imagen_producto ||
-          product.imagen_url ||
-          ""
+        product.image || product.imagen_producto || product.imagen_url || ''
       ).trim();
-
       const stableItemId = String(product.id ?? productRef.id);
+      const now = new Date().toISOString();
 
       const newClaim: ClaimRecord = {
         id: claimRef.id,
         userId: buyerUid,
         joinerCode: buyerCode,
         joinerName: buyerName,
-        source: "shop",
+        source: 'shop',
         itemId: stableItemId,
-        itemTitle: `${group} — ${title}`,
+        itemTitle: `${group} — ${member ? `${member} · ` : ''}${title}`,
         itemImage: image,
-        totalPrice: unitPrice,
-        amountPaid: fairMode ? unitPrice : 0,
-        status: fairMode ? "Pagado completo" : "Pendiente de pago",
-        createdAt: new Date().toISOString(),
+        totalPrice: Math.round(price * 100) / 100,
+        amountPaid: fairMode ? Math.round(price * 100) / 100 : 0,
+        status: fairMode ? 'Enviado' : 'Pendiente de pago',
+        createdAt: now,
       };
 
-      if (productSource === "tienda_productos") {
-        tx.update(productRef, {
-          cantidad_disponible: currentStock - 1,
-          updated_at: new Date().toISOString(),
-        });
-      } else {
-        tx.update(productRef, {
-          stock: currentStock - 1,
-        });
-      }
-
+      tx.update(productRef, {
+        [stockField]: currentStock - 1,
+        updated_at: now,
+      });
       tx.create(claimRef, newClaim);
 
       return {
@@ -176,42 +144,19 @@ export async function POST(request: Request) {
       };
     });
 
-    return NextResponse.json(
-      { ok: true, ...result },
-      { status: 201 }
-    );
-  } catch (error: any) {
-    const message = String(error?.message || "");
-
+    return NextResponse.json({ ok: true, ...result }, { status: 201 });
+  } catch (err: any) {
+    const code = String(err?.message || '');
     const errors: Record<string, { message: string; status: number }> = {
-      UNAUTHORIZED: {
-        message: "Inicia sesión para reclamar este producto.",
-        status: 401,
-      },
-      FORBIDDEN: {
-        message: "No tienes permiso para realizar esta acción.",
-        status: 403,
-      },
-      NOT_FOUND: {
-        message: "No encontramos este producto. Actualiza la tienda e inténtalo otra vez.",
-        status: 404,
-      },
-      OUT_OF_STOCK: {
-        message: "Este producto acaba de agotarse.",
-        status: 409,
-      },
-      INVALID_PRICE: {
-        message: "El precio de este producto necesita revisión administrativa.",
-        status: 409,
-      },
+      UNAUTHORIZED: { message: 'Inicia sesión para reclamar este producto.', status: 401 },
+      FORBIDDEN: { message: 'No tienes permiso para realizar esta acción.', status: 403 },
+      NOT_FOUND: { message: 'No encontramos este producto. Actualiza la tienda e inténtalo otra vez.', status: 404 },
+      OUT_OF_STOCK: { message: 'Este producto acaba de agotarse.', status: 409 },
+      INVALID_PRICE: { message: 'El precio de este producto necesita revisión administrativa.', status: 409 },
     };
-
-    const mapped = errors[message];
-
+    const mapped = errors[code];
     return NextResponse.json(
-      {
-        error: mapped?.message || "No se pudo procesar el reclamo. Inténtalo nuevamente.",
-      },
+      { error: mapped?.message || 'No se pudo procesar el reclamo. Inténtalo nuevamente.' },
       { status: mapped?.status || 500 }
     );
   }
