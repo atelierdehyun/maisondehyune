@@ -51,6 +51,8 @@ export async function POST(request: Request) {
       let product: Record<string, any> | null = null;
       let source: 'shop_items' | 'tienda_productos' | 'productos' | null = null;
 
+      // La tienda pública combina estas tres colecciones. Resolver el mismo ID
+      // contra las tres evita que un producto visible quede sin poder reclamarse.
       for (const collectionName of ['shop_items', 'tienda_productos', 'productos'] as const) {
         const directRef = db.collection(collectionName).doc(itemId);
         const directSnap = await tx.get(directRef);
