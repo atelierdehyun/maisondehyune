@@ -25,6 +25,7 @@ import {
   Truck,
   HelpCircle,
   Image as ImageIcon,
+  Check,
 } from "lucide-react";
 
 const LOGISTIC_STEPS = [
@@ -116,12 +117,25 @@ export default function GoDetailClient({ goId }: { goId: string }) {
   const [infoOpen, setInfoOpen] = useState(true);
   const [bonusPage, setBonusPage] = useState(0);
   const [selectedVariantByGroup, setSelectedVariantByGroup] = useState<Record<string, string>>({});
+  const [openDropdownKey, setOpenDropdownKey] = useState<string | null>(null);
   const [claimingGroupKey, setClaimingGroupKey] = useState<string | null>(null);
   const [feedback, setFeedback] = useState("");
 
   const [updateText, setUpdateText] = useState("");
   const [updateImage, setUpdateImage] = useState("");
   const [postingUpdate, setPostingUpdate] = useState(false);
+
+  useEffect(() => {
+    if (!openDropdownKey) return;
+    const handleOutsideClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target?.closest("[data-variant-dropdown]")) {
+        setOpenDropdownKey(null);
+      }
+    };
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, [openDropdownKey]);
 
   useEffect(() => {
     let active = true;
@@ -263,6 +277,7 @@ export default function GoDetailClient({ goId }: { goId: string }) {
       return;
     }
 
+    setOpenDropdownKey(null);
     setClaimingGroupKey(group.key);
     setFeedback("");
     try {
@@ -741,6 +756,7 @@ export default function GoDetailClient({ goId }: { goId: string }) {
                         const activeVariant =
                           group.variants.find((v) => v.id === selectedId) ||
                           group.variants[0];
+                        const isDropdownOpen = openDropdownKey === group.key;
                         const soldOut =
                           !activeVariant || activeVariant.stock <= 0 || isClosed;
                         const isSubmittingThis = claimingGroupKey === group.key;
@@ -783,37 +799,94 @@ export default function GoDetailClient({ goId }: { goId: string }) {
                             </div>
 
                             <div className="space-y-2.5">
-                              <div className="space-y-1">
+                              <div className="space-y-1 relative" data-variant-dropdown>
                                 <label className="block text-[11px] font-bold text-[#555555]">
                                   {group.optionLabel}
                                 </label>
-                                <div className="relative">
-                                  <select
-                                    value={selectedId}
-                                    disabled={isClosed}
-                                    onChange={(e) =>
-                                      setSelectedVariantByGroup((prev) => ({
-                                        ...prev,
-                                        [group.key]: e.target.value,
-                                      }))
-                                    }
-                                    className="w-full appearance-none bg-[#fafafa] border border-[#dcdcdc] focus:border-[#e89bb9] focus:outline-none rounded-2xl px-3.5 py-2.5 pr-9 text-xs font-bold text-[#141414]"
-                                  >
-                                    {group.variants.map((v) => (
-                                      <option
-                                        key={v.id}
-                                        value={v.id}
-                                        disabled={v.stock <= 0}
-                                      >
-                                        {v.optionText} — ${v.price.toFixed(2)}{" "}
-                                        {v.stock <= 0
-                                          ? "(Agotado)"
-                                          : `(${v.stock} disp.)`}
-                                      </option>
-                                    ))}
-                                  </select>
-                                  <ChevronDown className="w-4 h-4 text-[#666666] pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" />
-                                </div>
+
+                                <button
+                                  type="button"
+                                  disabled={isClosed}
+                                  onClick={() =>
+                                    setOpenDropdownKey((prev) =>
+                                      prev === group.key ? null : group.key
+                                    )
+                                  }
+                                  className={`w-full flex items-center justify-between gap-2 rounded-2xl px-3.5 py-2.5 text-xs font-bold transition text-left ${
+                                    isClosed
+                                      ? "bg-[#f5f5f5] border border-[#e5e5e5] text-[#999999] cursor-not-allowed"
+                                      : isDropdownOpen
+                                      ? "bg-white border border-[#e89bb9] ring-2 ring-[#f9d8e6] text-[#141414]"
+                                      : "bg-[#fff9fb] hover:bg-[#fdf2f7] border border-[#f0c6d8] text-[#141414]"
+                                  }`}
+                                >
+                                  <span className="truncate">
+                                    {activeVariant
+                                      ? `${activeVariant.optionText} — $${activeVariant.price.toFixed(2)} ${
+                                          activeVariant.stock <= 0
+                                            ? "(Agotado)"
+                                            : `(${activeVariant.stock} disp.)`
+                                        }`
+                                      : "Seleccionar opción"}
+                                  </span>
+                                  <ChevronDown
+                                    className={`w-4 h-4 text-[#b84c78] flex-shrink-0 transition-transform duration-150 ${
+                                      isDropdownOpen ? "rotate-180" : ""
+                                    }`}
+                                  />
+                                </button>
+
+                                {isDropdownOpen && !isClosed && (
+                                  <div className="absolute left-0 right-0 top-full mt-1.5 z-30 bg-white border border-[#f0c6d8] rounded-2xl shadow-lg p-1.5 max-h-56 overflow-y-auto space-y-1">
+                                    {group.variants.map((v) => {
+                                      const isSelected = v.id === activeVariant?.id;
+                                      const isOut = v.stock <= 0;
+
+                                      return (
+                                        <button
+                                          key={v.id}
+                                          type="button"
+                                          disabled={isOut}
+                                          onClick={() => {
+                                            setSelectedVariantByGroup((prev) => ({
+                                              ...prev,
+                                              [group.key]: v.id,
+                                            }));
+                                            setOpenDropdownKey(null);
+                                          }}
+                                          className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs text-left transition ${
+                                            isOut
+                                              ? "text-[#b0b0b0] cursor-not-allowed bg-[#fafafa]"
+                                              : isSelected
+                                              ? "bg-[#f9d8e6] text-[#7a2648] font-extrabold"
+                                              : "text-[#222222] font-semibold hover:bg-[#fff4f8] hover:text-[#b84c78]"
+                                          }`}
+                                        >
+                                          <span className="truncate flex items-center gap-1.5">
+                                            {isSelected && !isOut && (
+                                              <Check className="w-3.5 h-3.5 text-[#b84c78] flex-shrink-0" />
+                                            )}
+                                            <span className="truncate">
+                                              {v.optionText} — ${v.price.toFixed(2)}
+                                            </span>
+                                          </span>
+
+                                          <span
+                                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full flex-shrink-0 ${
+                                              isOut
+                                                ? "bg-[#efefef] text-[#999999]"
+                                                : isSelected
+                                                ? "bg-white/80 text-[#7a2648]"
+                                                : "bg-[#f4f4f4] text-[#555555]"
+                                            }`}
+                                          >
+                                            {isOut ? "Agotado" : `${v.stock} disp.`}
+                                          </span>
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                )}
                               </div>
 
                               <button
