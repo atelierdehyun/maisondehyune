@@ -52,6 +52,7 @@ import {
   ArrowRight,
   Layers,
   X,
+  Wallet,
 } from "lucide-react";
 
 type JoinerTab = "inicio" | "compras" | "bodega" | "propuestas" | "datos";
@@ -610,19 +611,24 @@ export default function JoinerDeskPage() {
       String(c.requester_email || "").trim().toLowerCase() === currentEmail
   );
 
+  const creditBalance = Math.max(0, Number((profile as any)?.creditBalance || 0));
+  const walletHistory: any[] = Array.isArray((profile as any)?.walletHistory)
+    ? (profile as any).walletHistory
+    : [];
+
   const pendingClaims = claims.filter((c) => {
     const owed = Math.max(0, Number(c.totalPrice || 0) - Number(c.amountPaid || 0));
-    return owed > 0.001 && c.status !== "Abandonado";
+    return owed > 0.001 && c.status !== "Abandonado" && c.status !== "Cancelado";
   });
   const totalOwed = pendingClaims.reduce(
     (acc, c) => acc + Math.max(0, Number(c.totalPrice || 0) - Number(c.amountPaid || 0)),
     0
   );
   const owedGo = claims
-    .filter((c) => c.source === "go" && c.status !== "Abandonado")
+    .filter((c) => c.source === "go" && c.status !== "Abandonado" && c.status !== "Cancelado")
     .reduce((acc, c) => acc + Math.max(0, Number(c.totalPrice || 0) - Number(c.amountPaid || 0)), 0);
   const owedShop = claims
-    .filter((c) => c.source !== "go" && c.status !== "Abandonado")
+    .filter((c) => c.source !== "go" && c.status !== "Abandonado" && c.status !== "Cancelado")
     .reduce((acc, c) => acc + Math.max(0, Number(c.totalPrice || 0) - Number(c.amountPaid || 0)), 0);
 
   const goClaims = claims.filter((c) => c.source === "go");
@@ -695,6 +701,16 @@ export default function JoinerDeskPage() {
                 <LogOut className="w-3.5 h-3.5" />
                 <span>Salir</span>
               </button>
+            </div>
+
+            <div className="bg-[#d7f3ea]/50 border border-[#7ec8b0]/60 rounded-xl px-3 py-2.5 flex items-center justify-between">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#1c5946]">
+                <Wallet className="w-3.5 h-3.5" />
+                <span>Saldo a favor</span>
+              </div>
+              <span className="text-xs font-black text-[#1c5946]">
+                ${creditBalance.toFixed(2)}
+              </span>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-1 gap-1.5 pt-1">
@@ -892,7 +908,7 @@ export default function JoinerDeskPage() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   <div className="bg-white border border-[#eaeaea] rounded-2xl p-5 flex items-center justify-between gap-4">
                     <div>
                       <p className="text-xs font-extrabold text-[#444444]">Mis pagos</p>
@@ -913,6 +929,26 @@ export default function JoinerDeskPage() {
                       <span>Realizar pago</span>
                       <ArrowRight className="w-3.5 h-3.5" />
                     </button>
+                  </div>
+
+                  <div className="bg-white border border-[#eaeaea] rounded-2xl p-5 flex flex-col justify-between gap-3">
+                    <div>
+                      <p className="text-xs font-extrabold text-[#1c5946] flex items-center gap-1.5">
+                        <Wallet className="w-4 h-4" />
+                        <span>Billetera / Saldo a favor</span>
+                      </p>
+                      <p className="text-2xl font-extrabold text-[#1c5946] mt-1">
+                        ${creditBalance.toFixed(2)} USD
+                      </p>
+                      <p className="text-[11px] text-[#666666] mt-1">
+                        Disponible para descontar en tus próximos pagos de GOs o Shop.
+                      </p>
+                    </div>
+                    {walletHistory.length > 0 && (
+                      <p className="text-[11px] text-[#1c5946] bg-[#d7f3ea]/40 rounded-lg px-2.5 py-1.5 truncate">
+                        Último: {walletHistory[0]?.description || "Crédito por GO cancelado"}
+                      </p>
+                    )}
                   </div>
 
                   <div className="bg-white border border-[#eaeaea] rounded-2xl p-5 space-y-1.5">
@@ -1041,6 +1077,15 @@ export default function JoinerDeskPage() {
                   />
                 </div>
                 <div>
+                  <label className="block font-bold mb-1">Saldo a favor (Billetera)</label>
+                  <input
+                    type="text"
+                    disabled
+                    value={`$${creditBalance.toFixed(2)} USD`}
+                    className="w-full border border-[#eaeaea] bg-[#d7f3ea]/30 rounded-xl px-3.5 py-2.5 font-extrabold text-[#1c5946]"
+                  />
+                </div>
+                <div>
                   <label className="block font-bold mb-1">Nombre o Apodo</label>
                   <input
                     type="text"
@@ -1077,6 +1122,7 @@ export default function JoinerDeskPage() {
         <JoinerPaymentModal
           authUser={authUser}
           claims={claims}
+          creditBalance={creditBalance}
           onClose={() => setShowPayModal(false)}
           onSuccess={() => loadJoinerData(authUser, povUid)}
         />
