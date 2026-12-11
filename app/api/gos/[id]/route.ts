@@ -106,8 +106,6 @@ function buildClaimPaymentStages(
   const s1Amount =
     prevS1.amount !== undefined
       ? roundMoney(prevS1.amount)
-      : goStages.stage2.enabled || goStages.stage3.enabled
-      ? totalClaimPrice
       : totalClaimPrice;
   const s1Paid =
     prevS1.paid !== undefined
@@ -223,6 +221,8 @@ export async function GET(
         title: goTitle,
         coverImage: goCover,
         description: String(goData.description || goData.descripcion || 'Preorden oficial desde Corea.'),
+        bonusEventText: String(goData.bonusEventText || ''),
+        bonusImages: Array.isArray(goData.bonusImages) ? goData.bonusImages : [],
         status: String(goData.status || goData.estado || 'Abierto').toUpperCase() === 'OPEN'
           ? 'Abierto'
           : String(goData.status || goData.estado || 'Abierto'),
@@ -379,6 +379,8 @@ export async function GET(
         goDoc.imagen_general || goDoc.coverImage || goDoc.cover_image || goDoc.image || goDoc.image_url || ''
       ),
       description: String(goDoc.descripcion || goDoc.description || 'Preorden oficial desde Corea.'),
+      bonusEventText: String(goDoc.bonusEventText || ''),
+      bonusImages: Array.isArray(goDoc.bonusImages) ? goDoc.bonusImages : [],
       status:
         goDoc.status === 'OPEN' || goDoc.status === 'Abierto'
           ? 'Abierto'
@@ -477,6 +479,10 @@ export async function PATCH(
     if (body.title !== undefined) updates.title = cleanStr(body.title);
     if (body.coverImage !== undefined) updates.coverImage = cleanStr(body.coverImage);
     if (body.description !== undefined) updates.description = cleanStr(body.description);
+    if (body.bonusEventText !== undefined) updates.bonusEventText = cleanStr(body.bonusEventText);
+    if (Array.isArray(body.bonusImages)) {
+      updates.bonusImages = body.bonusImages.map((u: any) => cleanStr(u)).filter(Boolean);
+    }
     if (body.deadline !== undefined && body.deadline) updates.deadline = cleanStr(body.deadline);
     if (body.status !== undefined) {
       updates.status = cleanStr(body.status);
