@@ -7,6 +7,15 @@ function cleanStr(v: unknown): string {
   return String(v ?? '').trim();
 }
 
+function cleanLower(v: unknown): string {
+  return cleanStr(v).toLowerCase();
+}
+
+function toNum(v: unknown): number {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+}
+
 function parseObject(value: unknown): Record<string, any> {
   if (value && typeof value === 'object' && !Array.isArray(value)) return value as Record<string, any>;
   if (typeof value === 'string' && value.trim()) {
@@ -359,31 +368,116 @@ export async function PATCH(
       await legacyDocRef.set(legacyUpdates, { merge: true });
     }
 
+    const isCancellingGo = cleanLower(updates.status) === 'cancelado';
+    const nextTitle = cleanStr(updates.title || prevTitle || 'Group Order');
+
+    const [claimsByGoId, allClaimsSnap, usersSnap] = await Promise.all([
+      db.collection('claims').where('goId', '==', id).get(),
+      prevTitle ? db.collection('claims').get() : Promise.resolve({ docs: [] } as any),
+      isCancellingGo ? db.collection('users').get() : Promise.resolve({ docs: [] } as any),
+    ]);
+
+    const claimDocsMap = new Map<string, any>();
+    claimsByGoId.docs.forEach((d: any) => claimDocsMap.set(d.id, d));
+    if (prevTitle) {
+      allClaimsSnap.docs.forEach((d: any) => {
+        const data = d.data();
+        const t = cleanStr(data.goTitle || data.itemTitle || '').toUpperCase();
+        if (t.includes(prevTitle.toUpperCase())) {
+          claimDocsMap.set(d.id, d);
+        }
+      });
+    }
+
+    if (isCancellingGo && claimDocsMap.size > 0) {
+      const userDocByUid = new Map<string, any>();
+      const userDocByEmail = new Map<string, any>();
+      usersSnap.docs.forEach((uDoc: any) => {
+        const uData = uDoc.data() || {};
+        userDocByUid.set(uDoc.id, uDoc);
+        if (uData.uid) userDocByUid.set(cleanStr(uData.uid), uDoc);
+        const em = cleanLower(uData.email);
+        if (em) userDocByEmail.set(em, uDoc);
+      });
+
+      const creditByUserDocId = new Map<string, { ref: any; amount: number; items: string[] }>();
+      const claimBatch = db.batch();
+      let claimBatchCount = 0;
+
+      claimDocsMap.forEach((docSnap) => {
+        const c = docSnap.data() || {};
+        const alreadyCredited = Boolean(c.creditedToWallet || c.refundStatus === 'saldo_a_favor');
+        const paidAmount = alreadyCredited
+          ? 0
+          : Math.max(0, toNum(c.amountPaid ?? c.monto_abonado ?? c.abonado ?? 0));
+
+        claimBatch.update(docSnap.ref, {
+          status: 'Cancelado',
+          estado_confirmacion: 'cancelado',
+          refundStatus: paidAmount > 0 ? 'saldo_a_favor' : (c.refundStatus || 'sin_pago'),
+          refundAmount: alreadyCredited ? toNum(c.refundAmount || 0) : paidAmount,
+          creditedToWallet: paidAmount > 0 ? true : Boolean(c.creditedToWallet),
+          cancelledAt: new Date().toISOString(),
+        });
+        claimBatchCount++;
+
+        if (paidAmount > 0) {
+          const uid = cleanStr(c.userId || c.uid);
+          const em = cleanLower(c.email || c.userEmail || c.user_email);
+          const targetUserDoc = (uid && userDocByUid.get(uid)) || (em && userDocByEmail.get(em));
+          if (targetUserDoc) {
+            const currentEntry = creditByUserDocId.get(targetUserDoc.id) || {
+              ref: targetUserDoc.ref,
+              amount: 0,
+              items: [],
+            };
+            currentEntry.amount = Math.round((currentEntry.amount + paidAmount) * 100) / 100;
+            const label = cleanStr(c.itemTitle || c.member || nextTitle);
+            if (label) currentEntry.items.push(label);
+            creditByUserDocId.set(targetUserDoc.id, currentEntry);
+          }
+        }
+      });
+
+      if (claimBatchCount > 0) {
+        await claimBatch.commit();
+      }
+
+      for (const [, entry] of creditByUserDocId.entries()) {
+        const uSnap = await entry.ref.get();
+        const uData = uSnap.data() || {};
+        const prevCredit = toNum(uData.creditBalance || 0);
+        const nextCredit = Math.round((prevCredit + entry.amount) * 100) / 100;
+        const prevHistory = Array.isArray(uData.walletHistory) ? uData.walletHistory : [];
+
+        await entry.ref.set(
+          {
+            creditBalance: nextCredit,
+            walletHistory: [
+              {
+                id: `${Date.now()}_${id}`,
+                type: 'credit_go_cancelled',
+                amount: entry.amount,
+                goId: id,
+                goTitle: nextTitle,
+                description: `Saldo a favor por GO cancelado: ${nextTitle} (${entry.items.join(', ') || 'Ítem'})`,
+                createdAt: new Date().toISOString(),
+              },
+              ...prevHistory,
+            ],
+          },
+          { merge: true }
+        );
+      }
+    }
+
     if (body.syncClaims) {
-      const nextTitle = cleanStr(updates.title || prevTitle);
       const nextCover = cleanStr(updates.coverImage ?? existingData.coverImage ?? '');
       const itemsList: any[] = Array.isArray(updates.items)
         ? updates.items
         : Array.isArray(existingData.items)
         ? existingData.items
         : [];
-
-      const [claimsByGoId, allClaimsSnap] = await Promise.all([
-        db.collection('claims').where('goId', '==', id).get(),
-        prevTitle ? db.collection('claims').get() : Promise.resolve({ docs: [] } as any),
-      ]);
-
-      const claimDocsMap = new Map<string, any>();
-      claimsByGoId.docs.forEach((d: any) => claimDocsMap.set(d.id, d));
-      if (prevTitle) {
-        allClaimsSnap.docs.forEach((d: any) => {
-          const data = d.data();
-          const t = cleanStr(data.goTitle || data.itemTitle || '').toUpperCase();
-          if (t.includes(prevTitle.toUpperCase())) {
-            claimDocsMap.set(d.id, d);
-          }
-        });
-      }
 
       const batch = db.batch();
       let batchCount = 0;
