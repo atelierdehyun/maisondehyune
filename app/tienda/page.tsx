@@ -13,8 +13,10 @@ import {
   CheckCircle2,
   Search,
   ChevronDown,
+  ChevronUp,
   SlidersHorizontal,
   X,
+  Check,
 } from "lucide-react";
 
 type ParsedShopOption = {
@@ -167,6 +169,7 @@ export default function TiendaPocamarketPage() {
   // Modal de selección de opción y confirmación de pedido
   const [modalItem, setModalItem] = useState<ShopItem | null>(null);
   const [modalOptions, setModalOptions] = useState<ParsedShopOption[]>([]);
+  const [optionDropdownOpen, setOptionDropdownOpen] = useState<boolean>(false);
   const [chosenOption, setChosenOption] = useState<string>("");
   const [chosenQty, setChosenQty] = useState<number>(1);
   const [modalError, setModalError] = useState<string>("");
@@ -274,6 +277,7 @@ export default function TiendaPocamarketPage() {
     const firstAvailable = opts.find((o) => !o.soldOut && o.stock > 0) || opts[0];
     setModalItem(item);
     setModalOptions(opts);
+    setOptionDropdownOpen(false);
     setChosenOption(firstAvailable?.label || item.title);
     setChosenQty(1);
     setModalError("");
@@ -758,7 +762,7 @@ export default function TiendaPocamarketPage() {
             </div>
 
             {previewImageToShow && (
-              <div className="relative h-44 rounded-2xl border border-[#f0f0f0] bg-[#fafafa] flex items-center justify-center overflow-hidden p-2">
+              <div className="relative h-40 rounded-2xl border border-[#f0f0f0] bg-[#fafafa] flex items-center justify-center overflow-hidden p-2">
                 <img
                   src={previewImageToShow}
                   alt={chosenOption || modalItem.title}
@@ -786,36 +790,87 @@ export default function TiendaPocamarketPage() {
                 Escoge la opción que deseas reclamar:
               </label>
 
-              <select
-                value={chosenOption}
-                onChange={(e) => {
-                  const nextOpt = e.target.value;
-                  setChosenOption(nextOpt);
-                  const found = modalOptions.find((o) => o.label === nextOpt);
-                  const limit = Math.max(
-                    1,
-                    found && found.stock > 0
-                      ? Math.min(Number(modalItem.stock || 1), found.stock)
-                      : Number(modalItem.stock || 1)
-                  );
-                  setChosenQty((q) => Math.min(q, limit));
-                }}
-                className="w-full rounded-xl border border-[#dcdcdc] bg-[#fafafa] px-3.5 py-2.5 text-xs font-extrabold text-[#141414] focus:border-[#e89bb9] focus:bg-white focus:outline-none"
+              <button
+                type="button"
+                onClick={() => setOptionDropdownOpen((prev) => !prev)}
+                className={`w-full rounded-2xl border px-3.5 py-3 text-left flex items-center justify-between gap-2 transition-colors ${
+                  optionDropdownOpen
+                    ? "border-[#e89bb9] bg-[#fff9fb]"
+                    : "border-[#dcdcdc] bg-white hover:border-[#141414]"
+                }`}
               >
-                {modalOptions.map((opt) => {
-                  const optSoldOut = opt.soldOut || opt.stock <= 0;
-                  return (
-                    <option
-                      key={opt.label}
-                      value={opt.label}
-                      disabled={optSoldOut}
-                    >
-                      {opt.label} — ${opt.price.toFixed(2)} USD{" "}
-                      {optSoldOut ? "(SOLD OUT)" : `(${opt.stock} disp.)`}
-                    </option>
-                  );
-                })}
-              </select>
+                <div className="min-w-0">
+                  <p className="text-xs font-extrabold text-[#141414] truncate">
+                    {chosenOption || "Elige una opción"}
+                  </p>
+                  {activeOptionObj && (
+                    <p className="text-[11px] text-[#666666] mt-0.5">
+                      ${unitPriceToCharge.toFixed(2)} USD ·{" "}
+                      {isSelectedSoldOut
+                        ? "SOLD OUT"
+                        : `Stock: ${activeOptionObj.stock}`}
+                    </p>
+                  )}
+                </div>
+                {optionDropdownOpen ? (
+                  <ChevronUp className="w-4 h-4 text-[#141414] flex-shrink-0" />
+                ) : (
+                  <ChevronDown className="w-4 h-4 text-[#141414] flex-shrink-0" />
+                )}
+              </button>
+
+              {optionDropdownOpen && (
+                <div className="rounded-2xl border border-[#ececec] bg-white shadow-lg p-1.5 space-y-1 max-h-56 overflow-y-auto">
+                  {modalOptions.map((opt) => {
+                    const optSoldOut = opt.soldOut || opt.stock <= 0;
+                    const active = chosenOption === opt.label && !optSoldOut;
+                    return (
+                      <button
+                        key={opt.label}
+                        type="button"
+                        disabled={optSoldOut}
+                        onClick={() => {
+                          setChosenOption(opt.label);
+                          const limit = Math.max(
+                            1,
+                            Math.min(Number(modalItem.stock || 1), opt.stock)
+                          );
+                          setChosenQty((q) => Math.min(q, limit));
+                          setOptionDropdownOpen(false);
+                        }}
+                        className={`w-full rounded-xl px-3 py-2.5 text-left flex items-center justify-between gap-3 transition-colors ${
+                          optSoldOut
+                            ? "bg-[#f8f8f9] text-[#b0b0b0] cursor-not-allowed"
+                            : active
+                            ? "bg-[#fde8f1] text-[#7a2648]"
+                            : "bg-white text-[#141414] hover:bg-[#f7f7f9]"
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold truncate">{opt.label}</p>
+                          <p
+                            className={`text-[11px] mt-0.5 ${
+                              optSoldOut ? "text-[#b0b0b0] font-semibold" : "text-[#666666]"
+                            }`}
+                          >
+                            ${opt.price.toFixed(2)} USD ·{" "}
+                            {optSoldOut ? "SOLD OUT" : `Stock: ${opt.stock}`}
+                          </p>
+                        </div>
+                        <span className="flex-shrink-0">
+                          {active ? (
+                            <span className="w-5 h-5 rounded-full bg-[#e89bb9] text-white flex items-center justify-center">
+                              <Check className="w-3 h-3 stroke-[2.5]" />
+                            </span>
+                          ) : !optSoldOut ? (
+                            <span className="w-4 h-4 rounded-full border border-[#d4d4d8] inline-block" />
+                          ) : null}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             <div className="flex items-center justify-between gap-4 pt-1">
