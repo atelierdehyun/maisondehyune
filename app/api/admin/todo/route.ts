@@ -9,6 +9,21 @@ const hmac = (k: Buffer | string, v: string) => createHmac('sha256', k).update(v
 const awsEncode = (v: string) =>
   encodeURIComponent(v).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 
+function cleanStr(v: unknown): string {
+  return String(v ?? '').trim();
+}
+
+function cleanLower(v: unknown): string {
+  return cleanStr(v).toLowerCase();
+}
+
+function isValidImageUrl(url: string): boolean {
+  const u = cleanStr(url);
+  if (!u) return false;
+  if (u === 'https://postimg.cc' || u === 'http://postimg.cc') return false;
+  return u.startsWith('http://') || u.startsWith('https://') || u.startsWith('data:image/') || u.startsWith('/');
+}
+
 function signR2Url(storagePath: string): string {
   const endpoint = process.env.R2_ENDPOINT;
   const accessKeyId = process.env.R2_ACCESS_KEY_ID;
@@ -107,11 +122,12 @@ export async function GET(request: Request) {
       db.collection('users').get(),
       db.collection('perfiles_joiners').get(),
     ]);
+
     const newUsers = usersSnap.docs.map((d) => d.data());
-    const knownEmails = new Set(newUsers.map((u: any) => (u.email || '').toLowerCase()));
+    const knownEmails = new Set(newUsers.map((u: any) => cleanLower(u.email)));
     const oldUsers = oldProfilesSnap.docs
       .map((d) => d.data())
-      .filter((p: any) => !knownEmails.has((p.correo || p.email || p.user_email || '').toLowerCase()))
+      .filter((p: any) => !knownEmails.has(cleanLower(p.correo || p.email || p.user_email)))
       .map((p: any, i: number) => ({
         uid: String(p.uid || p.correo || p.email || p.user_email || `old_${i}`),
         joinerCode: String(p.codigo || `HYU-M${String(i + 1).padStart(2, '0')}`),
@@ -128,27 +144,122 @@ export async function GET(request: Request) {
     const allUsers = [...newUsers, ...oldUsers];
     const userByEmail = new Map<string, any>();
     allUsers.forEach((u: any) => {
-      if (u.email) userByEmail.set(u.email.toLowerCase(), u);
+      if (u.email) userByEmail.set(cleanLower(u.email), u);
+    });
+
+    const newGos = newGosSnap.docs.map((d) => {
+      const data = d.data();
+      const cover = cleanStr(
+        data.coverImage || data.cover_image || data.imagen_general || data.image || ''
+      );
+      const rawItems = Array.isArray(data.items) ? data.items : [];
+      return {
+        id: d.id,
+        group: cleanStr(data.group || data.group_name || data.grupo || 'OTROS GRUPOS'),
+        title: cleanStr(data.title || data.titulo || 'Group Order'),
+        coverImage: isValidImageUrl(cover) ? cover : '',
+        description: cleanStr(data.description || data.descripcion || ''),
+        status:
+          data.status === 'OPEN'
+            ? 'Abierto'
+            : cleanStr(data.status || data.estado || 'Abierto'),
+        deadline: cleanStr(data.deadline || data.due_date || new Date().toISOString()),
+        items: rawItems.map((it: any, idx: number) => {
+          const itemImg = cleanStr(it.image || it.imagen || it.imagen_producto || '');
+          return {
+            ...it,
+            id: cleanStr(it.id || `opt_${idx}`),
+            label: cleanStr(it.label || it.name || it.nombre_producto || ''),
+            price: Number(it.price ?? it.precio ?? 0),
+            stock: Number(it.stock ?? it.cantidad_disponible ?? 0),
+            image: isValidImageUrl(itemImg) ? itemImg : isValidImageUrl(cover) ? cover : '',
+          };
+        }),
+        updates: Array.isArray(data.updates) ? data.updates : [],
+        createdAt: cleanStr(data.createdAt || data.created_at || new Date().toISOString()),
+      };
     });
 
     const oldGos = oldGosSnap.docs.map((d) => {
       const data = d.data();
+      const cover = cleanStr(
+        data.imagen_general || data.coverImage || data.cover_image || data.image || ''
+      );
+      const rawItems = Array.isArray(data.items) ? data.items : [];
       return {
         id: String(data.id || d.id),
-        group: String(data.group_name || 'K-POP'),
-        title: String(data.title || 'Group Order'),
-        coverImage: String(data.imagen_general || ''),
-        description: String(data.descripcion || ''),
+        group: cleanStr(data.group_name || data.group || data.grupo || 'K-POP'),
+        title: cleanStr(data.title || data.titulo || 'Group Order'),
+        coverImage: isValidImageUrl(cover) ? cover : '',
+        description: cleanStr(data.descripcion || data.description || ''),
         status:
           data.status === 'OPEN'
             ? 'Abierto'
-            : String(data.estado_logistica || data.status || 'Abierto'),
-        deadline: String(data.due_date || new Date().toISOString()),
-        items: [],
-        updates: data.updates || [],
-        createdAt: String(data.created_at || new Date().toISOString()),
+            : cleanStr(data.estado_logistica || data.status || 'Abierto'),
+        deadline: cleanStr(data.due_date || data.deadline || new Date().toISOString()),
+        items: rawItems.map((it: any, idx: number) => {
+          const itemImg = cleanStr(it.image || it.imagen || it.imagen_producto || '');
+          return {
+            ...it,
+            id: cleanStr(it.id || `opt_${idx}`),
+            label: cleanStr(it.label || it.name || it.nombre_producto || ''),
+            price: Number(it.price ?? it.precio ?? 0),
+            stock: Number(it.stock ?? it.cantidad_disponible ?? 0),
+            image: isValidImageUrl(itemImg) ? itemImg : isValidImageUrl(cover) ? cover : '',
+          };
+        }),
+        updates: Array.isArray(data.updates) ? data.updates : [],
+        createdAt: cleanStr(data.created_at || data.createdAt || new Date().toISOString()),
       };
     });
+
+    const allGos = [...newGos, ...oldGos];
+    const goById = new Map<string, any>();
+    allGos.forEach((g) => goById.set(cleanStr(g.id), g));
+
+    const resolveClaimImageFromGo = (claim: any): string => {
+      const existingImg = cleanStr(claim.itemImage || claim.image || '');
+      if (isValidImageUrl(existingImg)) return existingImg;
+
+      const goId = cleanStr(claim.goId || claim.go_id || '');
+      let matchedGo = goId ? goById.get(goId) : undefined;
+
+      if (!matchedGo) {
+        const claimTitleUpper = cleanStr(claim.goTitle || claim.itemTitle || '').toUpperCase();
+        if (claimTitleUpper) {
+          matchedGo = allGos.find(
+            (g) => g.title && claimTitleUpper.includes(cleanStr(g.title).toUpperCase())
+          );
+        }
+      }
+
+      const memberLower = cleanLower(
+        claim.member || claim.integrante || claim.variant || claim.option || ''
+      );
+      if (matchedGo && Array.isArray(matchedGo.items) && memberLower) {
+        const matchedItem = matchedGo.items.find((it: any) => {
+          const lbl = cleanLower(it.label || it.name || '');
+          return (
+            lbl &&
+            (lbl === memberLower ||
+              lbl.includes(memberLower) ||
+              memberLower.includes(lbl))
+          );
+        });
+        if (matchedItem && isValidImageUrl(matchedItem.image)) {
+          return cleanStr(matchedItem.image);
+        }
+      }
+
+      if (matchedGo && isValidImageUrl(matchedGo.coverImage)) {
+        return cleanStr(matchedGo.coverImage);
+      }
+
+      const goImg = cleanStr(claim.goImage || '');
+      if (isValidImageUrl(goImg)) return goImg;
+
+      return '';
+    };
 
     const oldShop = [
       ...tiendaSnap.docs.map((d) => ({ docId: d.id, ...d.data() })),
@@ -163,22 +274,33 @@ export async function GET(request: Request) {
       title: String(p.nombre_producto || 'Producto'),
       price: Number(p.precio || 0),
       stock: Number(p.cantidad_disponible ?? 0),
-      image: String(p.imagen_producto || ''),
+      image: isValidImageUrl(p.imagen_producto) ? String(p.imagen_producto) : '',
       createdAt: String(p.created_at || new Date().toISOString()),
     }));
 
     const prodPriceById = new Map<string, { price: number; image: string }>();
     prodSnap.docs.forEach((d) => {
       const p = d.data();
+      const pImg = cleanStr(p.imagen_producto || '');
       prodPriceById.set(String(p.id || d.id), {
         price: Number(p.precio || 0),
-        image: String(p.imagen_producto || ''),
+        image: isValidImageUrl(pImg) ? pImg : '',
       });
+    });
+
+    const newClaims = newClaimsSnap.docs.map((d) => {
+      const data = d.data();
+      const resolvedImg = resolveClaimImageFromGo(data);
+      return {
+        id: d.id,
+        ...data,
+        itemImage: resolvedImg,
+      };
     });
 
     const oldClaims = oldPedidosSnap.docs.map((d) => {
       const p = d.data();
-      const email = String(p.user_email || p.correo_joiner || '').trim().toLowerCase();
+      const email = cleanLower(p.user_email || p.correo_joiner || '');
       const matchedUser = userByEmail.get(email);
       const detalles = String(p.detalles || '');
       const nameMatch = detalles.match(/Nombre:\s*([^|]+)/i);
@@ -191,6 +313,8 @@ export async function GET(request: Request) {
           ? total
           : Number(p.monto_abonado || p.abonado || 0);
 
+      const pImg = cleanStr(p.imagen_producto || '');
+
       return {
         id: `shop-${String(p.id || d.id)}`,
         userId: matchedUser?.uid || email,
@@ -200,10 +324,7 @@ export async function GET(request: Request) {
         goId: p.go_id ? String(p.go_id) : undefined,
         itemId: String(p.producto_id || d.id),
         itemTitle: String(p.producto_nombre || 'Ítem'),
-        itemImage: String(
-          p.imagen_producto ||
-            'https://postimg.cc'
-        ),
+        itemImage: isValidImageUrl(pImg) ? pImg : '',
         totalPrice: total,
         amountPaid: paid,
         status: estadoPago,
@@ -215,13 +336,18 @@ export async function GET(request: Request) {
       .filter((d) => String(d.data().estado_confirmacion || '').toLowerCase() !== 'cancelado')
       .map((d) => {
         const sc = d.data();
-        const email = String(sc.user_email || '').trim().toLowerCase();
+        const email = cleanLower(sc.user_email || '');
         const matchedUser = userByEmail.get(email);
         const prodId = String(sc.claim_key || '').split('-')[0];
         const prodInfo = prodPriceById.get(prodId);
         const total = prodInfo?.price || Number(sc.monto_abonado || 0);
         const st = String(sc.estado_pago || 'Sin pagar');
         const paid = st.toLowerCase() === 'pagado' ? total : Number(sc.monto_abonado || 0);
+
+        const resolvedImg = resolveClaimImageFromGo({
+          ...sc,
+          itemImage: sc.imagen_producto || prodInfo?.image || '',
+        });
 
         return {
           id: String(sc.claim_key || d.id),
@@ -231,9 +357,7 @@ export async function GET(request: Request) {
           source: 'go',
           itemId: prodId,
           itemTitle: `${sc.go_title || ''} — ${sc.integrante || ''} (${sc.producto_nombre || ''})`,
-          itemImage:
-            prodInfo?.image ||
-            'https://postimg.cc',
+          itemImage: resolvedImg,
           totalPrice: total,
           amountPaid: paid,
           status: st,
@@ -241,10 +365,9 @@ export async function GET(request: Request) {
         };
       });
 
-    // Mapear TODOS los comprobantes reales de 'comprobantes_pago' con firma R2
     const realProofs = comprobantesPagoSnap.docs.map((d) => {
       const c = d.data();
-      const email = String(c.owner_email || '').trim().toLowerCase();
+      const email = cleanLower(c.owner_email || '');
       const matched = userByEmail.get(email);
       const itemsDetalle = Array.isArray(c.items_detalle) ? c.items_detalle : [];
 
@@ -286,13 +409,9 @@ export async function GET(request: Request) {
     });
 
     return NextResponse.json({
-      gos: [...newGosSnap.docs.map((d) => ({ id: d.id, ...d.data() })), ...oldGos],
+      gos: allGos,
       shopItems: [...newShopSnap.docs.map((d) => ({ id: d.id, ...d.data() })), ...oldShop],
-      claims: [
-        ...newClaimsSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
-        ...oldClaims,
-        ...segClaims,
-      ],
+      claims: [...newClaims, ...oldClaims, ...segClaims],
       payments: [
         ...paymentsSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
         ...realProofs,
