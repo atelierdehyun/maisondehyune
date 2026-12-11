@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { db, requireUser, requireAdmin } from '@/lib/firebaseAdmin';
-import type { PaymentRecord } from '@/lib/types';
+import type { PaymentRecord, PaymentStageKey, StagePaymentStatus } from '@/lib/types';
 
 function toNum(v: unknown): number {
   const n = Number(v);
@@ -11,11 +11,77 @@ function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
+function normalizeStageKey(v: unknown): PaymentStageKey {
+  const s = String(v || '').trim();
+  if (s === 'stage2' || s === 'stage3') return s;
+  return 'stage1';
+}
+
+function stageStatusFromAmounts(
+  enabled: boolean,
+  amount: number,
+  paid: number
+): StagePaymentStatus {
+  if (!enabled) return 'No habilitado';
+  if (amount > 0 && paid >= amount - 0.001) return 'Pagado completo';
+  if (paid > 0) return 'Pagado parcial';
+  return 'Pendiente de pago';
+}
+
+function ensureClaimStages(cData: Record<string, any>) {
+  const existing =
+    cData.paymentStages && typeof cData.paymentStages === 'object'
+      ? cData.paymentStages
+      : {};
+  const total = toNum(cData.totalPrice || 0);
+  const currentPaid = toNum(cData.amountPaid || 0);
+
+  const s1Amount =
+    existing.stage1?.amount !== undefined ? round2(toNum(existing.stage1.amount)) : total;
+  const s1Paid =
+    existing.stage1?.paid !== undefined
+      ? round2(toNum(existing.stage1.paid))
+      : round2(Math.min(s1Amount, currentPaid));
+
+  const s2Enabled = Boolean(existing.stage2?.enabled);
+  const s2Amount = round2(toNum(existing.stage2?.amount || 0));
+  const s2Paid = round2(toNum(existing.stage2?.paid || 0));
+
+  const s3Enabled = Boolean(existing.stage3?.enabled);
+  const s3Amount = round2(toNum(existing.stage3?.amount || 0));
+  const s3Paid = round2(toNum(existing.stage3?.paid || 0));
+
+  return {
+    stage1: {
+      enabled: true,
+      label: String(existing.stage1?.label || 'P1 - Inicial'),
+      amount: s1Amount,
+      paid: s1Paid,
+      status: stageStatusFromAmounts(true, s1Amount, s1Paid),
+    },
+    stage2: {
+      enabled: s2Enabled,
+      label: String(existing.stage2?.label || 'P2 - Traída y Fees/Impuestos'),
+      amount: s2Amount,
+      paid: s2Paid,
+      status: stageStatusFromAmounts(s2Enabled, s2Amount, s2Paid),
+    },
+    stage3: {
+      enabled: s3Enabled,
+      label: String(existing.stage3?.label || 'P3 - Ruta EE. UU. -> Ecuador'),
+      amount: s3Amount,
+      paid: s3Paid,
+      status: stageStatusFromAmounts(s3Enabled, s3Amount, s3Paid),
+    },
+  };
+}
+
 async function applyAllocationsToClaims(
   tx: FirebaseFirestore.Transaction,
-  allocations: Array<{ claimId: string; amount: number }>,
+  allocations: Array<{ claimId: string; stage?: PaymentStageKey; amount: number }>,
   claimIds: string[],
-  fallbackAmount: number
+  fallbackAmount: number,
+  fallbackStage: PaymentStageKey
 ) {
   const targetIds =
     allocations.length > 0
@@ -26,28 +92,70 @@ async function applyAllocationsToClaims(
 
   for (const rawId of targetIds) {
     const specific = allocations.find((a) => String(a.claimId) === rawId);
+    const stageKey: PaymentStageKey = normalizeStageKey(
+      specific?.stage || fallbackStage
+    );
     const claimRef = db.collection('claims').doc(rawId);
     const claimSnap = await tx.get(claimRef);
 
     if (claimSnap.exists) {
       const cData = claimSnap.data()!;
-      const total = toNum(cData.totalPrice || 0);
-      const currentPaid = toNum(cData.amountPaid || 0);
-      const pending = Math.max(0, total - currentPaid);
+      const stages = ensureClaimStages(cData);
+      const targetStage = stages[stageKey];
 
-      const applied = specific
-        ? Math.min(toNum(specific.amount || 0), pending)
-        : Math.min(remainingFallback, pending);
+      const stageCap =
+        targetStage.amount > 0
+          ? Math.max(0, round2(targetStage.amount - targetStage.paid))
+          : Math.max(0, round2(toNum(cData.totalPrice || 0) - toNum(cData.amountPaid || 0)));
+
+      const requested = specific ? toNum(specific.amount || 0) : remainingFallback;
+      const applied =
+        specific && targetStage.amount <= 0
+          ? Math.max(0, round2(requested))
+          : Math.min(round2(requested), stageCap);
 
       if (!specific) {
-        remainingFallback = Math.max(0, remainingFallback - applied);
+        remainingFallback = Math.max(0, round2(remainingFallback - applied));
       }
 
-      const newPaid = round2(currentPaid + applied);
-      const newStatus =
-        newPaid >= total - 0.001 ? 'Pagado' : newPaid > 0 ? 'Abonado' : cData.status;
+      const nextStagePaid = round2(targetStage.paid + applied);
+      const nextStageAmount =
+        targetStage.amount > 0 ? targetStage.amount : nextStagePaid;
+      const nextStageEnabled = stageKey === 'stage1' ? true : true;
 
-      tx.update(claimRef, { amountPaid: newPaid, status: newStatus });
+      stages[stageKey] = {
+        ...targetStage,
+        enabled: nextStageEnabled,
+        amount: nextStageAmount,
+        paid: nextStagePaid,
+        status: stageStatusFromAmounts(nextStageEnabled, nextStageAmount, nextStagePaid),
+      };
+
+      const totalPaidAcrossStages = round2(
+        stages.stage1.paid + stages.stage2.paid + stages.stage3.paid
+      );
+      const totalCommittedAcrossStages = round2(
+        Math.max(
+          toNum(cData.totalPrice || 0),
+          stages.stage1.amount +
+            (stages.stage2.enabled ? stages.stage2.amount : 0) +
+            (stages.stage3.enabled ? stages.stage3.amount : 0)
+        )
+      );
+
+      const newStatus =
+        totalPaidAcrossStages >= totalCommittedAcrossStages - 0.001
+          ? 'Pagado'
+          : totalPaidAcrossStages > 0
+          ? 'Abonado'
+          : cData.status;
+
+      tx.update(claimRef, {
+        paymentStages: stages,
+        amountPaid: totalPaidAcrossStages,
+        totalPrice: totalCommittedAcrossStages,
+        status: newStatus,
+      });
       continue;
     }
 
@@ -96,11 +204,13 @@ export async function POST(request: Request) {
     const receiptImage = String(body.receiptImage || '').trim();
     const notes = String(body.notes || '').trim();
     const isInstallment = Boolean(body.isInstallment);
+    const defaultStage = normalizeStageKey(body.stage);
 
     const rawAllocations = Array.isArray(body.allocations) ? body.allocations : [];
     const allocations = rawAllocations
       .map((a: any) => ({
         claimId: String(a.claimId || ''),
+        stage: normalizeStageKey(a.stage || defaultStage),
         amount: toNum(a.amount || 0),
       }))
       .filter((a: any) => a.claimId && a.amount > 0);
@@ -207,6 +317,7 @@ export async function POST(request: Request) {
         joinerName: userData?.name || decoded.email || 'Joiner',
         claimIds,
         allocations,
+        stage: allocations[0]?.stage || defaultStage,
         amount,
         creditUsed,
         transferAmount,
@@ -293,20 +404,22 @@ export async function PATCH(request: Request) {
         return;
       }
 
-      const allocations: Array<{ claimId: string; amount: number }> = Array.isArray(
-        payData.allocations
-      )
-        ? payData.allocations
-        : [];
+      const allocations: Array<{
+        claimId: string;
+        stage?: PaymentStageKey;
+        amount: number;
+      }> = Array.isArray(payData.allocations) ? payData.allocations : [];
       const claimIds: string[] = Array.isArray(payData.claimIds)
         ? payData.claimIds.map((id: any) => String(id))
         : [];
+      const fallbackStage = normalizeStageKey(payData.stage);
 
       await applyAllocationsToClaims(
         tx,
         allocations,
         claimIds,
-        toNum(payData.amount || 0)
+        toNum(payData.amount || 0),
+        fallbackStage
       );
 
       tx.update(paymentRef, {
@@ -357,11 +470,12 @@ export async function DELETE(request: Request) {
       const payData = paySnap.data() as any;
 
       if (payData.status === 'Aprobado') {
-        const allocations: Array<{ claimId: string; amount: number }> = Array.isArray(
-          payData.allocations
-        )
-          ? payData.allocations
-          : [];
+        const allocations: Array<{
+          claimId: string;
+          stage?: PaymentStageKey;
+          amount: number;
+        }> = Array.isArray(payData.allocations) ? payData.allocations : [];
+        const fallbackStage = normalizeStageKey(payData.stage);
 
         const targetIds =
           allocations.length > 0
@@ -379,21 +493,51 @@ export async function DELETE(request: Request) {
 
           const cData = claimSnap.data()!;
           const specific = allocations.find((a) => String(a.claimId) === rawId);
-          const currentPaid = toNum(cData.amountPaid || 0);
-          const revertAmount = specific
-            ? Math.min(toNum(specific.amount || 0), currentPaid)
-            : Math.min(remainingFallback, currentPaid);
+          const stageKey = normalizeStageKey(specific?.stage || fallbackStage);
+          const stages = ensureClaimStages(cData);
+          const targetStage = stages[stageKey];
+
+          const requestedRevert = specific
+            ? toNum(specific.amount || 0)
+            : remainingFallback;
+          const revertAmount = Math.min(round2(requestedRevert), targetStage.paid);
 
           if (!specific) {
-            remainingFallback = Math.max(0, remainingFallback - revertAmount);
+            remainingFallback = Math.max(0, round2(remainingFallback - revertAmount));
           }
 
-          const newPaid = Math.max(0, round2(currentPaid - revertAmount));
-          const total = toNum(cData.totalPrice || 0);
-          const newStatus =
-            newPaid >= total - 0.001 ? 'Pagado' : newPaid > 0 ? 'Abonado' : 'Pendiente';
+          const nextStagePaid = Math.max(0, round2(targetStage.paid - revertAmount));
+          stages[stageKey] = {
+            ...targetStage,
+            paid: nextStagePaid,
+            status: stageStatusFromAmounts(
+              targetStage.enabled,
+              targetStage.amount,
+              nextStagePaid
+            ),
+          };
 
-          tx.update(claimRef, { amountPaid: newPaid, status: newStatus });
+          const totalPaidAcrossStages = round2(
+            stages.stage1.paid + stages.stage2.paid + stages.stage3.paid
+          );
+          const total = Math.max(
+            toNum(cData.totalPrice || 0),
+            stages.stage1.amount +
+              (stages.stage2.enabled ? stages.stage2.amount : 0) +
+              (stages.stage3.enabled ? stages.stage3.amount : 0)
+          );
+          const newStatus =
+            totalPaidAcrossStages >= total - 0.001
+              ? 'Pagado'
+              : totalPaidAcrossStages > 0
+              ? 'Abonado'
+              : 'Pendiente';
+
+          tx.update(claimRef, {
+            paymentStages: stages,
+            amountPaid: totalPaidAcrossStages,
+            status: newStatus,
+          });
         }
       }
 
