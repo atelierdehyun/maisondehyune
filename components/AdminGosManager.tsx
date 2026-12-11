@@ -29,6 +29,8 @@ import {
   Archive,
   Save,
   Image as ImageIcon,
+  Gift,
+  X,
 } from "lucide-react";
 
 interface Props {
@@ -266,17 +268,23 @@ export default function AdminGosManager({
   const [goDeadline, setGoDeadline] = useState("");
   const [goStatus, setGoStatus] = useState<string>("Abierto");
   const [goDesc, setGoDesc] = useState("");
+  const [goBonusText, setGoBonusText] = useState("");
+  const [goBonusImages, setGoBonusImages] = useState<string[]>([]);
+  const [goBonusUrlInput, setGoBonusUrlInput] = useState("");
   const [goVariants, setGoVariants] = useState<VariantDraft[]>([
     { id: "v1", label: "", price: "", stock: "1", image: "" },
   ]);
   const [saving, setSaving] = useState(false);
 
-  // Estados para EDITAR GO, sus opciones y sus etapas de pago
+  // Estados para EDITAR GO, sus opciones, regalitos y etapas de pago
   const [editGroup, setEditGroup] = useState("");
   const [editTitle, setEditTitle] = useState("");
   const [editCover, setEditCover] = useState("");
   const [editDeadline, setEditDeadline] = useState("");
   const [editDesc, setEditDesc] = useState("");
+  const [editBonusText, setEditBonusText] = useState("");
+  const [editBonusImages, setEditBonusImages] = useState<string[]>([]);
+  const [editBonusUrlInput, setEditBonusUrlInput] = useState("");
   const [editVariants, setEditVariants] = useState<VariantDraft[]>([]);
   const [editStages, setEditStages] = useState<GoPaymentStages>(() =>
     buildDefaultStages()
@@ -377,6 +385,12 @@ export default function AdminGosManager({
     setEditCover(coverStr);
     setEditDeadline(toDatetimeLocalValue(currentGo.deadline));
     setEditDesc(String(currentGo.description || currentGo.descripcion || ""));
+    setEditBonusText(String(currentGo.bonusEventText || ""));
+    setEditBonusImages(
+      Array.isArray(currentGo.bonusImages)
+        ? currentGo.bonusImages.filter(Boolean)
+        : []
+    );
     setEditStages(
       buildDefaultStages(currentGo.paymentStages, currentGo.deadline || "")
     );
@@ -588,6 +602,8 @@ export default function AdminGosManager({
         title: cleanTitle,
         coverImage: cleanCover,
         description: editDesc.trim(),
+        bonusEventText: editBonusText.trim(),
+        bonusImages: editBonusImages.map((u) => u.trim()).filter(Boolean),
         items: formattedItems,
         paymentStages: normalizedStages,
         syncClaims: true,
@@ -616,7 +632,7 @@ export default function AdminGosManager({
 
       await onRefresh();
       setFeedback(
-        "¡Opciones, etapas de pago y claims del GO guardados y sincronizados ♡!"
+        "¡Opciones, regalitos, etapas de pago y claims del GO guardados y sincronizados ♡!"
       );
     } catch (err: any) {
       setFeedback(
@@ -700,6 +716,8 @@ export default function AdminGosManager({
         title: goTitle.trim(),
         coverImage: goCover.trim(),
         description: goDesc.trim(),
+        bonusEventText: goBonusText.trim(),
+        bonusImages: goBonusImages.map((u) => u.trim()).filter(Boolean),
         status: goStatus,
         deadline: new Date(goDeadline).toISOString(),
         items: formattedItems,
@@ -711,6 +729,9 @@ export default function AdminGosManager({
       setGoTitle("");
       setGoCover("");
       setGoDesc("");
+      setGoBonusText("");
+      setGoBonusImages([]);
+      setGoBonusUrlInput("");
       setGoVariants([
         { id: "v1", label: "", price: "", stock: "1", image: "" },
       ]);
@@ -931,6 +952,79 @@ export default function AdminGosManager({
                 onChange={(e) => setGoDesc(e.target.value)}
                 className="w-full bg-[#fafafa] border border-[#dcdcdc] rounded-xl px-3 py-2"
               />
+            </div>
+
+            {/* Bonus Event / Regalitos por compra general (Crear) */}
+            <div className="rounded-2xl border border-[#f3dce6] bg-[#fff9fb] p-4 space-y-3">
+              <div className="flex items-center gap-1.5 font-extrabold text-[#b84c78]">
+                <Gift className="w-4 h-4" />
+                <span>Bonus Event / Regalitos por compra general ♡ (Opcional)</span>
+              </div>
+              <textarea
+                rows={2}
+                value={goBonusText}
+                onChange={(e) => setGoBonusText(e.target.value)}
+                placeholder="Ej: Por cada ₩30,000 KRW de compra recibirás 1 photocard exclusiva..."
+                className="w-full bg-white border border-[#f0c6d8] rounded-xl px-3 py-2 text-xs"
+              />
+              <div className="flex flex-wrap items-center gap-2">
+                <PhotoUploader
+                  label="+ Subir foto de regalito"
+                  onUploaded={(url) =>
+                    setGoBonusImages((prev) => [...prev, url])
+                  }
+                />
+                <div className="flex-1 min-w-[200px] flex gap-1.5">
+                  <input
+                    type="url"
+                    value={goBonusUrlInput}
+                    onChange={(e) => setGoBonusUrlInput(e.target.value)}
+                    placeholder="O pega URL de foto..."
+                    className="flex-1 bg-white border border-[#dcdcdc] rounded-xl px-2.5 py-1 text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!goBonusUrlInput.trim()) return;
+                      setGoBonusImages((prev) => [
+                        ...prev,
+                        goBonusUrlInput.trim(),
+                      ]);
+                      setGoBonusUrlInput("");
+                    }}
+                    className="bg-white border border-[#141414] rounded-xl px-3 py-1 text-[11px] font-bold"
+                  >
+                    Añadir
+                  </button>
+                </div>
+              </div>
+              {goBonusImages.length > 0 && (
+                <div className="grid grid-cols-4 sm:grid-cols-8 gap-2 pt-1">
+                  {goBonusImages.map((src, i) => (
+                    <div
+                      key={`${src}_${i}`}
+                      className="relative aspect-[3/4] rounded-xl border border-[#eaeaea] bg-white overflow-hidden"
+                    >
+                      <img
+                        src={src}
+                        alt={`Regalito ${i + 1}`}
+                        className="w-full h-full object-cover"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setGoBonusImages((prev) =>
+                            prev.filter((_, idx) => idx !== i)
+                          )
+                        }
+                        className="absolute top-1 right-1 bg-black/75 text-white rounded-full p-0.5"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="space-y-2.5 border-t border-[#eaeaea] pt-3">
@@ -1555,6 +1649,88 @@ export default function AdminGosManager({
                         onChange={(e) => setEditDesc(e.target.value)}
                         className="w-full bg-[#fafafa] border border-[#dcdcdc] rounded-xl px-3 py-2"
                       />
+                    </div>
+
+                    {/* Bonus Event / Regalitos por compra general (Editar) */}
+                    <div className="rounded-2xl border border-[#f3dce6] bg-[#fff9fb] p-3.5 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="flex items-center gap-1.5 font-extrabold text-[#b84c78]">
+                          <Gift className="w-4 h-4" />
+                          <span>Bonus Event / Regalitos por compra general ♡</span>
+                        </span>
+                        <span className="text-[10px] font-bold text-[#777777]">
+                          {editBonusImages.length} foto(s)
+                        </span>
+                      </div>
+
+                      <textarea
+                        rows={2}
+                        value={editBonusText}
+                        onChange={(e) => setEditBonusText(e.target.value)}
+                        placeholder="Ej: Por la compra de merch en el POP-UP recibirás 1 photocard exclusiva por cada ₩30,000 KRW (acumulable)."
+                        className="w-full bg-white border border-[#f0c6d8] rounded-xl px-3 py-2 text-xs"
+                      />
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <PhotoUploader
+                          label="+ Subir foto de regalito"
+                          onUploaded={(url) =>
+                            setEditBonusImages((prev) => [...prev, url])
+                          }
+                        />
+                        <div className="flex-1 min-w-[180px] flex gap-1.5">
+                          <input
+                            type="url"
+                            value={editBonusUrlInput}
+                            onChange={(e) => setEditBonusUrlInput(e.target.value)}
+                            placeholder="O pega URL de imagen..."
+                            className="flex-1 bg-white border border-[#dcdcdc] rounded-xl px-2.5 py-1 text-xs"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!editBonusUrlInput.trim()) return;
+                              setEditBonusImages((prev) => [
+                                ...prev,
+                                editBonusUrlInput.trim(),
+                              ]);
+                              setEditBonusUrlInput("");
+                            }}
+                            className="bg-white border border-[#141414] rounded-xl px-3 py-1 text-[11px] font-bold"
+                          >
+                            Añadir
+                          </button>
+                        </div>
+                      </div>
+
+                      {editBonusImages.length > 0 && (
+                        <div className="grid grid-cols-4 sm:grid-cols-8 gap-2 pt-1">
+                          {editBonusImages.map((src, i) => (
+                            <div
+                              key={`${src}_${i}`}
+                              className="relative aspect-[3/4] rounded-xl border border-[#eaeaea] bg-white overflow-hidden"
+                            >
+                              <img
+                                src={src}
+                                alt={`Regalito ${i + 1}`}
+                                className="w-full h-full object-cover"
+                              />
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setEditBonusImages((prev) =>
+                                    prev.filter((_, idx) => idx !== i)
+                                  )
+                                }
+                                className="absolute top-1 right-1 bg-black/75 text-white rounded-full p-0.5"
+                                title="Quitar foto"
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
 
                     {/* Etapas de cobro del GO */}
