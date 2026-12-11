@@ -382,6 +382,12 @@ export default function AdminGosManager({
     setFeedback("");
 
     try {
+      const user = firebaseAuth.currentUser;
+      if (!user) {
+        throw new Error("Tu sesión expiró. Vuelve a iniciar sesión.");
+      }
+
+      const token = await user.getIdToken();
       const cleanCover = editCover.trim();
       const cleanTitle = editTitle.trim();
       const formattedItems = editVariants
@@ -400,6 +406,7 @@ export default function AdminGosManager({
         coverImage: cleanCover,
         description: editDesc.trim(),
         items: formattedItems,
+        syncClaims: true,
       };
 
       if (editDeadline) {
@@ -409,70 +416,19 @@ export default function AdminGosManager({
         }
       }
 
-      let mainUpdated = false;
-      try {
-        await updateDoc(doc(firebaseDb, "group_orders", currentGo.id), payload);
-        mainUpdated = true;
-      } catch {}
+      const res = await fetch(`/api/gos/${encodeURIComponent(currentGo.id)}`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(payload),
+      });
 
-      try {
-        await updateDoc(doc(firebaseDb, "gos", currentGo.id), {
-          grupo: payload.group,
-          titulo: cleanTitle,
-          title: cleanTitle,
-          imagen_general: cleanCover,
-          coverImage: cleanCover,
-          descripcion: payload.description,
-          items: formattedItems,
-        });
-        mainUpdated = true;
-      } catch {}
-
-      if (!mainUpdated) {
-        throw new Error("No se pudo actualizar el documento del GO en Firestore.");
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.error || `Error ${res.status} al guardar.`);
       }
-
-      await Promise.allSettled(
-        currentGoClaims.map(async (c: any) => {
-          if (!c.id) return;
-          const claimOpt = extractOptionFromClaim(
-            c,
-            currentGo.title || ""
-          ).toLowerCase();
-          const matchedOption = formattedItems.find(
-            (it) =>
-              it.label.toLowerCase() === claimOpt ||
-              (claimOpt && it.label.toLowerCase().includes(claimOpt)) ||
-              (claimOpt && claimOpt.includes(it.label.toLowerCase()))
-          );
-
-          const resolvedImg = matchedOption?.image || cleanCover;
-          const resolvedMember =
-            matchedOption?.label || extractOptionFromClaim(c, cleanTitle);
-
-          const claimUpdates: Record<string, any> = {
-            goTitle: cleanTitle,
-          };
-          if (cleanCover) claimUpdates.goImage = cleanCover;
-          if (resolvedImg) {
-            claimUpdates.itemImage = resolvedImg;
-            claimUpdates.image = resolvedImg;
-          }
-          if (resolvedMember) {
-            claimUpdates.member = resolvedMember;
-            claimUpdates.integrante = resolvedMember;
-          }
-
-          await updateDoc(doc(firebaseDb, "claims", c.id), claimUpdates).catch(
-            () => {}
-          );
-          await updateDoc(doc(firebaseDb, "seguimiento_claims", c.id), {
-            integrante: resolvedMember,
-            slot: resolvedMember,
-            imagen_producto: resolvedImg,
-          }).catch(() => {});
-        })
-      );
 
       await onRefresh();
       setFeedback(
@@ -480,7 +436,7 @@ export default function AdminGosManager({
       );
     } catch (err: any) {
       setFeedback(
-        `Error al guardar el GO: ${err?.message || "intenta de nuevo"}`
+        `No se pudo guardar: ${err?.message || "error inesperado"}`
       );
     } finally {
       setSavingEdit(false);
