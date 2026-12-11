@@ -26,6 +26,7 @@ import {
   PaymentRecord,
   ClaimRecord,
   JoinerProfile,
+  PaymentStageKey,
   buildWhatsAppUrl,
 } from "@/lib/types";
 
@@ -45,9 +46,36 @@ interface IncludedRow {
   image: string;
   applied: number;
   total: number;
+  stage?: PaymentStageKey;
   group?: string;
   parentName?: string;
   variant?: string;
+}
+
+function getStageBadgeMeta(stage?: string): {
+  short: string;
+  full: string;
+  className: string;
+} {
+  if (stage === "stage2") {
+    return {
+      short: "P2",
+      full: "P2 · Traída y Fees",
+      className: "bg-[#d8ecfa] text-[#1e4e79]",
+    };
+  }
+  if (stage === "stage3") {
+    return {
+      short: "P3",
+      full: "P3 · Ruta US→EC",
+      className: "bg-[#d7f3ea] text-[#1c5946]",
+    };
+  }
+  return {
+    short: "P1",
+    full: "P1 · Inicial",
+    className: "bg-[#f9d8e6] text-[#7a2648]",
+  };
 }
 
 export default function AdminPaymentVerifier({
@@ -98,16 +126,17 @@ export default function AdminPaymentVerifier({
     : [];
 
   const includedRows: IncludedRow[] = currentPayment
-    ? allocations.length > 0 && allocations[0]?.title
+    ? allocations.length > 0
       ? allocations.map((al, idx) => {
           const matchedClaim: any = claims.find((c) => c.id === al.claimId);
           return {
-            id: al.claimId || `al_${idx}`,
+            id: `${al.claimId || "al"}_${idx}`,
             title: al.title || matchedClaim?.itemTitle || "Ítem",
             source: al.source || matchedClaim?.source || "go",
             image: matchedClaim?.itemImage || "",
             applied: Number(al.amount || 0),
             total: matchedClaim?.totalPrice || Number(al.amount || 0),
+            stage: (al.stage || currentPayment.stage) as PaymentStageKey | undefined,
             group: al.group || matchedClaim?.group || "",
             parentName: al.parentName || matchedClaim?.goTitle || "",
             variant:
@@ -126,6 +155,7 @@ export default function AdminPaymentVerifier({
             image: c.itemImage || "",
             applied: Math.min(currentPayment.amount, c.totalPrice),
             total: c.totalPrice,
+            stage: currentPayment.stage as PaymentStageKey | undefined,
             group: c.group || "",
             parentName: c.goTitle || "",
             variant: c.member || c.variant || "",
@@ -303,6 +333,7 @@ export default function AdminPaymentVerifier({
                 const isSelected = currentPayment?.id === p.id;
                 const isChecked = checkedIds.includes(p.id);
                 const initial = (p.joinerName || "J").charAt(0).toUpperCase();
+                const stageMeta = p.stage ? getStageBadgeMeta(p.stage) : null;
 
                 return (
                   <div
@@ -326,9 +357,18 @@ export default function AdminPaymentVerifier({
                         {initial}
                       </div>
                       <div className="min-w-0">
-                        <p className="text-xs font-extrabold text-[#141414] truncate">
-                          {p.joinerName}
-                        </p>
+                        <div className="flex items-center gap-1.5">
+                          <p className="text-xs font-extrabold text-[#141414] truncate">
+                            {p.joinerName}
+                          </p>
+                          {stageMeta && (
+                            <span
+                              className={`${stageMeta.className} text-[9px] font-extrabold px-1.5 py-0.5 rounded-full flex-shrink-0`}
+                            >
+                              {stageMeta.short}
+                            </span>
+                          )}
+                        </div>
                         <p className="text-[11px] text-[#777777] truncate">
                           #{p.receiptNumber} · {p.payerName}
                         </p>
@@ -561,67 +601,83 @@ export default function AdminPaymentVerifier({
                     </p>
                   ) : (
                     <div className="space-y-2">
-                      {includedRows.map((row) => (
-                        <div
-                          key={row.id}
-                          className="bg-white border border-[#eaeaea] rounded-2xl p-2.5 flex items-center justify-between gap-2.5 text-xs"
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            {row.image ? (
-                              <img
-                                src={row.image}
-                                alt={row.title}
-                                className="w-11 h-11 rounded-xl object-cover border border-[#eaeaea] flex-shrink-0"
-                              />
-                            ) : (
-                              <div className="w-11 h-11 rounded-xl bg-[#f9d8e6]/50 text-[#7a2648] text-[10px] font-extrabold flex items-center justify-center flex-shrink-0">
-                                {row.source === "go" ? "GO" : "SHOP"}
-                              </div>
-                            )}
+                      {includedRows.map((row) => {
+                        const rowStageMeta =
+                          row.source === "go"
+                            ? getStageBadgeMeta(row.stage)
+                            : null;
 
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-1.5">
-                                <span
-                                  className={`text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded-full flex-shrink-0 ${
-                                    row.source === "go"
-                                      ? "bg-[#f9d8e6] text-[#7a2648]"
-                                      : "bg-[#d7f3ea] text-[#1c5946]"
-                                  }`}
-                                >
+                        return (
+                          <div
+                            key={row.id}
+                            className="bg-white border border-[#eaeaea] rounded-2xl p-2.5 flex items-center justify-between gap-2.5 text-xs"
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              {row.image ? (
+                                <img
+                                  src={row.image}
+                                  alt={row.title}
+                                  className="w-11 h-11 rounded-xl object-cover border border-[#eaeaea] flex-shrink-0"
+                                />
+                              ) : (
+                                <div className="w-11 h-11 rounded-xl bg-[#f9d8e6]/50 text-[#7a2648] text-[10px] font-extrabold flex items-center justify-center flex-shrink-0">
                                   {row.source === "go" ? "GO" : "SHOP"}
-                                </span>
-                                {row.group && (
-                                  <span className="text-[10px] font-extrabold text-[#7a2648] truncate">
-                                    {row.group}
-                                  </span>
-                                )}
-                              </div>
-
-                              {row.parentName && (
-                                <p className="text-[11px] font-extrabold text-[#141414] truncate mt-0.5">
-                                  {row.parentName}
-                                </p>
+                                </div>
                               )}
 
-                              <p className="text-[11px] font-semibold text-[#555555] truncate">
-                                {row.title}
-                                {row.variant ? ` · ${row.variant}` : ""}
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span
+                                    className={`text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded-full flex-shrink-0 ${
+                                      row.source === "go"
+                                        ? "bg-[#f9d8e6] text-[#7a2648]"
+                                        : "bg-[#d7f3ea] text-[#1c5946]"
+                                    }`}
+                                  >
+                                    {row.source === "go" ? "GO" : "SHOP"}
+                                  </span>
+
+                                  {rowStageMeta && (
+                                    <span
+                                      className={`${rowStageMeta.className} text-[9px] font-extrabold px-2 py-0.5 rounded-full flex-shrink-0`}
+                                    >
+                                      {rowStageMeta.full}
+                                    </span>
+                                  )}
+
+                                  {row.group && (
+                                    <span className="text-[10px] font-extrabold text-[#7a2648] truncate">
+                                      {row.group}
+                                    </span>
+                                  )}
+                                </div>
+
+                                {row.parentName && (
+                                  <p className="text-[11px] font-extrabold text-[#141414] truncate mt-0.5">
+                                    {row.parentName}
+                                  </p>
+                                )}
+
+                                <p className="text-[11px] font-semibold text-[#555555] truncate">
+                                  {row.title}
+                                  {row.variant ? ` · ${row.variant}` : ""}
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="text-right flex-shrink-0">
+                              <p className="font-extrabold text-[#141414]">
+                                ${row.applied.toFixed(2)}
                               </p>
+                              {row.total > row.applied && (
+                                <p className="text-[10px] text-[#888888]">
+                                  de ${Number(row.total).toFixed(2)}
+                                </p>
+                              )}
                             </div>
                           </div>
-
-                          <div className="text-right flex-shrink-0">
-                            <p className="font-extrabold text-[#141414]">
-                              ${row.applied.toFixed(2)}
-                            </p>
-                            {row.total > row.applied && (
-                              <p className="text-[10px] text-[#888888]">
-                                de ${Number(row.total).toFixed(2)}
-                              </p>
-                            )}
-                          </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -737,7 +793,8 @@ export default function AdminPaymentVerifier({
               <li className="flex items-start gap-1.5">
                 <Check className="w-3.5 h-3.5 text-[#7a2648] mt-0.5 flex-shrink-0" />
                 <span>
-                  Se descuenta del saldo pendiente de los artículos (GO o Shop).
+                  Se descuenta del saldo pendiente de la etapa elegida (P1, P2 o
+                  P3) o de Shop.
                 </span>
               </li>
               <li className="flex items-start gap-1.5">
