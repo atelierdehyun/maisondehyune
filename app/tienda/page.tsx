@@ -15,7 +15,6 @@ import {
   ChevronDown,
   SlidersHorizontal,
   X,
-  Check,
 } from "lucide-react";
 
 type ParsedShopOption = {
@@ -23,6 +22,7 @@ type ParsedShopOption = {
   price: number;
   stock: number;
   image: string;
+  soldOut: boolean;
 };
 
 function normalizeMemberName(raw: string): string {
@@ -32,15 +32,11 @@ function normalizeMemberName(raw: string): string {
   return clean;
 }
 
-function getBaseSetTitle(rawTitle: string): string {
-  const clean = String(rawTitle || "").trim();
-  if (!clean) return "";
-  const withoutDash = clean.includes(" — ")
-    ? clean.split(" — ")[0].trim()
-    : clean.includes(" - ")
-    ? clean.split(" - ")[0].trim()
-    : clean;
-  return withoutDash.replace(/\s*#\d+\s*$/i, "").trim();
+function isOptionMarkedSoldOut(opt: any): boolean {
+  if (typeof opt !== "object" || opt === null) return false;
+  if (opt.soldOut === true || opt.sold_out === true || opt.agotado === true) return true;
+  const statusStr = String(opt.status || opt.estado || opt.estado_pago || "").toLowerCase();
+  return statusStr.includes("sold") || statusStr.includes("agotad");
 }
 
 function extractOptionLabel(raw: any, fallbackTitle = "", fallbackMember = ""): string {
@@ -60,13 +56,10 @@ function extractOptionLabel(raw: any, fallbackTitle = "", fallbackMember = ""): 
   ).trim();
   if (direct) return direct;
   if (fallbackMember.trim()) return fallbackMember.trim();
-  const cleanTitle = String(fallbackTitle || "").trim();
-  if (cleanTitle.includes(" — ")) return cleanTitle.split(" — ").slice(1).join(" — ").trim();
-  if (cleanTitle.includes(" - ")) return cleanTitle.split(" - ").slice(1).join(" - ").trim();
-  return cleanTitle || "Opción";
+  return String(fallbackTitle || "Opción").trim();
 }
 
-function extractItemOptions(item: any, allItems: any[] = []): ParsedShopOption[] {
+function extractItemOptions(item: any): ParsedShopOption[] {
   const fallbackImg = String(item?.image || "").trim();
   const fallbackPrice = Number(item?.price ?? 0);
   const fallbackStock = Math.max(0, Number(item?.stock ?? 0));
@@ -85,49 +78,36 @@ function extractItemOptions(item: any, allItems: any[] = []): ParsedShopOption[]
       .map((opt: any) => {
         const lbl = extractOptionLabel(opt, item?.title, item?.member);
         if (!lbl) return null;
+
+        const rawStock =
+          typeof opt === "object" && opt !== null && opt.stock !== undefined
+            ? Math.max(0, Number(opt.stock))
+            : typeof opt === "object" && opt !== null && opt.cantidad_disponible !== undefined
+            ? Math.max(0, Number(opt.cantidad_disponible))
+            : fallbackStock;
+
+        const markedSoldOut = isOptionMarkedSoldOut(opt) || rawStock <= 0;
+        const optPrice =
+          typeof opt === "object" && opt !== null && opt.price !== undefined
+            ? Number(opt.price)
+            : typeof opt === "object" && opt !== null && opt.precio !== undefined
+            ? Number(opt.precio)
+            : fallbackPrice;
+
         return {
           label: lbl,
-          price:
-            typeof opt === "object" && opt !== null && opt.price !== undefined
-              ? Number(opt.price)
-              : typeof opt === "object" && opt !== null && opt.precio !== undefined
-              ? Number(opt.precio)
-              : fallbackPrice,
-          stock:
-            typeof opt === "object" && opt !== null && opt.stock !== undefined
-              ? Math.max(0, Number(opt.stock))
-              : fallbackStock > 0
-              ? fallbackStock
-              : 1,
+          price: Number.isFinite(optPrice) ? optPrice : fallbackPrice,
+          stock: markedSoldOut ? 0 : rawStock,
           image:
             typeof opt === "object" && opt !== null
               ? String(opt.image || opt.imagen || fallbackImg || "").trim()
               : fallbackImg,
+          soldOut: markedSoldOut,
         };
       })
       .filter(Boolean) as ParsedShopOption[];
 
     if (mapped.length > 0) return mapped;
-  }
-
-  const baseTitle = getBaseSetTitle(String(item?.title || "")).toLowerCase();
-  const groupStr = String(item?.group || "").trim().toLowerCase();
-  const siblings = allItems.filter((other: any) => {
-    const otherBase = getBaseSetTitle(String(other?.title || "")).toLowerCase();
-    const otherGroup = String(other?.group || "").trim().toLowerCase();
-    return Boolean(baseTitle && otherBase === baseTitle && otherGroup === groupStr);
-  });
-
-  if (siblings.length > 1) {
-    return siblings.map((sib: any) => {
-      const lbl = extractOptionLabel(sib, sib?.title, sib?.member);
-      return {
-        label: lbl,
-        price: Number(sib?.price ?? fallbackPrice),
-        stock: Math.max(0, Number(sib?.stock ?? 0)),
-        image: String(sib?.image || fallbackImg || "").trim(),
-      };
-    });
   }
 
   const memberStr = String(item?.member || "").trim();
@@ -142,6 +122,7 @@ function extractItemOptions(item: any, allItems: any[] = []): ParsedShopOption[]
         price: fallbackPrice,
         stock: fallbackStock,
         image: fallbackImg,
+        soldOut: fallbackStock <= 0,
       }));
     }
   }
@@ -153,6 +134,7 @@ function extractItemOptions(item: any, allItems: any[] = []): ParsedShopOption[]
       price: fallbackPrice,
       stock: fallbackStock,
       image: fallbackImg,
+      soldOut: fallbackStock <= 0,
     },
   ];
 }
@@ -288,8 +270,8 @@ export default function TiendaPocamarketPage() {
       return;
     }
 
-    const opts = extractItemOptions(item, items);
-    const firstAvailable = opts.find((o) => o.stock > 0) || opts[0];
+    const opts = extractItemOptions(item);
+    const firstAvailable = opts.find((o) => !o.soldOut && o.stock > 0) || opts[0];
     setModalItem(item);
     setModalOptions(opts);
     setChosenOption(firstAvailable?.label || item.title);
@@ -299,16 +281,23 @@ export default function TiendaPocamarketPage() {
 
   const activeOptionObj =
     modalOptions.find((o) => o.label === chosenOption) || modalOptions[0] || null;
+
+  const isSelectedSoldOut = Boolean(
+    activeOptionObj && (activeOptionObj.soldOut || activeOptionObj.stock <= 0)
+  );
+
   const maxSelectableQty = Math.max(
     1,
     activeOptionObj && activeOptionObj.stock > 0
       ? Math.min(Number(modalItem?.stock || 1), activeOptionObj.stock)
       : Number(modalItem?.stock || 1)
   );
+
   const unitPriceToCharge =
     activeOptionObj && Number.isFinite(activeOptionObj.price)
       ? activeOptionObj.price
       : Number(modalItem?.price || 0);
+
   const previewImageToShow =
     activeOptionObj?.image || String(modalItem?.image || "");
 
@@ -319,6 +308,11 @@ export default function TiendaPocamarketPage() {
       setModalError("Selecciona una opción antes de confirmar tu pedido.");
       return;
     }
+    if (isSelectedSoldOut) {
+      setModalError("Esta opción está agotada (Sold Out). Escoge otra disponible.");
+      return;
+    }
+
     const safeQty = Math.max(1, Math.min(maxSelectableQty, Number(chosenQty || 1)));
 
     setClaimingId(modalItem.id);
@@ -775,7 +769,7 @@ export default function TiendaPocamarketPage() {
                 />
                 {activeOptionObj && (
                   <span className="absolute bottom-2 right-2 rounded-full bg-[#141414]/85 text-white px-2.5 py-0.5 text-[10px] font-extrabold">
-                    ${unitPriceToCharge.toFixed(2)} USD
+                    {isSelectedSoldOut ? "SOLD OUT" : `$${unitPriceToCharge.toFixed(2)} USD`}
                   </span>
                 )}
               </div>
@@ -789,9 +783,7 @@ export default function TiendaPocamarketPage() {
 
             <div className="space-y-2">
               <label className="block font-extrabold text-[#141414]">
-                {modalOptions.length > 1
-                  ? "Escoge la opción que deseas reclamar:"
-                  : "Opción disponible:"}
+                Escoge la opción que deseas reclamar:
               </label>
 
               <select
@@ -810,66 +802,20 @@ export default function TiendaPocamarketPage() {
                 }}
                 className="w-full rounded-xl border border-[#dcdcdc] bg-[#fafafa] px-3.5 py-2.5 text-xs font-extrabold text-[#141414] focus:border-[#e89bb9] focus:bg-white focus:outline-none"
               >
-                {modalOptions.map((opt) => (
-                  <option
-                    key={opt.label}
-                    value={opt.label}
-                    disabled={opt.stock <= 0}
-                  >
-                    {opt.label} — ${opt.price.toFixed(2)} USD{" "}
-                    {opt.stock > 0 ? `(${opt.stock} disp.)` : "(Agotado)"}
-                  </option>
-                ))}
-              </select>
-
-              <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1 pt-1">
                 {modalOptions.map((opt) => {
-                  const active = chosenOption === opt.label;
-                  const disabledOpt = opt.stock <= 0;
+                  const optSoldOut = opt.soldOut || opt.stock <= 0;
                   return (
-                    <button
+                    <option
                       key={opt.label}
-                      type="button"
-                      disabled={disabledOpt}
-                      onClick={() => {
-                        setChosenOption(opt.label);
-                        const limit = Math.max(
-                          1,
-                          Math.min(Number(modalItem.stock || 1), opt.stock)
-                        );
-                        setChosenQty((q) => Math.min(q, limit));
-                      }}
-                      className={`w-full text-left px-3 py-2 rounded-xl border font-bold flex items-center justify-between gap-2 transition-colors ${
-                        disabledOpt
-                          ? "bg-[#f5f5f5] border-[#eaeaea] text-[#999999] line-through cursor-not-allowed"
-                          : active
-                          ? "bg-[#f9d8e6]/50 border-[#e89bb9] text-[#7a2648]"
-                          : "bg-[#fafafa] border-[#eaeaea] text-[#333333] hover:border-[#141414]"
-                      }`}
+                      value={opt.label}
+                      disabled={optSoldOut}
                     >
-                      <span className="flex items-center gap-2 min-w-0">
-                        {opt.image && (
-                          <img
-                            src={opt.image}
-                            alt={opt.label}
-                            onError={(e) => {
-                              e.currentTarget.style.display = "none";
-                            }}
-                            className="w-7 h-7 rounded-lg object-cover border border-[#eaeaea] bg-white flex-shrink-0"
-                          />
-                        )}
-                        <span className="truncate">{opt.label}</span>
-                      </span>
-                      <span className="flex items-center gap-1.5 flex-shrink-0">
-                        <span className="text-[11px] font-black">
-                          ${opt.price.toFixed(2)}
-                        </span>
-                        {active && <Check className="w-4 h-4 text-[#7a2648]" />}
-                      </span>
-                    </button>
+                      {opt.label} — ${opt.price.toFixed(2)} USD{" "}
+                      {optSoldOut ? "(SOLD OUT)" : `(${opt.stock} disp.)`}
+                    </option>
                   );
                 })}
-              </div>
+              </select>
             </div>
 
             <div className="flex items-center justify-between gap-4 pt-1">
@@ -880,13 +826,14 @@ export default function TiendaPocamarketPage() {
                 type="number"
                 min={1}
                 max={maxSelectableQty}
+                disabled={isSelectedSoldOut}
                 value={chosenQty}
                 onChange={(e) =>
                   setChosenQty(
                     Math.max(1, Math.min(maxSelectableQty, Number(e.target.value) || 1))
                   )
                 }
-                className="w-24 border border-[#dcdcdc] rounded-xl px-3 py-2 font-extrabold text-right"
+                className="w-24 border border-[#dcdcdc] rounded-xl px-3 py-2 font-extrabold text-right disabled:bg-[#f5f5f5]"
               />
             </div>
 
@@ -916,10 +863,14 @@ export default function TiendaPocamarketPage() {
               </button>
               <button
                 type="submit"
-                disabled={claimingId === modalItem.id}
-                className="bg-[#141414] hover:bg-[#333333] text-white rounded-xl px-5 py-2.5 font-extrabold uppercase tracking-wider"
+                disabled={claimingId === modalItem.id || isSelectedSoldOut}
+                className="bg-[#141414] hover:bg-[#333333] disabled:bg-[#cccccc] text-white rounded-xl px-5 py-2.5 font-extrabold uppercase tracking-wider"
               >
-                {claimingId === modalItem.id ? "Confirmando..." : "Confirmar pedido"}
+                {isSelectedSoldOut
+                  ? "Sold Out"
+                  : claimingId === modalItem.id
+                  ? "Confirmando..."
+                  : "Confirmar pedido"}
               </button>
             </div>
           </form>
