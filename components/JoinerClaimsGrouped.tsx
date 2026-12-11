@@ -2,9 +2,9 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import type { ClaimRecord } from "@/lib/types";
+import type { ClaimRecord, ClaimPaymentStages } from "@/lib/types";
 import { firebaseAuth } from "@/lib/firebaseClient";
-import { ShoppingBag, Repeat, ExternalLink, Package } from "lucide-react";
+import { ShoppingBag, Repeat, ExternalLink, Package, CheckCircle2 } from "lucide-react";
 
 interface Props {
   claims: ClaimRecord[];
@@ -42,6 +42,90 @@ function isGoClaim(c: any): boolean {
   if (src === "go" || src === "group_order" || src === "group order") return true;
   if (src === "shop" || src === "tienda") return false;
   return Boolean(c?.goId);
+}
+
+function getClaimTotals(c: any): {
+  total: number;
+  paid: number;
+  pending: number;
+  stages: ClaimPaymentStages | null;
+} {
+  const ps: ClaimPaymentStages | undefined =
+    c?.paymentStages && typeof c.paymentStages === "object"
+      ? c.paymentStages
+      : undefined;
+
+  if (!ps) {
+    const total = Number(c.totalPrice || 0);
+    const paid = Number(c.amountPaid || 0);
+    return {
+      total,
+      paid,
+      pending: Math.max(0, Number((total - paid).toFixed(2))),
+      stages: null,
+    };
+  }
+
+  const s1Amount = Number(ps.stage1?.amount ?? c.totalPrice ?? 0);
+  const s1Paid = Number(ps.stage1?.paid ?? Math.min(s1Amount, Number(c.amountPaid || 0)));
+
+  const s2Enabled = Boolean(ps.stage2?.enabled);
+  const s2Amount = s2Enabled ? Number(ps.stage2?.amount || 0) : 0;
+  const s2Paid = s2Enabled ? Number(ps.stage2?.paid || 0) : 0;
+
+  const s3Enabled = Boolean(ps.stage3?.enabled);
+  const s3Amount = s3Enabled ? Number(ps.stage3?.amount || 0) : 0;
+  const s3Paid = s3Enabled ? Number(ps.stage3?.paid || 0) : 0;
+
+  const total = Number((s1Amount + s2Amount + s3Amount).toFixed(2));
+  const paid = Number((s1Paid + s2Paid + s3Paid).toFixed(2));
+  const pending = Math.max(0, Number((total - paid).toFixed(2)));
+
+  return {
+    total,
+    paid,
+    pending,
+    stages: {
+      stage1: {
+        enabled: true,
+        label: cleanDisplayText(ps.stage1?.label) || "P1 - Inicial",
+        amount: s1Amount,
+        paid: s1Paid,
+        status:
+          s1Amount > 0 && s1Paid >= s1Amount - 0.001
+            ? "Pagado completo"
+            : s1Paid > 0
+            ? "Pagado parcial"
+            : "Pendiente de pago",
+      },
+      stage2: {
+        enabled: s2Enabled,
+        label: cleanDisplayText(ps.stage2?.label) || "P2 - Traída y Fees/Impuestos",
+        amount: s2Amount,
+        paid: s2Paid,
+        status: !s2Enabled
+          ? "No habilitado"
+          : s2Amount > 0 && s2Paid >= s2Amount - 0.001
+          ? "Pagado completo"
+          : s2Paid > 0
+          ? "Pagado parcial"
+          : "Pendiente de pago",
+      },
+      stage3: {
+        enabled: s3Enabled,
+        label: cleanDisplayText(ps.stage3?.label) || "P3 - Ruta EE. UU. -> Ecuador",
+        amount: s3Amount,
+        paid: s3Paid,
+        status: !s3Enabled
+          ? "No habilitado"
+          : s3Amount > 0 && s3Paid >= s3Amount - 0.001
+          ? "Pagado completo"
+          : s3Paid > 0
+          ? "Pagado parcial"
+          : "Pendiente de pago",
+      },
+    },
+  };
 }
 
 function formatClaimPaymentStatus(c: any, total: number, paid: number): string {
@@ -392,17 +476,15 @@ export default function JoinerClaimsGrouped({
 
     const groupedSections = Array.from(groupsMap.values());
     const sectionTotal = sectionClaims.reduce(
-      (acc, c) => acc + Number(c.totalPrice || 0),
+      (acc, c) => acc + getClaimTotals(c).total,
       0
     );
     const sectionPaid = sectionClaims.reduce(
-      (acc, c) => acc + Number(c.amountPaid || 0),
+      (acc, c) => acc + getClaimTotals(c).paid,
       0
     );
     const sectionPending = sectionClaims.reduce(
-      (acc, c) =>
-        acc +
-        Math.max(0, Number(c.totalPrice || 0) - Number(c.amountPaid || 0)),
+      (acc, c) => acc + getClaimTotals(c).pending,
       0
     );
 
@@ -431,12 +513,7 @@ export default function JoinerClaimsGrouped({
         <div className="space-y-4">
           {groupedSections.map((group, idx) => {
             const groupPending = group.items.reduce(
-              (acc, it) =>
-                acc +
-                Math.max(
-                  0,
-                  Number(it.totalPrice || 0) - Number(it.amountPaid || 0)
-                ),
+              (acc, it) => acc + getClaimTotals(it).pending,
               0
             );
 
@@ -493,11 +570,13 @@ export default function JoinerClaimsGrouped({
 
                 <div className="divide-y divide-[#f2f2f2]">
                   {group.items.map((c: any) => {
-                    const total = Number(c.totalPrice || 0);
-                    const paid = Number(c.amountPaid || 0);
-                    const pending = Math.max(0, total - paid);
+                    const { total, paid, pending, stages } = getClaimTotals(c);
                     const statusText = formatClaimPaymentStatus(c, total, paid);
                     const itemIsGo = isGoClaim(c);
+                    const hasMultipleStages =
+                      itemIsGo &&
+                      stages !== null &&
+                      (stages.stage2.enabled || stages.stage3.enabled);
 
                     const percent =
                       total > 0
@@ -529,139 +608,219 @@ export default function JoinerClaimsGrouped({
 
                     const qty = Number(c.quantity ?? c.qty ?? 1) || 1;
 
+                    const visibleStages = stages
+                      ? [
+                          {
+                            key: "stage1",
+                            data: stages.stage1,
+                            accentBg: "bg-[#f9d8e6]/30 border-[#f0c6d8]",
+                            badgeClass: "bg-[#f9d8e6] text-[#7a2648]",
+                          },
+                          ...(stages.stage2.enabled
+                            ? [
+                                {
+                                  key: "stage2",
+                                  data: stages.stage2,
+                                  accentBg: "bg-[#d8ecfa]/35 border-[#c6dff3]",
+                                  badgeClass: "bg-[#d8ecfa] text-[#1e4e79]",
+                                },
+                              ]
+                            : []),
+                          ...(stages.stage3.enabled
+                            ? [
+                                {
+                                  key: "stage3",
+                                  data: stages.stage3,
+                                  accentBg: "bg-[#d7f3ea]/35 border-[#bfe8da]",
+                                  badgeClass: "bg-[#d7f3ea] text-[#1c5946]",
+                                },
+                              ]
+                            : []),
+                        ]
+                      : [];
+
                     return (
-                      <div
-                        key={c.id}
-                        className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-                      >
-                        <div className="flex items-center gap-3.5 min-w-0 flex-1">
-                          <div className="w-12 h-14 bg-[#fafafa] border border-[#eaeaea] rounded-xl flex items-center justify-center p-1 flex-shrink-0 overflow-hidden">
-                            {imgSrc ? (
-                              <img
-                                src={imgSrc}
-                                alt={exactItemTitle}
-                                onError={(e) => {
-                                  const img = e.currentTarget;
-                                  const goFallback =
-                                    group.coverImage ||
-                                    c.goImage ||
-                                    (c.goId && fallbackImages[`go_${c.goId}`]) ||
-                                    (group.goId &&
-                                      fallbackImages[`go_${group.goId}`]) ||
-                                    "";
+                      <div key={c.id} className="p-4 space-y-3">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                          <div className="flex items-center gap-3.5 min-w-0 flex-1">
+                            <div className="w-12 h-14 bg-[#fafafa] border border-[#eaeaea] rounded-xl flex items-center justify-center p-1 flex-shrink-0 overflow-hidden">
+                              {imgSrc ? (
+                                <img
+                                  src={imgSrc}
+                                  alt={exactItemTitle}
+                                  onError={(e) => {
+                                    const img = e.currentTarget;
+                                    const goFallback =
+                                      group.coverImage ||
+                                      c.goImage ||
+                                      (c.goId && fallbackImages[`go_${c.goId}`]) ||
+                                      (group.goId &&
+                                        fallbackImages[`go_${group.goId}`]) ||
+                                      "";
 
-                                  if (
-                                    !img.dataset.fallbackTried &&
-                                    goFallback &&
-                                    !isBadImageUrl(goFallback) &&
-                                    img.src !== goFallback
-                                  ) {
-                                    img.dataset.fallbackTried = "1";
-                                    img.src = goFallback;
-                                    return;
-                                  }
+                                    if (
+                                      !img.dataset.fallbackTried &&
+                                      goFallback &&
+                                      !isBadImageUrl(goFallback) &&
+                                      img.src !== goFallback
+                                    ) {
+                                      img.dataset.fallbackTried = "1";
+                                      img.src = goFallback;
+                                      return;
+                                    }
 
-                                  img.style.display = "none";
+                                    img.style.display = "none";
 
-                                  const placeholder =
-                                    img.parentElement?.querySelector(
-                                      "[data-image-placeholder]"
-                                    ) as HTMLElement | null;
+                                    const placeholder =
+                                      img.parentElement?.querySelector(
+                                        "[data-image-placeholder]"
+                                      ) as HTMLElement | null;
 
-                                  if (placeholder) {
-                                    placeholder.style.display = "flex";
-                                  }
-                                }}
-                                className="w-full h-full object-contain"
-                              />
-                            ) : null}
+                                    if (placeholder) {
+                                      placeholder.style.display = "flex";
+                                    }
+                                  }}
+                                  className="w-full h-full object-contain"
+                                />
+                              ) : null}
 
-                            <span
-                              data-image-placeholder
-                              className="text-[9px] font-extrabold text-[#7a2648] items-center justify-center w-full h-full"
-                              style={{
-                                display: imgSrc ? "none" : "flex",
-                              }}
-                            >
-                              {itemIsGo ? "GO" : "SHOP"}
-                            </span>
-                          </div>
-
-                          <div className="min-w-0 flex-1 space-y-1">
-                            <p className="text-xs sm:text-sm font-extrabold text-[#141414] truncate">
-                              {exactItemTitle}
-                            </p>
-
-                            <div className="flex flex-wrap items-center gap-1.5">
                               <span
-                                className={`${
-                                  itemIsGo
-                                    ? "bg-[#f9d8e6] text-[#7a2648]"
-                                    : "bg-[#d7f3ea] text-[#1c5946]"
-                                } text-[9px] font-bold uppercase px-2 py-0.5 rounded-full`}
+                                data-image-placeholder
+                                className="text-[9px] font-extrabold text-[#7a2648] items-center justify-center w-full h-full"
+                                style={{
+                                  display: imgSrc ? "none" : "flex",
+                                }}
                               >
                                 {itemIsGo ? "GO" : "SHOP"}
                               </span>
-
-                              {memberName && (
-                                <span className="bg-[#f3e8ff] text-[#6b21a8] text-[9px] font-extrabold px-2 py-0.5 rounded-full">
-                                  {memberName}
-                                </span>
-                              )}
-
-                              <span className="bg-[#d8ecfa] text-[#1e4e79] text-[9px] font-bold uppercase px-2 py-0.5 rounded-full">
-                                {statusText}
-                              </span>
                             </div>
 
-                            <div className="max-w-xs pt-1">
-                              <div className="w-full h-1.5 bg-[#f0f0f0] rounded-full overflow-hidden">
-                                <div
-                                  className="h-full bg-[#68b89e] rounded-full"
-                                  style={{ width: `${percent}%` }}
-                                />
+                            <div className="min-w-0 flex-1 space-y-1">
+                              <p className="text-xs sm:text-sm font-extrabold text-[#141414] truncate">
+                                {exactItemTitle}
+                              </p>
+
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span
+                                  className={`${
+                                    itemIsGo
+                                      ? "bg-[#f9d8e6] text-[#7a2648]"
+                                      : "bg-[#d7f3ea] text-[#1c5946]"
+                                  } text-[9px] font-bold uppercase px-2 py-0.5 rounded-full`}
+                                >
+                                  {itemIsGo ? "GO" : "SHOP"}
+                                </span>
+
+                                {memberName && (
+                                  <span className="bg-[#f3e8ff] text-[#6b21a8] text-[9px] font-extrabold px-2 py-0.5 rounded-full">
+                                    {memberName}
+                                  </span>
+                                )}
+
+                                <span className="bg-[#d8ecfa] text-[#1e4e79] text-[9px] font-bold uppercase px-2 py-0.5 rounded-full">
+                                  {statusText}
+                                </span>
                               </div>
 
-                              <p className="text-[10px] text-[#777777] mt-0.5">
-                                Abonado ${paid.toFixed(2)} de $
-                                {total.toFixed(2)}
+                              {!hasMultipleStages && (
+                                <div className="max-w-xs pt-1">
+                                  <div className="w-full h-1.5 bg-[#f0f0f0] rounded-full overflow-hidden">
+                                    <div
+                                      className="h-full bg-[#68b89e] rounded-full"
+                                      style={{ width: `${percent}%` }}
+                                    />
+                                  </div>
+
+                                  <p className="text-[10px] text-[#777777] mt-0.5">
+                                    Abonado ${paid.toFixed(2)} de $
+                                    {total.toFixed(2)}
+                                  </p>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 flex-shrink-0">
+                            <div className="text-right">
+                              <p className="text-sm font-extrabold text-[#141414]">
+                                ${total.toFixed(2)} USD
                               </p>
+
+                              <p className="text-[10px] text-[#888888]">
+                                x{qty} · Abonado ${paid.toFixed(2)}
+                              </p>
+                            </div>
+
+                            <div className="flex items-center gap-2">
+                              {pending > 0.001 && (
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenPayment(c.id)}
+                                  className="bg-[#f9d8e6] hover:bg-[#f2c2d6] text-[#7a2648] rounded-full text-[10px] font-extrabold uppercase px-3 py-1"
+                                >
+                                  Pagar
+                                </button>
+                              )}
+
+                              <button
+                                type="button"
+                                onClick={() => onOpenTransfer(c.id)}
+                                className="border border-[#dcdcdc] hover:border-[#141414] rounded-full text-[10px] font-bold px-3 py-1 flex items-center gap-1"
+                              >
+                                <Repeat className="w-3 h-3" />
+                                <span>Ceder</span>
+                              </button>
                             </div>
                           </div>
                         </div>
 
-                        <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 flex-shrink-0">
-                          <div className="text-right">
-                            <p className="text-sm font-extrabold text-[#141414]">
-                              ${total.toFixed(2)} USD
-                            </p>
+                        {hasMultipleStages && (
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+                            {visibleStages.map((st) => {
+                              const stPending = Math.max(
+                                0,
+                                Number((st.data.amount - st.data.paid).toFixed(2))
+                              );
+                              const isPaid = st.data.amount > 0 && stPending <= 0.001;
 
-                            <p className="text-[10px] text-[#888888]">
-                              x{qty}
-                            </p>
+                              return (
+                                <div
+                                  key={st.key}
+                                  className={`rounded-2xl border px-3 py-2.5 flex items-center justify-between gap-2 ${
+                                    isPaid
+                                      ? "bg-[#d7f3ea]/35 border-[#bfe8da]"
+                                      : st.accentBg
+                                  }`}
+                                >
+                                  <div className="min-w-0">
+                                    <p className="text-[11px] font-extrabold text-[#141414] truncate">
+                                      {st.data.label}
+                                    </p>
+                                    <p className="text-[10px] text-[#555555]">
+                                      ${st.data.paid.toFixed(2)} / $
+                                      {st.data.amount.toFixed(2)} USD
+                                    </p>
+                                  </div>
+
+                                  {isPaid ? (
+                                    <span className="bg-[#d7f3ea] text-[#1c5946] text-[10px] font-extrabold px-2.5 py-1 rounded-full inline-flex items-center gap-1 flex-shrink-0">
+                                      <CheckCircle2 className="w-3 h-3" />
+                                      <span>Pagado</span>
+                                    </span>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => onOpenPayment(c.id)}
+                                      className={`${st.badgeClass} text-[10px] font-extrabold px-2.5 py-1 rounded-full flex-shrink-0`}
+                                    >
+                                      Pagar ${stPending.toFixed(2)}
+                                    </button>
+                                  )}
+                                </div>
+                              );
+                            })}
                           </div>
-
-                          <div className="flex items-center gap-2">
-                            {pending > 0.001 && (
-                              <button
-                                type="button"
-                                onClick={() => onOpenPayment(c.id)}
-                                className="bg-[#f9d8e6] hover:bg-[#f2c2d6] text-[#7a2648] rounded-full text-[10px] font-extrabold uppercase px-3 py-1"
-                              >
-                                Pagar
-                              </button>
-                            )}
-
-                            <button
-                              type="button"
-                              onClick={() => onOpenTransfer(c.id)}
-                              className="border border-[#dcdcdc] hover:border-[#141414] rounded-full text-[10px] font-bold px-3 py-1 flex items-center gap-1"
-                            >
-                              <Repeat className="w-3 h-3" />
-                              <span>Ceder</span>
-                            </button>
-                          </div>
-                        </div>
+                        )}
                       </div>
                     );
                   })}
@@ -675,14 +834,12 @@ export default function JoinerClaimsGrouped({
   };
 
   const totalAmount = claims.reduce(
-    (acc, c) => acc + Number(c.totalPrice || 0),
+    (acc, c) => acc + getClaimTotals(c).total,
     0
   );
 
   const totalPending = claims.reduce(
-    (acc, c) =>
-      acc +
-      Math.max(0, Number(c.totalPrice || 0) - Number(c.amountPaid || 0)),
+    (acc, c) => acc + getClaimTotals(c).pending,
     0
   );
 
