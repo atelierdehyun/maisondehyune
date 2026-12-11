@@ -6,6 +6,53 @@ export const SHIPPING_RATES: Record<ShippingZone, number> = {
   Selva: 7.5,
 };
 
+export type PaymentStageKey = 'stage1' | 'stage2' | 'stage3';
+
+export type StagePaymentStatus =
+  | 'No habilitado'
+  | 'Pendiente de pago'
+  | 'Pagado parcial'
+  | 'Pagado completo';
+
+export interface GoStageConfig {
+  enabled: boolean;
+  label: string;
+  amountPerItem?: number;
+  deadline?: string;
+  notes?: string;
+}
+
+export interface GoPaymentStages {
+  stage1: GoStageConfig;
+  stage2: GoStageConfig;
+  stage3: GoStageConfig;
+}
+
+export interface ClaimStageProgress {
+  enabled: boolean;
+  label: string;
+  amount: number;
+  paid: number;
+  status: StagePaymentStatus;
+}
+
+export interface ClaimPaymentStages {
+  stage1: ClaimStageProgress;
+  stage2: ClaimStageProgress;
+  stage3: ClaimStageProgress;
+}
+
+export interface WalletHistoryEntry {
+  id: string;
+  type: string;
+  amount: number;
+  goId?: string;
+  goTitle?: string;
+  paymentId?: string;
+  description: string;
+  createdAt: string;
+}
+
 export interface JoinerProfile {
   uid: string;
   joinerCode: string; // Ej: HYU-001
@@ -15,6 +62,8 @@ export interface JoinerProfile {
   role: 'admin' | 'joiner';
   totalSpent: number;
   lateFees: number;
+  creditBalance?: number;
+  walletHistory?: WalletHistoryEntry[];
   wishlist: string[];
   createdAt: string;
 }
@@ -56,6 +105,7 @@ export interface GroupOrder {
   deadline: string; // ISO date
   items: GoVariant[];
   updates: GoUpdate[];
+  paymentStages?: GoPaymentStages;
   createdAt: string;
 }
 
@@ -72,6 +122,7 @@ export interface ClaimRecord {
   itemImage: string;
   totalPrice: number;
   amountPaid: number;
+  paymentStages?: ClaimPaymentStages;
   status:
     | 'Pendiente de pago'
     | 'Pagado parcial'
@@ -95,6 +146,9 @@ export interface PaymentRecord {
   joinerName: string;
   claimIds: string[];
   amount: number;
+  creditUsed?: number;
+  transferAmount?: number;
+  stage?: PaymentStageKey;
   isInstallment: boolean;
   payerName: string;
   receiptImage: string;
@@ -158,4 +212,3 @@ export function buildWhatsAppUrl(phone: string, text?: string): string {
   const base = `https://wa.me/${finalDigits}`;
   return text ? `${base}?text=${encodeURIComponent(text)}` : base;
 }
-
