@@ -66,6 +66,7 @@ const emptyForm: ProductForm = {
   imagen_producto: '',
   destacado: false,
 };
+
 export default function ShopAdmin() {
   const [productoCompradores, setProductoCompradores] = useState<any | null>(null);
   const [vistaShop, setVistaShop] = useState<'catalogo' | 'pedidos'>('catalogo');
@@ -105,6 +106,7 @@ export default function ShopAdmin() {
   const [editing, setEditing] = useState<ShopProduct | null>(null);
   const [form, setForm] = useState<ProductForm>(emptyForm);
   const [variants, setVariants] = useState<EditableVariant[]>([]);
+  const [previewPhoto, setPreviewPhoto] = useState('');
 
   const getToken = useCallback(async () => {
     await firebaseAuth.authStateReady();
@@ -161,7 +163,8 @@ export default function ShopAdmin() {
   useEffect(() => {
     load();
   }, [load]);
-    const obtenerMetaShop = (ped: any) => {
+
+  const obtenerMetaShop = (ped: any) => {
     const rawProd = String(ped.producto_nombre || '').replace(/^\d+x\s*/i, '');
     const baseNom = rawProd.split('[').at(0)?.split('(').at(0)?.trim().toLowerCase() || '';
     const matchVar = rawProd.match(/\[([^\]]+)\]/);
@@ -192,7 +195,6 @@ export default function ShopAdmin() {
     };
   };
 
-
   const abrirMiniPerfilShop = async (correoRaw: string, nombreFallback: string, telefonoFallback = '') => {
     const correo = correoRaw.toLowerCase().trim();
     const perfil = perfilesJoiners.find(
@@ -212,8 +214,14 @@ export default function ShopAdmin() {
       const [resGos, resProdsGo, resSegs, resPeds] = await Promise.all([
         fetch('/api/data/gos', { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' }),
         fetch('/api/data/productos', { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' }),
-        fetch(`/api/data/seguimiento_claims?filters=${encodeURIComponent(JSON.stringify([['user_email', correo]]))}`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' }),
-        fetch(`/api/data/pedidos?filters=${encodeURIComponent(JSON.stringify([['user_email', correo]]))}`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' }),
+        fetch(`/api/data/seguimiento_claims?filters=${encodeURIComponent(JSON.stringify([['user_email', correo]]))}`, {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: 'no-store',
+        }),
+        fetch(`/api/data/pedidos?filters=${encodeURIComponent(JSON.stringify([['user_email', correo]]))}`, {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: 'no-store',
+        }),
       ]);
 
       const gosList = (await resGos.json().catch(() => ({})))?.data || [];
@@ -222,7 +230,9 @@ export default function ShopAdmin() {
       const pedsList = (await resPeds.json().catch(() => ({})))?.data || [];
 
       const mapaSeg: Record<string, any> = {};
-      segsList.forEach((s: any) => { if (s?.claim_key) mapaSeg[s.claim_key] = s; });
+      segsList.forEach((s: any) => {
+        if (s?.claim_key) mapaSeg[s.claim_key] = s;
+      });
 
       const itemsCompletos: any[] = [];
       prodsGoList.forEach((p: any) => {
@@ -260,7 +270,7 @@ export default function ShopAdmin() {
         });
       });
 
-            pedsList.forEach((ped: any) => {
+      pedsList.forEach((ped: any) => {
         if (ped.estado_confirmacion === 'Cancelado') return;
         const total = Number(ped.total_pagar || 0);
         const abonado = ped.estado_pago === 'Pagado' ? total : Number(ped.monto_abonado || 0);
@@ -286,12 +296,14 @@ export default function ShopAdmin() {
         });
       });
 
-
-      setPerfilModalShop((prev) => (prev && prev.correo === correo ? { ...prev, cargando: false, items: itemsCompletos } : prev));
+      setPerfilModalShop((prev) =>
+        prev && prev.correo === correo ? { ...prev, cargando: false, items: itemsCompletos } : prev
+      );
     } catch {
       setPerfilModalShop((prev) => (prev ? { ...prev, cargando: false } : null));
     }
   };
+
   const groups = useMemo(
     () =>
       Array.from(
@@ -300,8 +312,6 @@ export default function ShopAdmin() {
     [items]
   );
 
-  // El stock de un producto con variantes se calcula desde sus variantes.
-  // Así, una publicación solo cuenta como disponible si al menos una PC tiene stock.
   const obtenerStockShop = (item: ShopProduct) => {
     const variantes = Array.isArray(item.variantes) ? item.variantes : [];
     if (variantes.length > 0) {
@@ -340,8 +350,6 @@ export default function ShopAdmin() {
       return matchesSearch && matchesGroup && matchesStock;
     });
 
-    // Orden estable: disponibles primero; dentro de cada grupo se conserva
-    // el orden original del catálogo.
     return filtrados
       .map((item, index) => ({ item, index, disponible: obtenerStockShop(item) > 0 }))
       .sort((a, b) => Number(b.disponible) - Number(a.disponible) || a.index - b.index)
@@ -357,6 +365,7 @@ export default function ShopAdmin() {
     setEditing(null);
     setForm(emptyForm);
     setVariants([]);
+    setPreviewPhoto('');
     setShowForm(true);
     setError('');
     setNotice('');
@@ -377,19 +386,34 @@ export default function ShopAdmin() {
       destacado: Boolean(item.destacado),
       imagen_producto: item.imagen_producto || '',
     });
-    setVariants(
-      (item.variantes || []).map((variant) => ({
-        nombre: variant.nombre || '',
-        integrante: variant.integrante || '',
-        precio: String(variant.precio ?? 0),
-        stock: String(variant.stock ?? 0),
-        imagen: variant.imagen || '',
-      }))
-    );
+    const mappedVars = (item.variantes || []).map((variant) => ({
+      nombre: variant.nombre || '',
+      integrante: variant.integrante || '',
+      precio: String(variant.precio ?? 0),
+      stock: String(variant.stock ?? 0),
+      imagen: variant.imagen || '',
+    }));
+    setVariants(mappedVars);
+    setPreviewPhoto(item.imagen_producto || mappedVars.find((v) => v.imagen)?.imagen || '');
     setShowForm(true);
     setError('');
     setNotice('');
   };
+
+  const modalThumbnails = useMemo(() => {
+    const list = [
+      form.imagen_producto,
+      ...(itemExtraPhotos(editing?.fotos_extra)),
+      ...variants.map((v) => v.imagen),
+    ]
+      .map((u) => String(u || '').trim())
+      .filter(Boolean);
+    return Array.from(new Set(list));
+  }, [form.imagen_producto, editing?.fotos_extra, variants]);
+
+  function itemExtraPhotos(extras?: string[] | null): string[] {
+    return Array.isArray(extras) ? extras : [];
+  }
 
   const addVariant = () => {
     setVariants((current) => [
@@ -408,12 +432,16 @@ export default function ShopAdmin() {
     setVariants((current) =>
       current.map((variant, i) => (i === index ? { ...variant, [field]: value } : variant))
     );
+    if (field === 'imagen' && value.trim()) {
+      setPreviewPhoto(value.trim());
+    }
   };
 
   const removeVariant = (index: number) => {
     setVariants((current) => current.filter((_, i) => i !== index));
   };
-    const comprimirFotoShop = async (file: File): Promise<File> => {
+
+  const comprimirFotoShop = async (file: File): Promise<File> => {
     if (!file.type.startsWith('image/') || file.type === 'image/gif') return file;
     try {
       const bmp = await createImageBitmap(file);
@@ -454,6 +482,7 @@ export default function ShopAdmin() {
         throw new Error(result.error || 'No se pudo subir la imagen.');
       }
       setForm((current) => ({ ...current, imagen_producto: result.secure_url }));
+      setPreviewPhoto(result.secure_url);
       setNotice('✅ ¡Foto subida! Ahora dale clic abajo a "Guardar cambios" ♡');
     } catch (error: any) {
       setError(error.message || 'No se pudo subir la portada.');
@@ -462,16 +491,15 @@ export default function ShopAdmin() {
     }
   };
 
-  
-
   const uploadVariantImage = async (index: number, file: File) => {
     setSaving(true);
     setError('');
     setNotice('');
     try {
       const token = await getToken();
+      const optimizada = await comprimirFotoShop(file);
       const data = new FormData();
-      data.append('file', file);
+      data.append('file', optimizada);
       data.append('folder', 'shop');
 
       const response = await fetch('/api/media/upload', {
@@ -486,6 +514,7 @@ export default function ShopAdmin() {
       setVariants((current) =>
         current.map((variant, i) => (i === index ? { ...variant, imagen: result.secure_url } : variant))
       );
+      setPreviewPhoto(result.secure_url);
       setNotice('¡Foto de PC subida correctamente! ♡');
     } catch (error: any) {
       setError(error.message || 'No se pudo subir la foto de la variante.');
@@ -535,14 +564,13 @@ export default function ShopAdmin() {
     setNotice('');
     try {
       const token = await getToken();
-                  const variantesLimpias = variants.map((variant) => ({
+      const variantesLimpias = variants.map((variant) => ({
         nombre: variant.nombre.trim(),
         integrante: variant.integrante.trim() || null,
         precio: Number(variant.precio),
         stock: Number(variant.stock),
         imagen: variant.imagen.trim() || null,
       }));
-
 
       const tieneVariantes = variantesLimpias.length > 0;
       const integrantesSet = Array.from(
@@ -572,7 +600,7 @@ export default function ShopAdmin() {
         variantes: variantesLimpias,
       };
 
-            const isEditing = Boolean(editing);
+      const isEditing = Boolean(editing);
       let response = await fetch('/api/data/tienda_productos', {
         method: isEditing ? 'PATCH' : 'POST',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
@@ -593,10 +621,10 @@ export default function ShopAdmin() {
       }
       if (!response.ok) throw new Error(result.error || 'No se pudo guardar el producto.');
 
-
       setShowForm(false);
       setEditing(null);
       setForm(emptyForm);
+      setPreviewPhoto('');
       setNotice(isEditing ? 'Producto actualizado correctamente.' : 'Producto agregado al catálogo.');
       await load();
     } catch (err: any) {
@@ -605,6 +633,7 @@ export default function ShopAdmin() {
       setSaving(false);
     }
   };
+
   const deleteProduct = async (item: ShopProduct) => {
     if (!window.confirm(`¿Eliminar "${item.nombre_producto || 'este producto'}" del catálogo?`)) return;
     setSaving(true);
@@ -624,7 +653,8 @@ export default function ShopAdmin() {
       setSaving(false);
     }
   };
-    const quitarPedidoShop = async (ped: any, nombreCliente: string, devolverStock: boolean) => {
+
+  const quitarPedidoShop = async (ped: any, nombreCliente: string, devolverStock: boolean) => {
     const msg = devolverStock
       ? `¿Quitar "${ped.producto_nombre || 'este artículo'}" de ${nombreCliente} y DEVOLVER +1 al stock?`
       : `¿Eliminar el duplicado "${ped.producto_nombre || 'este artículo'}" de ${nombreCliente} SIN sumar stock (mantener agotado)?`;
@@ -695,8 +725,6 @@ export default function ShopAdmin() {
     }
   };
 
-
-
   const verComprobanteShop = async (proofId: string) => {
     try {
       const token = await getToken();
@@ -730,6 +758,9 @@ export default function ShopAdmin() {
       setRevisandoProofId(null);
     }
   };
+
+  const activeStagePhoto = previewPhoto || form.imagen_producto;
+
   return (
     <main className="min-h-screen bg-[#fff9fc] px-4 py-6 text-[#594653] sm:px-7 lg:px-9">
       <div className="mx-auto max-w-[1450px] space-y-6">
@@ -835,7 +866,7 @@ export default function ShopAdmin() {
                       </div>
                     </div>
 
-                                       {(() => {
+                    {(() => {
                       const nomProd = String(item.nombre_producto || '').trim().toLowerCase();
                       const compradores = pedidosShop
                         .filter((ped) => {
@@ -846,69 +877,70 @@ export default function ShopAdmin() {
                         })
                         .sort((a, b) => String(a.created_at || a.id || '').localeCompare(String(b.created_at || b.id || '')));
 
-                                                              if (compradores.length === 0) return null;
-                    return (
-                      <div className="mx-4 mb-3 rounded-2xl border border-pink-100 bg-[#fff7fb] p-2.5 space-y-1.5">
-                        <p className="text-[10px] font-black uppercase text-[#a4567d]">
-                          🙋‍♀️ Quién lo pidió ({compradores.length}):
-                        </p>
-                        {compradores.map((ped, ci) => {
-                          const mailC = String(ped.user_email || '').toLowerCase().trim();
-                          const pf = perfilesJoiners.find((x) => String(x.user_email || '').toLowerCase().trim() === mailC);
-                          const nomC = pf?.nombre_completo || mailC.split('@').at(0) || 'Joiner';
-                          const matchVar = String(ped.producto_nombre || '').match(/\[([^\]]+)\]/);
-                          const varTxt = matchVar ? String(matchVar.at(1) || '') : '';
-                          const rawFecha = ped.created_at || ped.fecha_pedido;
-                          const dObj = rawFecha?.seconds ? new Date(rawFecha.seconds * 1000) : rawFecha ? new Date(rawFecha) : null;
-                          const fechaFmt = dObj && !Number.isNaN(dObj.getTime())
-                            ? dObj.toLocaleString('es-EC', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
-                            : 'Pedido registrado';
-                          const esDup = compradores.filter((x) => String(x.user_email || '').toLowerCase().trim() === mailC).length > 1;
-                          return (
-                            <div key={ped.id || ci} className={`flex items-center justify-between gap-1.5 rounded-xl border px-2 py-1 text-[10px] ${esDup ? 'border-amber-300 bg-amber-50' : 'border-pink-100 bg-white'}`}>
-                              <div className="min-w-0">
-                                <p className="font-black text-zinc-900 truncate">
-                                  {ci + 1}. {nomC} {varTxt ? `(${varTxt})` : ''} {esDup ? '⚠️' : ''}
-                                </p>
-                                <p className="text-[9px] text-zinc-500">
-                                  {fechaFmt} · {ped.estado_pago || 'Sin pagar'}
-                                </p>
+                      if (compradores.length === 0) return null;
+                      return (
+                        <div className="mx-4 mb-3 rounded-2xl border border-pink-100 bg-[#fff7fb] p-2.5 space-y-1.5">
+                          <p className="text-[10px] font-black uppercase text-[#a4567d]">
+                            🙋‍♀️ Quién lo pidió ({compradores.length}):
+                          </p>
+                          {compradores.map((ped, ci) => {
+                            const mailC = String(ped.user_email || '').toLowerCase().trim();
+                            const pf = perfilesJoiners.find((x) => String(x.user_email || '').toLowerCase().trim() === mailC);
+                            const nomC = pf?.nombre_completo || mailC.split('@').at(0) || 'Joiner';
+                            const matchVar = String(ped.producto_nombre || '').match(/\[([^\]]+)\]/);
+                            const varTxt = matchVar ? String(matchVar.at(1) || '') : '';
+                            const rawFecha = ped.created_at || ped.fecha_pedido;
+                            const dObj = rawFecha?.seconds ? new Date(rawFecha.seconds * 1000) : rawFecha ? new Date(rawFecha) : null;
+                            const fechaFmt = dObj && !Number.isNaN(dObj.getTime())
+                              ? dObj.toLocaleString('es-EC', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
+                              : 'Pedido registrado';
+                            const esDup = compradores.filter((x) => String(x.user_email || '').toLowerCase().trim() === mailC).length > 1;
+                            return (
+                              <div key={ped.id || ci} className={`flex items-center justify-between gap-1.5 rounded-xl border px-2 py-1 text-[10px] ${esDup ? 'border-amber-300 bg-amber-50' : 'border-pink-100 bg-white'}`}>
+                                <div className="min-w-0">
+                                  <p className="font-black text-zinc-900 truncate">
+                                    {ci + 1}. {nomC} {varTxt ? `(${varTxt})` : ''} {esDup ? '⚠️' : ''}
+                                  </p>
+                                  <p className="text-[9px] text-zinc-500">
+                                    {fechaFmt} · {ped.estado_pago || 'Sin pagar'}
+                                  </p>
+                                </div>
+                                <button
+                                  type="button"
+                                  disabled={saving}
+                                  onClick={() => quitarPedidoShop(ped, nomC, false)}
+                                  title="Eliminar duplicado sin sumar stock"
+                                  className="shrink-0 rounded-lg bg-rose-50 border border-rose-200 px-1.5 py-0.5 text-[9px] font-extrabold text-rose-600 hover:bg-rose-100"
+                                >
+                                  🗑️ Quitar
+                                </button>
                               </div>
-                              <button
-                                type="button"
-                                disabled={saving}
-                                onClick={() => quitarPedidoShop(ped, nomC, false)}
-                                title="Eliminar duplicado sin sumar stock"
-                                className="shrink-0 rounded-lg bg-rose-50 border border-rose-200 px-1.5 py-0.5 text-[9px] font-extrabold text-rose-600 hover:bg-rose-100"
-                              >
-                                🗑️ Quitar
-                              </button>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    );
-                  })()}
+                            );
+                          })}
+                        </div>
+                      );
+                    })()}
 
-                                      <div className="p-4 pt-0 space-y-2">
-                    <button
-                      type="button"
-                      onClick={() => setProductoCompradores(item)}
-                      className="w-full rounded-xl border border-[#e3efe9] bg-[#f4fbf8] hover:bg-[#e7f5ee] py-2 text-xs font-extrabold text-[#4c7a65]"
-                    >
-                      👥 Ver compradores y duplicados ›
-                    </button>
-                    <div className="flex gap-2">
-                      <button onClick={() => openEdit(item)} disabled={saving} className="flex-1 rounded-xl bg-[#f8e8f0] hover:bg-[#f0d5e3] py-2.5 text-xs font-black text-[#a4567d]">✏️ Editar</button>
-                      <button onClick={() => deleteProduct(item)} disabled={saving} className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs font-bold text-rose-600">🗑️</button>
+                    <div className="p-4 pt-0 space-y-2">
+                      <button
+                        type="button"
+                        onClick={() => setProductoCompradores(item)}
+                        className="w-full rounded-xl border border-[#e3efe9] bg-[#f4fbf8] hover:bg-[#e7f5ee] py-2 text-xs font-extrabold text-[#4c7a65]"
+                      >
+                        👥 Ver compradores y duplicados ›
+                      </button>
+                      <div className="flex gap-2">
+                        <button onClick={() => openEdit(item)} disabled={saving} className="flex-1 rounded-xl bg-[#f8e8f0] hover:bg-[#f0d5e3] py-2.5 text-xs font-black text-[#a4567d]">✏️ Editar</button>
+                        <button onClick={() => deleteProduct(item)} disabled={saving} className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs font-bold text-rose-600">🗑️</button>
+                      </div>
                     </div>
-                  </div>
                   </article>
                 );
               })}
             </div>
           </section>
         )}
+
         {vistaShop === 'pedidos' && (
           <section className="rounded-[28px] border border-[#f0e3eb] bg-white p-5 sm:p-7 space-y-4">
             {(() => {
@@ -975,7 +1007,7 @@ export default function ShopAdmin() {
                               </div>
                             </div>
 
-                                                        <div className="space-y-2">
+                            <div className="space-y-2">
                               {grupo.pedidos.map((ped) => {
                                 const meta = obtenerMetaShop(ped);
                                 return (
@@ -997,7 +1029,7 @@ export default function ShopAdmin() {
                                         {meta.era && <span className="rounded bg-purple-50 px-1.5 py-0.5 text-[10px] font-bold text-purple-700">💿 {meta.era}</span>}
                                         {meta.version && <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">✨ {meta.version}</span>}
                                       </div>
-                                                                                                                  {ped.created_at && (
+                                      {ped.created_at && (
                                         <p className="text-[10px] text-zinc-400">
                                           🕒 {new Date(ped.created_at).toLocaleString('es-EC', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
                                         </p>
@@ -1023,14 +1055,11 @@ export default function ShopAdmin() {
                                           </button>
                                         </div>
                                       </div>
-
                                     </div>
                                   </div>
                                 );
                               })}
-
                             </div>
-
 
                             {proofsCliente.length > 0 && (
                               <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-2.5 space-y-2">
@@ -1061,6 +1090,7 @@ export default function ShopAdmin() {
             })()}
           </section>
         )}
+
         {perfilModalShop && (
           <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
             <div className="bg-white border border-pink-100 rounded-3xl max-w-2xl w-full max-h-[88vh] overflow-y-auto p-5 sm:p-6 space-y-4 shadow-2xl">
@@ -1105,7 +1135,7 @@ export default function ShopAdmin() {
                         {perfilModalShop.items.map((it, idx) => (
                           <div key={idx} className="rounded-2xl border p-3 flex items-center justify-between gap-3 bg-[#fffcfd]">
                             <div className="flex items-center gap-3 min-w-0">
-                                                            {it.imagenUrl ? (
+                              {it.imagenUrl ? (
                                 <img
                                   src={it.imagenUrl}
                                   alt=""
@@ -1141,13 +1171,14 @@ export default function ShopAdmin() {
           </div>
         )}
       </div>
+
       {showForm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#352532]/40 p-3 backdrop-blur-sm">
           <div className="my-auto w-full max-w-2xl rounded-[28px] border border-[#f0e3eb] bg-white p-5 shadow-2xl sm:p-7 max-h-[90vh] overflow-y-auto">
-                        <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start justify-between gap-3 border-b border-[#f5eaf0] pb-3">
               <div>
                 <p className="text-[10px] font-black uppercase tracking-[.2em] text-[#bd83a0]">Hyuneatelier Shop</p>
-                <h2 className="mt-1 text-2xl font-black">{editing ? 'Editar producto / set' : 'Agregar producto / set'}</h2>
+                <h2 className="mt-1 text-2xl font-black">{editing ? 'Editar producto' : 'Agregar producto / set'}</h2>
               </div>
               <button onClick={() => setShowForm(false)} disabled={saving} className="rounded-full bg-[#faf2f6] px-3 py-2 text-sm font-bold">✕</button>
             </div>
@@ -1155,19 +1186,82 @@ export default function ShopAdmin() {
             {error && <div className="mt-3 rounded-xl bg-rose-50 border border-rose-200 p-2.5 text-xs font-bold text-rose-700">{error}</div>}
             {notice && <div className="mt-3 rounded-xl bg-emerald-50 border border-emerald-200 p-2.5 text-xs font-bold text-emerald-800">{notice}</div>}
 
+            {/* Layout visual: Foto principal grande + miniaturas y botón de subir foto */}
+            <div className="mt-4 grid grid-cols-1 sm:grid-cols-12 gap-3.5 items-start rounded-2xl border border-[#f0e3eb] bg-[#fffafd] p-3.5">
+              <div className="sm:col-span-7 relative h-56 sm:h-64 rounded-2xl border border-[#f0e3eb] bg-white flex items-center justify-center overflow-hidden p-2">
+                <span className="absolute top-2.5 left-2.5 rounded-full bg-[#b34c80] px-2.5 py-0.5 text-[10px] font-black text-white">
+                  Principal
+                </span>
+                {activeStagePhoto ? (
+                  <img src={activeStagePhoto} alt={form.nombre_producto || 'Vista previa'} className="max-h-full max-w-full object-contain" />
+                ) : (
+                  <span className="text-xs font-bold text-[#93818d]">Sin foto cargada aún</span>
+                )}
+              </div>
 
-            <div className="mt-5 grid gap-4 sm:grid-cols-2">
+              <div className="sm:col-span-5 space-y-2.5">
+                {modalThumbnails.length > 0 && (
+                  <div className="grid grid-cols-3 gap-2">
+                    {modalThumbnails.slice(0, 6).map((url, idx) => {
+                      const isSelected = activeStagePhoto === url;
+                      return (
+                        <button
+                          key={`${url}_${idx}`}
+                          type="button"
+                          onClick={() => {
+                            setPreviewPhoto(url);
+                            setForm((current) => ({ ...current, imagen_producto: url }));
+                          }}
+                          className={`h-16 rounded-xl border bg-white p-1 flex items-center justify-center overflow-hidden ${
+                            isSelected ? 'border-[#b34c80] ring-2 ring-[#f8e8f0]' : 'border-[#eee3eb]'
+                          }`}
+                          title="Usar como foto principal"
+                        >
+                          <img src={url} alt="" className="max-h-full max-w-full object-contain" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <label className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed border-[#d9a6bf] bg-white px-3 py-4 text-center text-xs font-extrabold text-[#a64d78] hover:bg-[#fff7fb]">
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    disabled={saving}
+                    onChange={(e) => {
+                      const f = e.target.files ? e.target.files.item(0) : null;
+                      if (f) uploadCover(f);
+                      e.target.value = '';
+                    }}
+                  />
+                  <span>+ Añadir foto</span>
+                  <span className="text-[10px] font-normal text-[#93818d] mt-0.5">Desde galería / dispositivo</span>
+                </label>
+              </div>
+            </div>
+
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
               <label className="sm:col-span-2">
                 <span className="mb-1.5 block text-xs font-bold">Nombre del producto o set *</span>
-                <input value={form.nombre_producto} onChange={(e) => setForm({ ...form, nombre_producto: e.target.value })} className="w-full rounded-xl border border-[#eee3eb] px-4 py-3 text-sm" />
+                <input value={form.nombre_producto} onChange={(e) => setForm({ ...form, nombre_producto: e.target.value })} className="w-full rounded-xl border border-[#eee3eb] px-4 py-3 text-sm font-bold" />
               </label>
               <label>
                 <span className="mb-1.5 block text-xs font-bold">Grupo *</span>
                 <input value={form.grupo} onChange={(e) => setForm({ ...form, grupo: e.target.value })} className="w-full rounded-xl border border-[#eee3eb] px-4 py-3 text-sm" />
               </label>
               <label>
+                <span className="mb-1.5 block text-xs font-bold">Categoría</span>
+                <input value={form.categoria} onChange={(e) => setForm({ ...form, categoria: e.target.value })} placeholder="Ej: Photocards, Merch, Álbumes" className="w-full rounded-xl border border-[#eee3eb] px-4 py-3 text-sm" />
+              </label>
+              <label>
                 <span className="mb-1.5 block text-xs font-bold">Integrante (si es individual)</span>
                 <input value={form.integrante} onChange={(e) => setForm({ ...form, integrante: e.target.value })} className="w-full rounded-xl border border-[#eee3eb] px-4 py-3 text-sm" />
+              </label>
+              <label>
+                <span className="mb-1.5 block text-xs font-bold">Era / serie</span>
+                <input value={form.era} onChange={(e) => setForm({ ...form, era: e.target.value })} className="w-full rounded-xl border border-[#eee3eb] px-4 py-3 text-sm" />
               </label>
               <label>
                 <span className="mb-1.5 block text-xs font-bold">Precio base (USD)</span>
@@ -1178,32 +1272,28 @@ export default function ShopAdmin() {
                 <input type="number" min="0" step="1" value={form.cantidad_disponible} onChange={(e) => setForm({ ...form, cantidad_disponible: e.target.value })} className="w-full rounded-xl border border-[#eee3eb] px-4 py-3 text-sm" />
               </label>
               <label className="sm:col-span-2">
-                <span className="mb-1.5 block text-xs font-bold">Era / serie</span>
-                <input value={form.era} onChange={(e) => setForm({ ...form, era: e.target.value })} className="w-full rounded-xl border border-[#eee3eb] px-4 py-3 text-sm" />
-              </label>
-              <label className="sm:col-span-2">
-                <span className="mb-1.5 block text-xs font-bold">Descripción</span>
+                <span className="mb-1.5 block text-xs font-bold">Descripción (opcional)</span>
                 <textarea value={form.descripcion} onChange={(e) => setForm({ ...form, descripcion: e.target.value })} rows={2} className="w-full rounded-xl border border-[#eee3eb] px-4 py-3 text-sm" />
               </label>
 
               <section className="sm:col-span-2 rounded-2xl border border-[#f0e3eb] bg-[#fffafd] p-4 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <div>
-                    <h3 className="font-black text-[#594653]">PCs del Set / Variantes individuales</h3>
-                    <p className="text-[11px] text-[#93818d]">Cada PC puede tener distinto integrante, precio, foto y stock.</p>
+                    <h3 className="font-black text-[#594653]">Variantes / Opciones ({variants.length})</h3>
+                    <p className="text-[11px] text-[#93818d]">Cada opción puede tener su precio, stock y foto individual opcional.</p>
                   </div>
-                  <button type="button" onClick={addVariant} className="rounded-xl bg-[#b34c80] px-4 py-2 text-xs font-bold text-white shrink-0">+ Añadir PC</button>
+                  <button type="button" onClick={addVariant} className="rounded-xl bg-[#b34c80] px-4 py-2 text-xs font-bold text-white shrink-0">+ Añadir variante</button>
                 </div>
                 {variants.map((variant, index) => (
                   <div key={index} className="rounded-xl border border-[#f0e3eb] bg-white p-3 space-y-2">
                     <div className="flex justify-between items-center">
-                      <p className="text-xs font-black text-[#a4567d]">PC / Variante {index + 1}</p>
+                      <p className="text-xs font-black text-[#a4567d]">Opción #{index + 1}</p>
                       <button type="button" onClick={() => removeVariant(index)} className="text-xs font-bold text-rose-500">Eliminar</button>
                     </div>
                     <div className="grid gap-2 sm:grid-cols-2">
-                      <input value={variant.nombre} onChange={(e) => updateVariant(index, 'nombre', e.target.value)} placeholder="Nombre de la PC *" className="rounded-xl border px-3 py-2 text-xs font-bold" />
-                      <input value={variant.integrante} onChange={(e) => updateVariant(index, 'integrante', e.target.value)} placeholder="Integrante (ej: Sunoo...)" className="rounded-xl border px-3 py-2 text-xs" />
-                      <input type="number" min="0" step="0.01" value={variant.precio} onChange={(e) => updateVariant(index, 'precio', e.target.value)} placeholder="Precio ($)" className="rounded-xl border px-3 py-2 text-xs font-bold" />
+                      <input value={variant.nombre} onChange={(e) => updateVariant(index, 'nombre', e.target.value)} placeholder="Nombre de opción / PC *" className="rounded-xl border px-3 py-2 text-xs font-bold" />
+                      <input value={variant.integrante} onChange={(e) => updateVariant(index, 'integrante', e.target.value)} placeholder="Integrante / versión (ej: Sunoo...)" className="rounded-xl border px-3 py-2 text-xs" />
+                      <input type="number" min="0" step="0.01" value={variant.precio} onChange={(e) => updateVariant(index, 'precio', e.target.value)} placeholder="Precio ($ USD)" className="rounded-xl border px-3 py-2 text-xs font-bold" />
                       <input type="number" min="0" step="1" value={variant.stock} onChange={(e) => updateVariant(index, 'stock', e.target.value)} placeholder="Stock" className="rounded-xl border px-3 py-2 text-xs font-bold" />
                     </div>
                     <label className="flex cursor-pointer items-center justify-center rounded-xl border border-dashed border-[#d9a6bf] bg-[#fff7fb] px-3 py-2 text-xs font-semibold text-[#a64d78]">
@@ -1218,31 +1308,12 @@ export default function ShopAdmin() {
                           e.target.value = '';
                         }}
                       />
-                      ♡ Foto de esta PC
+                      ♡ Foto individual opcional (si no, usa la principal)
                     </label>
                     {variant.imagen && <img src={variant.imagen} alt="" className="max-h-24 rounded-xl object-contain" />}
                   </div>
                 ))}
               </section>
-
-              <div className="sm:col-span-2 space-y-2">
-                <span className="block text-xs font-bold">Imagen principal (foto general del set o producto)</span>
-                <label className="flex cursor-pointer items-center justify-center rounded-xl border border-dashed border-[#d9a6bf] bg-[#fff7fb] px-4 py-4 text-sm font-semibold text-[#a64d78]">
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    disabled={saving}
-                    onChange={(e) => {
-                      const f = e.target.files ? e.target.files.item(0) : null;
-                      if (f) uploadCover(f);
-                      e.target.value = '';
-                    }}
-                  />
-                  ♡ Seleccionar foto desde mi dispositivo
-                </label>
-                {form.imagen_producto && <img src={form.imagen_producto} alt="" className="max-h-40 rounded-xl object-contain" />}
-              </div>
             </div>
 
             <div className="mt-6 flex justify-end gap-2">
@@ -1254,7 +1325,8 @@ export default function ShopAdmin() {
           </div>
         </div>
       )}
-          <ShopCompradoresModal
+
+      <ShopCompradoresModal
         producto={productoCompradores}
         onClose={() => setProductoCompradores(null)}
       />
