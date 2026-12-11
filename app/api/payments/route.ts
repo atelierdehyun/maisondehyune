@@ -2,13 +2,97 @@ import { NextResponse } from 'next/server';
 import { db, requireUser, requireAdmin } from '@/lib/firebaseAdmin';
 import type { PaymentRecord } from '@/lib/types';
 
+function toNum(v: unknown): number {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+async function applyAllocationsToClaims(
+  tx: FirebaseFirestore.Transaction,
+  allocations: Array<{ claimId: string; amount: number }>,
+  claimIds: string[],
+  fallbackAmount: number
+) {
+  const targetIds =
+    allocations.length > 0
+      ? allocations.map((a) => String(a.claimId))
+      : claimIds.map((id) => String(id));
+
+  let remainingFallback = fallbackAmount;
+
+  for (const rawId of targetIds) {
+    const specific = allocations.find((a) => String(a.claimId) === rawId);
+    const claimRef = db.collection('claims').doc(rawId);
+    const claimSnap = await tx.get(claimRef);
+
+    if (claimSnap.exists) {
+      const cData = claimSnap.data()!;
+      const total = toNum(cData.totalPrice || 0);
+      const currentPaid = toNum(cData.amountPaid || 0);
+      const pending = Math.max(0, total - currentPaid);
+
+      const applied = specific
+        ? Math.min(toNum(specific.amount || 0), pending)
+        : Math.min(remainingFallback, pending);
+
+      if (!specific) {
+        remainingFallback = Math.max(0, remainingFallback - applied);
+      }
+
+      const newPaid = round2(currentPaid + applied);
+      const newStatus =
+        newPaid >= total - 0.001 ? 'Pagado' : newPaid > 0 ? 'Abonado' : cData.status;
+
+      tx.update(claimRef, { amountPaid: newPaid, status: newStatus });
+      continue;
+    }
+
+    if (rawId.startsWith('shop-')) {
+      const pedidoId = rawId.replace(/^shop-/, '');
+      const pedidoRef = db.collection('pedidos').doc(pedidoId);
+      const pedidoSnap = await tx.get(pedidoRef);
+
+      if (pedidoSnap.exists) {
+        const pData = pedidoSnap.data()!;
+        const total = toNum(pData.totalPrice ?? pData.total ?? pData.precio ?? 0);
+        const currentPaid = toNum(pData.amountPaid ?? pData.abonado ?? 0);
+        const pending = Math.max(0, total - currentPaid);
+
+        const applied = specific
+          ? Math.min(toNum(specific.amount || 0), pending)
+          : Math.min(remainingFallback, pending);
+
+        if (!specific) {
+          remainingFallback = Math.max(0, remainingFallback - applied);
+        }
+
+        const newPaid = round2(currentPaid + applied);
+        const newStatus =
+          newPaid >= total - 0.001 ? 'Pagado' : newPaid > 0 ? 'Abonado' : pData.status;
+
+        tx.update(pedidoRef, {
+          amountPaid: newPaid,
+          abonado: newPaid,
+          status: newStatus,
+        });
+      }
+    }
+  }
+}
+
 export async function POST(request: Request) {
   try {
     const decoded = await requireUser(request);
     const body = await request.json();
 
-    const receiptNumber = String(body.receiptNumber || '').trim().toUpperCase();
-    const payerName = String(body.payerName || '').trim();
+    const useWalletCredit = Boolean(body.useWalletCredit);
+    const requestedCredit = Math.max(0, toNum(body.creditUsed || 0));
+    const rawReceiptNum = String(body.receiptNumber || '').trim().toUpperCase();
+    const rawPayerName = String(body.payerName || '').trim();
     const receiptImage = String(body.receiptImage || '').trim();
     const notes = String(body.notes || '').trim();
     const isInstallment = Boolean(body.isInstallment);
@@ -17,7 +101,7 @@ export async function POST(request: Request) {
     const allocations = rawAllocations
       .map((a: any) => ({
         claimId: String(a.claimId || ''),
-        amount: Number(a.amount || 0),
+        amount: toNum(a.amount || 0),
       }))
       .filter((a: any) => a.claimId && a.amount > 0);
 
@@ -30,31 +114,90 @@ export async function POST(request: Request) {
 
     const amount =
       allocations.length > 0
-        ? Number(allocations.reduce((sum: number, a: any) => sum + a.amount, 0).toFixed(2))
-        : Number(body.amount || 0);
+        ? round2(allocations.reduce((sum: number, a: any) => sum + a.amount, 0))
+        : round2(toNum(body.amount || 0));
 
-    if (!receiptNumber || !payerName || !receiptImage || amount <= 0 || claimIds.length === 0) {
+    if (amount <= 0 || claimIds.length === 0) {
       return NextResponse.json(
-        { error: 'Completa el número de comprobante, titular, foto y selecciona al menos un artículo.' },
+        { error: 'Selecciona al menos un artículo e indica cuánto vas a abonar.' },
         { status: 400 }
       );
     }
 
-    const receiptKey = receiptNumber.replace(/[^A-Z0-9]/g, '_');
-    const receiptRef = db.collection('used_receipts').doc(receiptKey);
     const userRef = db.collection('users').doc(decoded.uid);
     const paymentRef = db.collection('payments').doc();
+    const nowIso = new Date().toISOString();
 
     const payment = await db.runTransaction(async (tx) => {
-      const existingReceipt = await tx.get(receiptRef);
-      if (existingReceipt.exists) {
+      const userSnap = await tx.get(userRef);
+      const userData = userSnap.exists ? (userSnap.data() as Record<string, any>) : {};
+      const currentCredit = Math.max(0, toNum(userData?.creditBalance || 0));
+
+      const creditUsed = useWalletCredit
+        ? round2(Math.min(currentCredit, requestedCredit > 0 ? requestedCredit : amount, amount))
+        : 0;
+      const transferAmount = round2(Math.max(0, amount - creditUsed));
+      const fullyPaidByWallet = transferAmount <= 0.001 && creditUsed > 0;
+
+      if (!fullyPaidByWallet && (!rawReceiptNum || !rawPayerName || !receiptImage)) {
         throw new Error(
-          `El comprobante #${receiptNumber} ya fue registrado anteriormente. No se permiten duplicados.`
+          'Completa el número de comprobante, titular y foto de transferencia por el saldo restante.'
         );
       }
 
-      const userSnap = await tx.get(userRef);
-      const userData = userSnap.exists ? userSnap.data() : {};
+      const receiptNumber =
+        rawReceiptNum || `WALLET-${paymentRef.id.slice(0, 6).toUpperCase()}`;
+      const payerName =
+        rawPayerName || userData?.name || decoded.email || 'Saldo a favor (Billetera)';
+
+      const receiptKey = receiptNumber.replace(/[^A-Z0-9]/g, '_');
+      const receiptRef = db.collection('used_receipts').doc(receiptKey);
+
+      if (rawReceiptNum) {
+        const existingReceipt = await tx.get(receiptRef);
+        if (existingReceipt.exists) {
+          throw new Error(
+            `El comprobante #${receiptNumber} ya fue registrado anteriormente. No se permiten duplicados.`
+          );
+        }
+        tx.set(receiptRef, {
+          receiptNumber,
+          paymentId: paymentRef.id,
+          userId: decoded.uid,
+          createdAt: nowIso,
+        });
+      }
+
+      if (creditUsed > 0) {
+        const nextCredit = round2(Math.max(0, currentCredit - creditUsed));
+        const prevHistory = Array.isArray(userData?.walletHistory) ? userData.walletHistory : [];
+        tx.set(
+          userRef,
+          {
+            creditBalance: nextCredit,
+            walletHistory: [
+              {
+                id: `${Date.now()}_${paymentRef.id}`,
+                type: 'debit_payment',
+                amount: creditUsed,
+                paymentId: paymentRef.id,
+                description: `Saldo a favor reservado en solicitud de pago (${claimIds.length} ítem(s))`,
+                createdAt: nowIso,
+              },
+              ...prevHistory,
+            ],
+          },
+          { merge: true }
+        );
+      }
+
+      const walletNote =
+        creditUsed > 0
+          ? `[Usa $${creditUsed.toFixed(2)} de billetera${
+              transferAmount > 0 ? ` + $${transferAmount.toFixed(2)} transferencia` : ' (100% billetera)'
+            }]`
+          : '';
+      const combinedNotes = [walletNote, notes].filter(Boolean).join(' ');
 
       const record: any = {
         id: paymentRef.id,
@@ -65,22 +208,17 @@ export async function POST(request: Request) {
         claimIds,
         allocations,
         amount,
+        creditUsed,
+        transferAmount,
         isInstallment,
         payerName,
         receiptImage,
-        notes,
+        notes: combinedNotes,
         status: 'Pendiente',
-        createdAt: new Date().toISOString(),
+        createdAt: nowIso,
       };
 
-      tx.set(receiptRef, {
-        receiptNumber,
-        paymentId: paymentRef.id,
-        userId: decoded.uid,
-        createdAt: record.createdAt,
-      });
       tx.set(paymentRef, record);
-
       return record as PaymentRecord;
     });
 
@@ -115,6 +253,35 @@ export async function PATCH(request: Request) {
       }
 
       if (!approve) {
+        const creditUsed = toNum(payData.creditUsed || 0);
+        if (creditUsed > 0 && payData.userId) {
+          const userRef = db.collection('users').doc(String(payData.userId));
+          const userSnap = await tx.get(userRef);
+          if (userSnap.exists) {
+            const uData = userSnap.data() || {};
+            const restoredCredit = round2(toNum(uData.creditBalance || 0) + creditUsed);
+            const prevHistory = Array.isArray(uData.walletHistory) ? uData.walletHistory : [];
+            tx.set(
+              userRef,
+              {
+                creditBalance: restoredCredit,
+                walletHistory: [
+                  {
+                    id: `${Date.now()}_refund_${paymentId}`,
+                    type: 'refund_rejected_payment',
+                    amount: creditUsed,
+                    paymentId,
+                    description: `Devolución de saldo a favor por pago rechazado #${payData.receiptNumber || ''}`,
+                    createdAt: new Date().toISOString(),
+                  },
+                  ...prevHistory,
+                ],
+              },
+              { merge: true }
+            );
+          }
+        }
+
         tx.update(paymentRef, {
           status: 'Rechazado',
           rejectedAt: new Date().toISOString(),
@@ -131,75 +298,16 @@ export async function PATCH(request: Request) {
       )
         ? payData.allocations
         : [];
+      const claimIds: string[] = Array.isArray(payData.claimIds)
+        ? payData.claimIds.map((id: any) => String(id))
+        : [];
 
-      const targetIds =
-        allocations.length > 0
-          ? allocations.map((a) => String(a.claimId))
-          : Array.isArray(payData.claimIds)
-          ? payData.claimIds.map((id: any) => String(id))
-          : [];
-
-      let remainingFallback = Number(payData.amount || 0);
-
-      for (const rawId of targetIds) {
-        const specific = allocations.find((a) => String(a.claimId) === rawId);
-
-        const claimRef = db.collection('claims').doc(rawId);
-        const claimSnap = await tx.get(claimRef);
-
-        if (claimSnap.exists) {
-          const cData = claimSnap.data()!;
-          const total = Number(cData.totalPrice || 0);
-          const currentPaid = Number(cData.amountPaid || 0);
-          const pending = Math.max(0, total - currentPaid);
-
-          const applied = specific
-            ? Math.min(Number(specific.amount || 0), pending)
-            : Math.min(remainingFallback, pending);
-
-          if (!specific) {
-            remainingFallback = Math.max(0, remainingFallback - applied);
-          }
-
-          const newPaid = Number((currentPaid + applied).toFixed(2));
-          const newStatus =
-            newPaid >= total ? 'Pagado' : newPaid > 0 ? 'Abonado' : cData.status;
-
-          tx.update(claimRef, { amountPaid: newPaid, status: newStatus });
-          continue;
-        }
-
-        if (rawId.startsWith('shop-')) {
-          const pedidoId = rawId.replace(/^shop-/, '');
-          const pedidoRef = db.collection('pedidos').doc(pedidoId);
-          const pedidoSnap = await tx.get(pedidoRef);
-
-          if (pedidoSnap.exists) {
-            const pData = pedidoSnap.data()!;
-            const total = Number(pData.totalPrice ?? pData.total ?? pData.precio ?? 0);
-            const currentPaid = Number(pData.amountPaid ?? pData.abonado ?? 0);
-            const pending = Math.max(0, total - currentPaid);
-
-            const applied = specific
-              ? Math.min(Number(specific.amount || 0), pending)
-              : Math.min(remainingFallback, pending);
-
-            if (!specific) {
-              remainingFallback = Math.max(0, remainingFallback - applied);
-            }
-
-            const newPaid = Number((currentPaid + applied).toFixed(2));
-            const newStatus =
-              newPaid >= total ? 'Pagado' : newPaid > 0 ? 'Abonado' : pData.status;
-
-            tx.update(pedidoRef, {
-              amountPaid: newPaid,
-              abonado: newPaid,
-              status: newStatus,
-            });
-          }
-        }
-      }
+      await applyAllocationsToClaims(
+        tx,
+        allocations,
+        claimIds,
+        toNum(payData.amount || 0)
+      );
 
       tx.update(paymentRef, {
         status: 'Aprobado',
@@ -262,7 +370,7 @@ export async function DELETE(request: Request) {
             ? payData.claimIds.map((id: any) => String(id))
             : [];
 
-        let remainingFallback = Number(payData.amount || 0);
+        let remainingFallback = toNum(payData.amount || 0);
 
         for (const rawId of targetIds) {
           const claimRef = db.collection('claims').doc(rawId);
@@ -271,28 +379,32 @@ export async function DELETE(request: Request) {
 
           const cData = claimSnap.data()!;
           const specific = allocations.find((a) => String(a.claimId) === rawId);
-          const currentPaid = Number(cData.amountPaid || 0);
+          const currentPaid = toNum(cData.amountPaid || 0);
           const revertAmount = specific
-            ? Math.min(Number(specific.amount || 0), currentPaid)
+            ? Math.min(toNum(specific.amount || 0), currentPaid)
             : Math.min(remainingFallback, currentPaid);
 
           if (!specific) {
             remainingFallback = Math.max(0, remainingFallback - revertAmount);
           }
 
-          const newPaid = Math.max(
-            0,
-            Number((currentPaid - revertAmount).toFixed(2))
-          );
-          const total = Number(cData.totalPrice || 0);
+          const newPaid = Math.max(0, round2(currentPaid - revertAmount));
+          const total = toNum(cData.totalPrice || 0);
           const newStatus =
-            newPaid >= total
-              ? 'Pagado'
-              : newPaid > 0
-              ? 'Abonado'
-              : 'Pendiente';
+            newPaid >= total - 0.001 ? 'Pagado' : newPaid > 0 ? 'Abonado' : 'Pendiente';
 
           tx.update(claimRef, { amountPaid: newPaid, status: newStatus });
+        }
+      }
+
+      const creditUsed = toNum(payData.creditUsed || 0);
+      if (creditUsed > 0 && payData.userId && payData.status !== 'Rechazado') {
+        const userRef = db.collection('users').doc(String(payData.userId));
+        const userSnap = await tx.get(userRef);
+        if (userSnap.exists) {
+          const uData = userSnap.data() || {};
+          const restoredCredit = round2(toNum(uData.creditBalance || 0) + creditUsed);
+          tx.set(userRef, { creditBalance: restoredCredit }, { merge: true });
         }
       }
 
