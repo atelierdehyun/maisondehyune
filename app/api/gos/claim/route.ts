@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { db, requireUser } from '@/lib/firebaseAdmin';
-import type { ClaimRecord, GroupOrder, JoinerProfile } from '@/lib/types';
+import type { ClaimPaymentStages, ClaimRecord, GroupOrder, JoinerProfile } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,6 +31,41 @@ function idCandidates(value: string): Array<string | number> {
 function money(value: unknown): number {
   const parsed = Number(value || 0);
   return Number.isFinite(parsed) ? Math.round(parsed * 100) / 100 : 0;
+}
+
+function buildInitialClaimStages(go: GroupOrder, basePrice: number): ClaimPaymentStages | undefined {
+  const ps = go.paymentStages;
+  if (!ps) return undefined;
+
+  const s1Amount = money(basePrice);
+  const s2Enabled = Boolean(ps.stage2?.enabled);
+  const s2Amount = s2Enabled ? money(ps.stage2?.amountPerItem ?? 0) : 0;
+  const s3Enabled = Boolean(ps.stage3?.enabled);
+  const s3Amount = s3Enabled ? money(ps.stage3?.amountPerItem ?? 0) : 0;
+
+  return {
+    stage1: {
+      enabled: true,
+      label: String(ps.stage1?.label || 'P1 - Inicial').trim(),
+      amount: s1Amount,
+      paid: 0,
+      status: s1Amount > 0 ? 'Pendiente de pago' : 'Pagado completo',
+    },
+    stage2: {
+      enabled: s2Enabled,
+      label: String(ps.stage2?.label || 'P2 - Traída y Fees/Impuestos').trim(),
+      amount: s2Amount,
+      paid: 0,
+      status: s2Enabled ? 'Pendiente de pago' : 'No habilitado',
+    },
+    stage3: {
+      enabled: s3Enabled,
+      label: String(ps.stage3?.label || 'P3 - Ruta EE. UU. -> Ecuador').trim(),
+      amount: s3Amount,
+      paid: 0,
+      status: s3Enabled ? 'Pendiente de pago' : 'No habilitado',
+    },
+  };
 }
 
 export async function POST(request: Request) {
@@ -79,6 +114,16 @@ export async function POST(request: Request) {
         updatedItems[idx] = { ...variant, stock: available - 1 };
         tx.update(newGoRef, { items: updatedItems });
 
+        const unitPrice = money(variant.price);
+        const paymentStages = buildInitialClaimStages(go, unitPrice);
+        const stagesTotal = paymentStages
+          ? money(
+              paymentStages.stage1.amount +
+                paymentStages.stage2.amount +
+                paymentStages.stage3.amount
+            )
+          : unitPrice;
+
         const newClaim: ClaimRecord = {
           id: claimRef.id,
           userId: decoded.uid,
@@ -90,8 +135,9 @@ export async function POST(request: Request) {
           itemId: variant.id,
           itemTitle: `${String(go.title || (go as any).titulo || 'Group Order')} — ${variant.label}`,
           itemImage: variant.image || go.coverImage || (go as any).cover_image || '',
-          totalPrice: money(variant.price),
+          totalPrice: stagesTotal,
           amountPaid: 0,
+          ...(paymentStages ? { paymentStages } : {}),
           status: 'Pendiente de pago',
           createdAt: new Date().toISOString(),
         };
@@ -103,8 +149,6 @@ export async function POST(request: Request) {
     }
 
     // Sistema histórico: gos + productos + seguimiento_claims.
-    // Los IDs de variantes históricas creadas por GET tienen el formato
-    // "<firestoreProductDocId>_<índice de slot>".
     const separator = variantId.lastIndexOf('_');
     const hasSlotIndex = separator > 0 && /^\d+$/.test(variantId.slice(separator + 1));
     const productDocId = hasSlotIndex ? variantId.slice(0, separator) : variantId;
@@ -148,7 +192,6 @@ export async function POST(request: Request) {
         if (!slot) throw new Error('VARIANT_NOT_FOUND');
         available = Number(stockSlots[slot] || 0);
       } else {
-        // Productos históricos sin variantes por integrante tienen una única opción.
         slot = String(product.nombre_producto || 'General').trim() || 'General';
         available = Number(product.cantidad_disponible ?? 0);
       }
@@ -199,9 +242,6 @@ export async function POST(request: Request) {
       currentUsers[email] = nextQuantity;
       claims[slot] = currentUsers;
 
-      // En el modelo histórico stock_slots representa el stock TOTAL, no el
-      // disponible. El disponible se calcula como stock total menos claims.
-      // No reducimos stock_slots para no descontar dos veces en el panel admin.
       const remainingStock = remainingBeforeClaim - 1;
       const now = new Date().toISOString();
 
