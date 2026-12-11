@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
-import { db, requireUser, requireAdmin } from '@/lib/firebaseAdmin';
-import type { ClaimRecord, JoinerProfile } from '@/lib/types';
+import { db, requireAdmin } from '@/lib/firebaseAdmin';
 
 export const dynamic = 'force-dynamic';
 
@@ -9,195 +8,200 @@ function asNumber(value: unknown, fallback = 0): number {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
+function getOptionLabel(raw: any): string {
+  if (typeof raw === 'string') return raw.trim();
+  return String(
+    raw?.label ||
+      raw?.name ||
+      raw?.nombre ||
+      raw?.option ||
+      raw?.opcion ||
+      raw?.title ||
+      raw?.member ||
+      ''
+  ).trim();
+}
+
 export async function POST(request: Request) {
   try {
+    await requireAdmin(request);
+
     const body = await request.json();
-    const itemId = String(body.itemId || '').trim();
-    const fairMode = body.fairMode === true;
-    const fairBuyerName = String(body.fairBuyerName || '').trim();
-    const requestedOption = String(
-      body.selectedOption || body.option || body.member || ''
-    ).trim();
-    const requestedQty = Math.max(1, Math.floor(asNumber(body.quantity, 1)));
+    const claimId = String(body.claimId || body.id || '').trim();
+    const restoreStock = body.restoreStock === true;
+    const zeroVariant = body.zeroVariant === true;
 
-    if (!itemId) {
-      return NextResponse.json({ error: 'Ítem no especificado.' }, { status: 400 });
-    }
-    if (fairMode && !fairBuyerName) {
-      return NextResponse.json(
-        { error: 'Escribe el nombre del cliente de feria.' },
-        { status: 400 }
-      );
+    if (!claimId) {
+      return NextResponse.json({ error: 'ID de claim no especificado.' }, { status: 400 });
     }
 
-    let buyerUid = 'FAIR_SALE';
-    let buyerCode = 'FERIA';
-    let buyerName = fairBuyerName || 'Cliente Feria';
-    let buyerEmail = '';
+    const claimRef = db.collection('claims').doc(claimId);
 
-    if (fairMode) {
-      await requireAdmin(request);
-    } else {
-      const decoded = await requireUser(request);
-      const userSnap = await db.collection('users').doc(decoded.uid).get();
-      if (!userSnap.exists) {
-        return NextResponse.json(
-          { error: 'Completa tu perfil de Joiner primero.' },
-          { status: 404 }
-        );
+    const outcome = await db.runTransaction(async (tx) => {
+      const claimSnap = await tx.get(claimRef);
+      if (!claimSnap.exists) {
+        throw new Error('CLAIM_NOT_FOUND');
       }
-      const profile = userSnap.data() as JoinerProfile;
-      buyerUid = decoded.uid;
-      buyerCode = String(profile.joinerCode || 'HYU');
-      buyerName = String(profile.name || decoded.email || 'Joiner');
-      buyerEmail = String(profile.email || decoded.email || '').trim().toLowerCase();
-    }
 
-    const claimRef = db.collection('claims').doc();
+      const claimData = claimSnap.data() || {};
+      const qty = Math.max(1, Math.floor(asNumber(claimData.quantity, 1)));
+      const itemId = String(claimData.itemId || body.itemId || '').trim();
+      const preferredCollection = String(claimData.itemCollection || '').trim();
+      const preferredDocId = String(claimData.itemDocId || '').trim();
+      const variantName = String(
+        claimData.variantName || claimData.option || claimData.member || ''
+      ).trim();
+      const variantIndexHint = asNumber(claimData.variantIndex, -1);
 
-    const result = await db.runTransaction(async (tx) => {
       let productRef: FirebaseFirestore.DocumentReference | null = null;
       let product: Record<string, any> | null = null;
       let source: 'shop_items' | 'tienda_productos' | 'productos' | null = null;
 
-      for (const collectionName of ['shop_items', 'tienda_productos', 'productos'] as const) {
-        const directRef = db.collection(collectionName).doc(itemId);
-        const directSnap = await tx.get(directRef);
+      const collectionsToCheck: Array<'shop_items' | 'tienda_productos' | 'productos'> = [
+        'shop_items',
+        'tienda_productos',
+        'productos',
+      ];
+      if (
+        preferredCollection === 'shop_items' ||
+        preferredCollection === 'tienda_productos' ||
+        preferredCollection === 'productos'
+      ) {
+        collectionsToCheck.unshift(preferredCollection);
+      }
 
-        if (directSnap.exists) {
-          const candidate = directSnap.data() || {};
-          const isShopProduct =
-            collectionName !== 'productos' ||
-            candidate.isShop === true ||
-            candidate.is_shop === true ||
-            !candidate.go_id;
-          if (isShopProduct) {
-            productRef = directSnap.ref;
-            product = candidate;
+      const uniqueCollections = Array.from(new Set(collectionsToCheck));
+
+      for (const collectionName of uniqueCollections) {
+        const docIdsToTry = Array.from(
+          new Set([preferredDocId, itemId].filter(Boolean))
+        );
+
+        for (const docIdCandidate of docIdsToTry) {
+          const snap = await tx.get(db.collection(collectionName).doc(docIdCandidate));
+          if (snap.exists) {
+            productRef = snap.ref;
+            product = snap.data() || {};
             source = collectionName;
             break;
           }
         }
+        if (productRef) break;
 
-        const idCandidates: Array<string | number> = [itemId];
-        const numericId = Number(itemId);
-        if (itemId && Number.isFinite(numericId) && String(numericId) !== itemId) {
-          idCandidates.push(numericId);
+        if (itemId) {
+          const idCandidates: Array<string | number> = [itemId];
+          const numId = Number(itemId);
+          if (Number.isFinite(numId) && String(numId) !== itemId) {
+            idCandidates.push(numId);
+          }
+
+          for (const candidateId of idCandidates) {
+            const qSnap = await tx.get(
+              db.collection(collectionName).where('id', '==', candidateId).limit(1)
+            );
+            if (!qSnap.empty) {
+              const found = qSnap.docs[0];
+              productRef = found.ref;
+              product = found.data() || {};
+              source = collectionName;
+              break;
+            }
+          }
         }
-
-        for (const candidateId of idCandidates) {
-          const querySnap = await tx.get(
-            db.collection(collectionName).where('id', '==', candidateId).limit(1)
-          );
-          if (querySnap.empty) continue;
-
-          const found = querySnap.docs[0];
-          const candidate = found.data() || {};
-          const isShopProduct =
-            collectionName !== 'productos' ||
-            candidate.isShop === true ||
-            candidate.is_shop === true ||
-            !candidate.go_id;
-          if (!isShopProduct) continue;
-
-          productRef = found.ref;
-          product = candidate;
-          source = collectionName;
-          break;
-        }
-
         if (productRef) break;
       }
 
-      if (!productRef || !product || !source) throw new Error('NOT_FOUND');
+      if (productRef && product && source) {
+        const stockField =
+          source === 'shop_items' && product.stock !== undefined
+            ? 'stock'
+            : product.cantidad_disponible !== undefined
+            ? 'cantidad_disponible'
+            : 'stock';
+        const currentStock = Math.max(0, asNumber(product[stockField], 0));
+        const now = new Date().toISOString();
 
-      const stockField =
-        source === 'shop_items' && product.stock !== undefined
-          ? 'stock'
-          : product.cantidad_disponible !== undefined
-          ? 'cantidad_disponible'
-          : 'stock';
-      const currentStock = asNumber(product[stockField]);
-      if (currentStock <= 0) throw new Error('OUT_OF_STOCK');
-      if (requestedQty > currentStock) throw new Error('INSUFFICIENT_STOCK');
+        const variantsField = Array.isArray(product.variantes)
+          ? 'variantes'
+          : Array.isArray(product.variants)
+          ? 'variants'
+          : Array.isArray(product.options)
+          ? 'options'
+          : null;
 
-      const price = asNumber(product.price ?? product.precio, -1);
-      if (price < 0) throw new Error('INVALID_PRICE');
+        const productUpdate: Record<string, any> = {
+          updated_at: now,
+        };
 
-      const group = String(
-        product.group || product.grupo || product.group_name || 'K-POP'
-      ).trim();
-      const title = String(product.title || product.nombre_producto || 'Producto').trim();
-      const defaultMember = String(product.member || product.integrante || '').trim();
-      const chosenOption = requestedOption || defaultMember || title;
-      const image = String(
-        product.image || product.imagen_producto || product.imagen_url || ''
-      ).trim();
-      const stableItemId = String(product.id ?? productRef.id);
-      const now = new Date().toISOString();
-      const totalOrderPrice = Math.round(price * requestedQty * 100) / 100;
+        if (restoreStock) {
+          productUpdate[stockField] = currentStock + qty;
+        }
 
-      const newClaim: ClaimRecord & Record<string, any> = {
-        id: claimRef.id,
-        userId: buyerUid,
-        uid: buyerUid,
-        email: buyerEmail,
-        userEmail: buyerEmail,
-        joinerCode: buyerCode,
-        joinerName: buyerName,
-        source: 'shop',
-        itemId: stableItemId,
-        member: chosenOption,
-        option: chosenOption,
-        quantity: requestedQty,
-        itemTitle:
-          requestedQty > 1
-            ? `${group} — ${title} (${chosenOption}) x${requestedQty}`
-            : `${group} — ${title} (${chosenOption})`,
-        itemImage: image,
-        totalPrice: totalOrderPrice,
-        amountPaid: fairMode ? totalOrderPrice : 0,
-        status: fairMode ? 'Enviado' : 'Pendiente de pago',
-        createdAt: now,
-      };
+        if (variantsField && Array.isArray(product[variantsField])) {
+          const list = [...product[variantsField]];
+          let idx =
+            variantIndexHint >= 0 && variantIndexHint < list.length
+              ? variantIndexHint
+              : -1;
 
-      tx.update(productRef, {
-        [stockField]: currentStock - requestedQty,
-        updated_at: now,
-      });
-      tx.create(claimRef, newClaim);
+          if (idx < 0 && variantName) {
+            idx = list.findIndex(
+              (v) => getOptionLabel(v).toLowerCase() === variantName.toLowerCase()
+            );
+          }
+
+          if (idx >= 0 && typeof list[idx] === 'object' && list[idx] !== null) {
+            const vObj = { ...list[idx] };
+            const currentVarStock = Math.max(
+              0,
+              asNumber(vObj.stock ?? vObj.cantidad_disponible, 0)
+            );
+
+            let nextVarStock = currentVarStock;
+            if (restoreStock) {
+              nextVarStock = currentVarStock + qty;
+            } else if (zeroVariant) {
+              nextVarStock = 0;
+            }
+
+            if ('stock' in vObj || !('cantidad_disponible' in vObj)) {
+              vObj.stock = nextVarStock;
+            }
+            if ('cantidad_disponible' in vObj) {
+              vObj.cantidad_disponible = nextVarStock;
+            }
+            list[idx] = vObj;
+            productUpdate[variantsField] = list;
+          }
+        }
+
+        tx.update(productRef, productUpdate);
+      }
+
+      tx.delete(claimRef);
 
       return {
-        claimId: claimRef.id,
-        remainingStock: currentStock - requestedQty,
-        itemTitle: newClaim.itemTitle,
+        claimId,
+        restoreStock,
+        zeroVariant,
       };
     });
 
-    return NextResponse.json({ ok: true, ...result }, { status: 201 });
+    return NextResponse.json({ ok: true, ...outcome }, { status: 200 });
   } catch (err: any) {
     const code = String(err?.message || '');
-    const errors: Record<string, { message: string; status: number }> = {
-      UNAUTHORIZED: { message: 'Inicia sesión para reclamar este producto.', status: 401 },
-      FORBIDDEN: { message: 'No tienes permiso para realizar esta acción.', status: 403 },
-      NOT_FOUND: {
-        message: 'No encontramos este producto. Actualiza la tienda e inténtalo otra vez.',
-        status: 404,
-      },
-      OUT_OF_STOCK: { message: 'Este producto acaba de agotarse.', status: 409 },
-      INSUFFICIENT_STOCK: {
-        message: 'No hay suficiente stock disponible para la cantidad solicitada.',
-        status: 409,
-      },
-      INVALID_PRICE: {
-        message: 'El precio de este producto necesita revisión administrativa.',
-        status: 409,
-      },
-    };
-    const mapped = errors[code];
+    if (code === 'UNAUTHORIZED') {
+      return NextResponse.json({ error: 'Inicia sesión como administrador.' }, { status: 401 });
+    }
+    if (code === 'FORBIDDEN') {
+      return NextResponse.json({ error: 'Solo el administrador puede cancelar claims.' }, { status: 403 });
+    }
+    if (code === 'CLAIM_NOT_FOUND') {
+      return NextResponse.json({ error: 'El claim ya no existe.' }, { status: 404 });
+    }
     return NextResponse.json(
-      { error: mapped?.message || 'No se pudo procesar el reclamo. Inténtalo nuevamente.' },
-      { status: mapped?.status || 500 }
+      { error: err?.message || 'No se pudo cancelar el claim.' },
+      { status: 500 }
     );
   }
 }
