@@ -33,6 +33,10 @@ export async function POST(request: Request) {
       body.selectedOption || body.option || body.member || ''
     ).trim();
     const requestedQty = Math.max(1, Math.floor(asNumber(body.quantity, 1)));
+    const overrideUnitPrice =
+      body.unitPrice !== undefined && body.unitPrice !== null
+        ? asNumber(body.unitPrice, -1)
+        : -1;
 
     if (!itemId) {
       return NextResponse.json({ error: 'Ítem no especificado.' }, { status: 400 });
@@ -155,7 +159,7 @@ export async function POST(request: Request) {
       let matchedVariant: Record<string, any> | null = null;
 
       if (rawVariants.length > 0 && chosenOption) {
-        const targetNorm = chosenOption.toLowerCase();
+        const targetNorm = chosenOption.replace(/^\[[^\]]+\]\s*/, '').toLowerCase();
         matchedVariantIndex = rawVariants.findIndex(
           (v) => getOptionLabel(v).toLowerCase() === targetNorm
         );
@@ -171,7 +175,9 @@ export async function POST(request: Request) {
       }
 
       const rawUnitPrice =
-        matchedVariant && matchedVariant.precio !== undefined
+        overrideUnitPrice >= 0
+          ? overrideUnitPrice
+          : matchedVariant && matchedVariant.precio !== undefined
           ? matchedVariant.precio
           : matchedVariant && matchedVariant.price !== undefined
           ? matchedVariant.price
@@ -192,8 +198,16 @@ export async function POST(request: Request) {
       const now = new Date().toISOString();
       const totalOrderPrice = Math.round(price * requestedQty * 100) / 100;
 
+      const currentFeriaStock = Math.max(
+        0,
+        asNumber(product.stock_feria ?? product.feria_stock, 0)
+      );
+
       const productUpdate: Record<string, any> = {
         [stockField]: Math.max(0, currentStock - requestedQty),
+        ...(fairMode && product.stock_feria !== undefined
+          ? { stock_feria: Math.max(0, currentFeriaStock - requestedQty) }
+          : {}),
         updated_at: now,
       };
 
@@ -209,6 +223,13 @@ export async function POST(request: Request) {
         if ('cantidad_disponible' in matchedVariant) {
           matchedVariant.cantidad_disponible = nextVarStock;
         }
+        if (fairMode && matchedVariant.stock_feria !== undefined) {
+          const currentVarFeria = Math.max(
+            0,
+            asNumber(matchedVariant.stock_feria, 0)
+          );
+          matchedVariant.stock_feria = Math.max(0, currentVarFeria - requestedQty);
+        }
         rawVariants[matchedVariantIndex] = matchedVariant;
         productUpdate[variantsField] = rawVariants;
       }
@@ -221,7 +242,7 @@ export async function POST(request: Request) {
         userEmail: buyerEmail,
         joinerCode: buyerCode,
         joinerName: buyerName,
-        source: 'shop',
+        source: fairMode ? 'feria' : 'shop',
         itemId: stableItemId,
         itemDocId: productRef.id,
         itemCollection: source,
