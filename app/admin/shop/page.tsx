@@ -79,6 +79,16 @@ const emptyForm: ProductForm = {
   es_set: true,
 };
 
+function normalizarTexto(raw?: string | null): string {
+  return String(raw || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function normalizarGrupoTexto(raw?: string | null): string {
   const limpio = String(raw || '').trim();
   if (!limpio) return '';
@@ -138,6 +148,29 @@ function extraerOpcionYCantidad(ped: any): { opcion: string; cantidad: number } 
   return { opcion, cantidad };
 }
 
+function pedidoCoincideConProducto(ped: any, item: ShopProduct): boolean {
+  const itemId = String(item.id ?? '').trim();
+  const pedItemId = String(ped?.itemId ?? ped?.productId ?? ped?.producto_id ?? '').trim();
+  if (itemId && pedItemId && itemId === pedItemId) return true;
+
+  const prodNorm = normalizarTexto(item.nombre_producto);
+  if (!prodNorm) return false;
+
+  const rawProd = String(ped?.producto_nombre || '').replace(/^\d+x\s*/i, '');
+  const baseSinCorchetes = rawProd.split('[')[0]?.trim() || rawProd;
+  const baseNorm = normalizarTexto(baseSinCorchetes);
+  const fullNorm = normalizarTexto(rawProd);
+
+  if (baseNorm === prodNorm || fullNorm === prodNorm) return true;
+  if (prodNorm.length >= 4 && (baseNorm.includes(prodNorm) || fullNorm.includes(prodNorm))) {
+    return true;
+  }
+  if (baseNorm.length >= 4 && prodNorm.includes(baseNorm)) {
+    return true;
+  }
+  return false;
+}
+
 export default function ShopAdmin() {
   const [productoCompradores, setProductoCompradores] = useState<any | null>(null);
   const [vistaShop, setVistaShop] = useState<'catalogo' | 'pedidos'>('catalogo');
@@ -176,8 +209,10 @@ export default function ShopAdmin() {
   const [groupFilter, setGroupFilter] = useState('TODOS');
   const [stockFilter, setStockFilter] = useState('TODOS');
   const [showForm, setShowForm] = useState(false);
-  const [modalTab, setModalTab] = useState<'general' | 'variantes' | 'pedidos'>('general');
+  const [modalTab, setModalTab] = useState<'general' | 'variantes' | 'inventario' | 'pedidos'>('general');
   const [modalOrderSearch, setModalOrderSearch] = useState('');
+  const [selectedOrderIds, setSelectedOrderIds] = useState<string[]>([]);
+  const [ajusteStockManual, setAjusteStockManual] = useState('1');
   const [nuevoIdolInput, setNuevoIdolInput] = useState<Record<number, string>>({});
   const [mostrarInputUrlGeneral, setMostrarInputUrlGeneral] = useState(false);
   const [urlGeneralTemporal, setUrlGeneralTemporal] = useState('');
@@ -227,7 +262,14 @@ export default function ShopAdmin() {
 
       const jPeds = await resPeds.json().catch(() => ({}));
       const listaPeds = Array.isArray(jPeds.data) ? jPeds.data : [];
-      setPedidosShop(listaPeds.filter((p: any) => String(p.tipo_servicio || '').toUpperCase() === 'SHOP'));
+      setPedidosShop(
+        listaPeds.filter((p: any) => {
+          const tipo = String(p?.tipo_servicio || '').toUpperCase().trim();
+          if (tipo === 'SHOP') return true;
+          if (tipo === 'GO' || p?.go_id) return false;
+          return Boolean(p?.producto_nombre || p?.itemId || p?.productId);
+        })
+      );
 
       const jPerfiles = await resPerfiles.json().catch(() => ({}));
       setPerfilesJoiners(Array.isArray(jPerfiles.data) ? jPerfiles.data : []);
@@ -276,19 +318,19 @@ export default function ShopAdmin() {
   const obtenerMetaShop = useCallback(
     (ped: any) => {
       const rawProd = String(ped.producto_nombre || '').replace(/^\d+x\s*/i, '');
-      const baseNom = rawProd.split('[').at(0)?.split('(').at(0)?.trim().toLowerCase() || '';
+      const baseNom = normalizarTexto(rawProd.split('[')[0]?.split('(')[0] || '');
       const matchVar = rawProd.match(/\[([^\]]+)\]/);
-      const varNom = matchVar ? String(matchVar.at(1) || '').trim().toLowerCase() : '';
+      const varNom = matchVar ? normalizarTexto(matchVar[1]) : '';
 
       const prodCat =
-        items.find((it) => String(it.nombre_producto || '').trim().toLowerCase() === baseNom) ||
+        items.find((it) => pedidoCoincideConProducto(ped, it)) ||
         items.find((it) => {
-          const n = String(it.nombre_producto || '').trim().toLowerCase();
+          const n = normalizarTexto(it.nombre_producto);
           return n && baseNom && (n.includes(baseNom) || baseNom.includes(n));
         });
 
       const varCat = prodCat?.variantes?.find(
-        (v) => String(v.nombre || '').trim().toLowerCase() === varNom
+        (v) => normalizarTexto(v.nombre) === varNom
       );
 
       const fotoDirecta = ped.imagen_producto ? String(ped.imagen_producto).trim() : '';
@@ -300,7 +342,7 @@ export default function ShopAdmin() {
 
       return {
         foto,
-        nombreBase: prodCat?.nombre_producto || (rawProd.split('[').at(0)?.trim() || 'Artículo Shop'),
+        nombreBase: prodCat?.nombre_producto || (rawProd.split('[')[0]?.trim() || 'Artículo Shop'),
         integrante: varCat?.integrante || prodCat?.integrante || '',
         era: prodCat?.era || '',
         version: varCat?.nombre || prodCat?.tipo_pc || ped.detalles || '',
@@ -494,13 +536,17 @@ export default function ShopAdmin() {
     setEditing(null);
     setForm(emptyForm);
     setVariants([]);
+    setSelectedOrderIds([]);
     setModalTab('general');
     setShowForm(true);
     setError('');
     setNotice('');
   };
 
-  const openEdit = (item: ShopProduct, tabInicial: 'general' | 'variantes' | 'pedidos' = 'general') => {
+  const openEdit = (
+    item: ShopProduct,
+    tabInicial: 'general' | 'variantes' | 'inventario' | 'pedidos' = 'general'
+  ) => {
     const tieneVars = Array.isArray(item.variantes) && item.variantes.length > 0;
     setEditing(item);
     setForm({
@@ -530,6 +576,7 @@ export default function ShopAdmin() {
         imagen: variant.imagen || '',
       }))
     );
+    setSelectedOrderIds([]);
     setModalTab(tabInicial);
     setShowForm(true);
     setError('');
@@ -844,7 +891,7 @@ export default function ShopAdmin() {
       if (devolverStock) {
         const cantDevuelta = cantidad;
         const rawProd = String(ped.producto_nombre || '').replace(/^\d+x\s*/i, '');
-        const baseNom = rawProd.split('[').at(0)?.split('(').at(0)?.trim().toLowerCase() || '';
+        const baseNom = rawProd.split('[')[0]?.split('(')[0]?.trim().toLowerCase() || '';
         const varNom = opcion.trim().toLowerCase();
 
         const prodCat = items.find((it) => String(it.nombre_producto || '').trim().toLowerCase() === baseNom);
@@ -886,6 +933,70 @@ export default function ShopAdmin() {
     }
   };
 
+  const devolverStockManualEnEditor = async (delta: number) => {
+    if (!editing) return;
+    setSaving(true);
+    setError('');
+    setNotice('');
+    try {
+      const token = await getToken();
+      const currentTotal = Number(form.cantidad_disponible || 0);
+      const nextTotal = Math.max(0, currentTotal + delta);
+
+      const nextVariants =
+        variants.length > 0
+          ? variants.map((v, idx) => {
+              if (idx !== 0) return v;
+              return { ...v, stock: String(Math.max(0, Number(v.stock || 0) + delta)) };
+            })
+          : [];
+
+      const finalStock =
+        nextVariants.length > 0
+          ? nextVariants.reduce((sum, v) => sum + Math.max(0, Number(v.stock || 0)), 0)
+          : nextTotal;
+
+      const res = await fetch('/api/data/tienda_productos', {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          filters: [['id', editing.id]],
+          values: {
+            cantidad_disponible: finalStock,
+            estado_pago: finalStock > 0 ? 'INSTOCK' : 'SOLD OUT',
+            ...(nextVariants.length > 0
+              ? {
+                  variantes: nextVariants.map((v) => ({
+                    nombre: v.nombre.trim(),
+                    integrante: v.integrante.trim() || null,
+                    precio: Number(v.precio || 0),
+                    stock: Number(v.stock || 0),
+                    stock_feria: Number(v.stock_feria || 0),
+                    codigo_feria: v.codigo_feria.trim() || null,
+                    imagen: v.imagen.trim() || null,
+                  })),
+                }
+              : {}),
+          },
+        }),
+      });
+      if (!res.ok) throw new Error('No se pudo actualizar el stock.');
+
+      setForm((prev) => ({ ...prev, cantidad_disponible: String(finalStock) }));
+      if (nextVariants.length > 0) setVariants(nextVariants);
+      setNotice(
+        delta >= 0
+          ? `✅ Stock devuelto (+${delta}). Nuevo stock total: ${finalStock}.`
+          : `✅ Stock ajustado (${delta}). Nuevo stock total: ${finalStock}.`
+      );
+      await load();
+    } catch (err: any) {
+      setError(err?.message || 'Error al ajustar stock.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const verComprobanteShop = async (proofId: string) => {
     try {
       const token = await getToken();
@@ -922,11 +1033,9 @@ export default function ShopAdmin() {
 
   const pedidosActivosShop = pedidosShop.filter((ped) => ped.estado_confirmacion !== 'Cancelado');
   const productosConPedidos = new Set(
-    pedidosActivosShop
-      .map((ped) => {
-        const raw = String(ped.producto_nombre || '').replace(/^\d+x\s*/i, '');
-        return raw.split('[')[0]?.split('(')[0]?.trim().toLowerCase() || '';
-      })
+    items
+      .filter((item) => pedidosActivosShop.some((ped) => pedidoCoincideConProducto(ped, item)))
+      .map((item) => normalizarTexto(item.nombre_producto))
       .filter(Boolean)
   ).size;
   const pedidosPagadosShop = pedidosActivosShop.filter((ped) => ped.estado_pago === 'Pagado').length;
@@ -935,15 +1044,9 @@ export default function ShopAdmin() {
   );
 
   const pedidosDelProductoEnModal = useMemo(() => {
-    if (!editing?.nombre_producto) return [];
-    const nomBase = String(editing.nombre_producto).trim().toLowerCase();
+    if (!editing) return [];
     return pedidosActivosShop.filter((ped) => {
-      const rawP = String(ped.producto_nombre || '').replace(/^\d+x\s*/i, '');
-      const baseP = rawP.split('[')[0]?.split('(')[0]?.trim().toLowerCase() || '';
-      const match =
-        baseP === nomBase ||
-        (nomBase && baseP && (baseP.includes(nomBase) || nomBase.includes(baseP)));
-      if (!match) return false;
+      if (!pedidoCoincideConProducto(ped, editing)) return false;
       const q = modalOrderSearch.trim().toLowerCase();
       if (!q) return true;
       const cli = resolverInfoCliente(ped);
@@ -956,6 +1059,17 @@ export default function ShopAdmin() {
       );
     });
   }, [editing, pedidosActivosShop, modalOrderSearch, resolverInfoCliente]);
+
+  const pedidosSeleccionadosEnModal = useMemo(
+    () => pedidosDelProductoEnModal.filter((p) => selectedOrderIds.includes(String(p.id))),
+    [pedidosDelProductoEnModal, selectedOrderIds]
+  );
+
+  const toggleSelectOrder = (id: string) => {
+    setSelectedOrderIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
 
   return (
     <main className="min-h-screen bg-[#fff9fc] px-3 py-4 pb-24 text-[#594653] sm:px-6 sm:py-6 lg:px-9">
@@ -1040,6 +1154,7 @@ export default function ShopAdmin() {
                 const stock = Number(item.cantidad_disponible || 0);
                 const vars = Array.isArray(item.variantes) ? item.variantes : [];
                 const fotoKey = `cat-${item.id || idx}`;
+                const compradores = pedidosActivosShop.filter((ped) => pedidoCoincideConProducto(ped, item));
                 return (
                   <article key={item.id || idx} className="rounded-3xl border border-[#f0e3eb] bg-[#fffcfd] overflow-hidden flex flex-col justify-between shadow-sm">
                     <div>
@@ -1084,20 +1199,10 @@ export default function ShopAdmin() {
                       </div>
                     </div>
 
-                    {(() => {
-                      const nomProd = String(item.nombre_producto || '').trim().toLowerCase();
-                      const compradores = pedidosActivosShop.filter((ped) => {
-                        const rawP = String(ped.producto_nombre || '').replace(/^\d+x\s*/i, '');
-                        const baseP = rawP.split('[')[0]?.split('(')[0]?.trim().toLowerCase() || '';
-                        return baseP === nomProd || (nomProd && baseP && (baseP.includes(nomProd) || nomProd.includes(baseP)));
-                      });
-                      return (
-                        <div className="mx-4 mb-3 flex items-center justify-between rounded-xl border border-[#e3efe9] bg-[#f4fbf8] px-3 py-2">
-                          <span className="text-xs font-bold text-[#4c7a65]">👥 {compradores.length} comprador{compradores.length === 1 ? '' : 'es'}</span>
-                          <button type="button" onClick={() => openEdit(item, 'pedidos')} className="text-xs font-extrabold text-[#4c7a65]">Ver detalle ›</button>
-                        </div>
-                      );
-                    })()}
+                    <div className="mx-4 mb-3 flex items-center justify-between rounded-xl border border-[#e3efe9] bg-[#f4fbf8] px-3 py-2">
+                      <span className="text-xs font-bold text-[#4c7a65]">👥 {compradores.length} comprador{compradores.length === 1 ? '' : 'es'}</span>
+                      <button type="button" onClick={() => openEdit(item, 'pedidos')} className="text-xs font-extrabold text-[#4c7a65]">Ver detalle ›</button>
+                    </div>
 
                     <div className="p-3 pt-0 space-y-2 sm:p-4 sm:pt-0">
                       <div className="flex gap-2">
@@ -1556,21 +1661,23 @@ export default function ShopAdmin() {
 
       {showForm && (
         <div className="fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-[#352532]/40 p-0 backdrop-blur-sm sm:items-center sm:p-3">
-          <div className="my-auto w-full max-w-2xl rounded-t-[28px] border border-[#f0e3eb] bg-white p-4 pb-8 shadow-2xl sm:rounded-[28px] sm:p-7 max-h-[94vh] overflow-y-auto">
+          <div className="my-auto w-full max-w-3xl rounded-t-[28px] border border-[#f0e3eb] bg-white p-4 pb-8 shadow-2xl sm:rounded-[28px] sm:p-7 max-h-[94vh] overflow-y-auto">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <p className="text-[10px] font-black uppercase tracking-[.2em] text-[#bd83a0]">Hyuneatelier Shop</p>
-                <h2 className="mt-1 text-2xl font-black">{editing ? 'Editar producto / set' : 'Agregar producto / set'}</h2>
+                <p className="text-[10px] font-black uppercase tracking-[.2em] text-[#bd83a0]">
+                  Productos / {form.grupo || 'SHOP'} — {form.nombre_producto || 'Nuevo artículo'}
+                </p>
+                <h2 className="mt-1 text-2xl font-black">{editing ? 'Editar producto' : 'Agregar producto / set'}</h2>
               </div>
               <button onClick={() => setShowForm(false)} disabled={saving} className="rounded-full bg-[#faf2f6] px-3 py-2 text-sm font-bold">✕</button>
             </div>
 
-            {/* Pestañas del editor: General / Variantes / Pedidos */}
-            <div className="mt-4 grid grid-cols-3 gap-1.5">
+            {/* Pestañas al estilo de la cuarta imagen: General / Variantes / Inventario / Pedidos */}
+            <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-1.5 border-b border-[#f0e3eb] pb-3">
               <button
                 type="button"
                 onClick={() => setModalTab('general')}
-                className={`py-2 px-2 rounded-xl text-xs font-black border transition ${
+                className={`py-2 px-2.5 rounded-xl text-xs font-black border transition ${
                   modalTab === 'general'
                     ? 'bg-[#fce8f1] border-[#e86da0] text-[#b82556]'
                     : 'bg-[#fffafd] border-[#f0e3eb] text-[#7c6a75]'
@@ -1581,7 +1688,7 @@ export default function ShopAdmin() {
               <button
                 type="button"
                 onClick={() => setModalTab('variantes')}
-                className={`py-2 px-2 rounded-xl text-xs font-black border transition ${
+                className={`py-2 px-2.5 rounded-xl text-xs font-black border transition ${
                   modalTab === 'variantes'
                     ? 'bg-[#fce8f1] border-[#e86da0] text-[#b82556]'
                     : 'bg-[#fffafd] border-[#f0e3eb] text-[#7c6a75]'
@@ -1591,8 +1698,19 @@ export default function ShopAdmin() {
               </button>
               <button
                 type="button"
+                onClick={() => setModalTab('inventario')}
+                className={`py-2 px-2.5 rounded-xl text-xs font-black border transition ${
+                  modalTab === 'inventario'
+                    ? 'bg-[#fce8f1] border-[#e86da0] text-[#b82556]'
+                    : 'bg-[#fffafd] border-[#f0e3eb] text-[#7c6a75]'
+                }`}
+              >
+                📦 Inventario
+              </button>
+              <button
+                type="button"
                 onClick={() => setModalTab('pedidos')}
-                className={`py-2 px-2 rounded-xl text-xs font-black border transition ${
+                className={`py-2 px-2.5 rounded-xl text-xs font-black border transition ${
                   modalTab === 'pedidos'
                     ? 'bg-[#fce8f1] border-[#e86da0] text-[#b82556]'
                     : 'bg-[#fffafd] border-[#f0e3eb] text-[#7c6a75]'
@@ -1746,12 +1864,12 @@ export default function ShopAdmin() {
               <section className="mt-5 rounded-2xl border border-[#f0e3eb] bg-[#fffafd] p-4 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <div>
-                    <h3 className="font-black text-[#594653]">PCs del Set / Variantes individuales</h3>
+                    <h3 className="font-black text-[#594653]">Variantes / Opciones del set</h3>
                     <p className="text-[11px] text-[#93818d]">
-                      Puedes poner varios idols en una opción (ej. <strong>Sunghoon, Ni-ki</strong> o <strong>Jake, Jay</strong>) para que al buscar a cualquiera de ellos salga este set.
+                      Cada opción conserva su propio precio, stock y código de feria.
                     </p>
                   </div>
-                  <button type="button" onClick={addVariant} className="rounded-xl bg-[#b34c80] px-4 py-2 text-xs font-bold text-white shrink-0">+ Añadir PC</button>
+                  <button type="button" onClick={addVariant} className="rounded-xl bg-[#b34c80] px-4 py-2 text-xs font-bold text-white shrink-0">+ Añadir variante</button>
                 </div>
 
                 {variants.map((variant, index) => {
@@ -1759,7 +1877,7 @@ export default function ShopAdmin() {
                   return (
                     <div key={index} className="rounded-xl border border-[#f0e3eb] bg-white p-3 space-y-2.5">
                       <div className="flex justify-between items-center">
-                        <p className="text-xs font-black text-[#a4567d]">PC / Variante {index + 1}</p>
+                        <p className="text-xs font-black text-[#a4567d]">{variant.nombre || `Variante ${index + 1}`}</p>
                         <button type="button" onClick={() => removeVariant(index)} className="text-xs font-bold text-rose-500">Eliminar</button>
                       </div>
                       <div className="grid gap-2 sm:grid-cols-2">
@@ -1771,7 +1889,6 @@ export default function ShopAdmin() {
                         <input type="number" min="0" step="1" value={variant.stock_feria} onChange={(e) => updateVariant(index, 'stock_feria', e.target.value)} placeholder="🎪 Stock Feria" className="rounded-xl border px-3 py-2 text-xs font-bold" />
                       </div>
 
-                      {/* Chips rápidos de idols por variante */}
                       <div className="flex flex-wrap items-center gap-1.5">
                         {idolsActuales.map((idol) => (
                           <span
@@ -1840,12 +1957,65 @@ export default function ShopAdmin() {
               </section>
             )}
 
+            {modalTab === 'inventario' && (
+              <section className="mt-5 rounded-2xl border border-[#f0e3eb] bg-[#fffafd] p-4 space-y-4">
+                <div className="grid grid-cols-3 gap-2">
+                  <div className="rounded-2xl bg-white border border-[#f0e3eb] p-3 text-center">
+                    <p className="text-lg font-black text-zinc-900">{Number(form.cantidad_disponible || 0)}</p>
+                    <p className="text-[10px] font-bold uppercase text-zinc-400">Stock total</p>
+                  </div>
+                  <div className="rounded-2xl bg-white border border-[#f0e3eb] p-3 text-center">
+                    <p className="text-lg font-black text-[#b34c80]">{Number(form.stock_feria || 0)}</p>
+                    <p className="text-[10px] font-bold uppercase text-zinc-400">Stock feria</p>
+                  </div>
+                  <div className="rounded-2xl bg-white border border-[#f0e3eb] p-3 text-center">
+                    <p className="text-lg font-black text-emerald-700">{pedidosDelProductoEnModal.length}</p>
+                    <p className="text-[10px] font-bold uppercase text-zinc-400">Pedidos activos</p>
+                  </div>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label>
+                    <span className="mb-1 block text-xs font-bold">Stock general disponible</span>
+                    <input type="number" min="0" step="1" value={form.cantidad_disponible} onChange={(e) => setForm({ ...form, cantidad_disponible: e.target.value })} className="w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm font-bold" />
+                  </label>
+                  <label>
+                    <span className="mb-1 block text-xs font-bold">Stock reservado para feria</span>
+                    <input type="number" min="0" step="1" value={form.stock_feria} onChange={(e) => setForm({ ...form, stock_feria: e.target.value })} className="w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm font-bold" />
+                  </label>
+                </div>
+              </section>
+            )}
+
             {modalTab === 'pedidos' && (
-              <div className="mt-5 space-y-3">
+              <div className="mt-5 space-y-4">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <div className="rounded-2xl bg-[#fff7fa] border border-pink-100 p-2.5 text-center">
+                    <p className="text-base font-black text-zinc-900">{pedidosDelProductoEnModal.length}</p>
+                    <p className="text-[10px] font-bold uppercase text-zinc-400">Compras</p>
+                  </div>
+                  <div className="rounded-2xl bg-[#fff7fa] border border-pink-100 p-2.5 text-center">
+                    <p className="text-base font-black text-zinc-900">
+                      {pedidosDelProductoEnModal.reduce((s, p) => s + extraerOpcionYCantidad(p).cantidad, 0)}
+                    </p>
+                    <p className="text-[10px] font-bold uppercase text-zinc-400">Unidades vendidas</p>
+                  </div>
+                  <div className="rounded-2xl bg-[#fff7fa] border border-pink-100 p-2.5 text-center">
+                    <p className="text-base font-black text-zinc-900">{Number(form.cantidad_disponible || 0)}</p>
+                    <p className="text-[10px] font-bold uppercase text-zinc-400">Stock total</p>
+                  </div>
+                  <div className="rounded-2xl bg-[#fff7fa] border border-pink-100 p-2.5 text-center">
+                    <p className="text-base font-black text-[#b34c80]">
+                      ${pedidosDelProductoEnModal.reduce((s, p) => s + Number(p.total_pagar || 0), 0).toFixed(2)}
+                    </p>
+                    <p className="text-[10px] font-bold uppercase text-zinc-400">Ingresos</p>
+                  </div>
+                </div>
+
                 <input
                   value={modalOrderSearch}
                   onChange={(e) => setModalOrderSearch(e.target.value)}
-                  placeholder="Buscar comprador, opción o PC en este set..."
+                  placeholder="Buscar comprador, opción o estado..."
                   className="w-full rounded-xl border border-[#eee3eb] px-3.5 py-2.5 text-xs"
                 />
 
@@ -1854,46 +2024,139 @@ export default function ShopAdmin() {
                     No hay pedidos activos registrados para este producto o set.
                   </p>
                 ) : (
-                  <div className="space-y-2">
-                    {pedidosDelProductoEnModal.map((ped) => {
-                      const cli = resolverInfoCliente(ped);
-                      const { opcion, cantidad } = extraerOpcionYCantidad(ped);
-                      return (
-                        <div
-                          key={ped.id}
-                          className="rounded-2xl border border-[#f0e3eb] bg-[#fffcfd] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
-                        >
-                          <div className="space-y-0.5">
-                            <p className="text-xs font-black text-zinc-900">
-                              {cli.nombre} · <span className="text-[#b34c80]">Opción: {opcion}</span> (x{cantidad})
-                            </p>
-                            <p className="text-[11px] text-zinc-500">
-                              {ped.producto_nombre} · ${Number(ped.total_pagar || 0).toFixed(2)} USD · {ped.estado_pago || 'Pendiente'}
-                            </p>
-                          </div>
-                          <div className="flex gap-1.5">
-                            <button
-                              type="button"
-                              disabled={saving}
-                              onClick={() => quitarPedidoShop(ped, cli.nombre, false)}
-                              className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-extrabold text-rose-600"
+                  <div className="overflow-x-auto rounded-2xl border border-[#f0e3eb] bg-white">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-[#fff7fa] border-b border-[#f0e3eb] text-[10px] font-black uppercase text-[#93818d]">
+                        <tr>
+                          <th className="py-2.5 px-3 w-8"></th>
+                          <th className="py-2.5 px-3">Comprador</th>
+                          <th className="py-2.5 px-3">Opción / Variante</th>
+                          <th className="py-2.5 px-3 text-center">Cant.</th>
+                          <th className="py-2.5 px-3 text-right">Estado</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#f6ecf1]">
+                        {pedidosDelProductoEnModal.map((ped) => {
+                          const cli = resolverInfoCliente(ped);
+                          const { opcion, cantidad } = extraerOpcionYCantidad(ped);
+                          const checked = selectedOrderIds.includes(String(ped.id));
+                          const esPagado = ped.estado_pago === 'Pagado';
+                          return (
+                            <tr
+                              key={ped.id}
+                              onClick={() => toggleSelectOrder(String(ped.id))}
+                              className={`cursor-pointer transition ${checked ? 'bg-[#fff2f8]' : 'hover:bg-[#fffafd]'}`}
                             >
-                              🗑️ Sin stock
-                            </button>
-                            <button
-                              type="button"
-                              disabled={saving}
-                              onClick={() => quitarPedidoShop(ped, cli.nombre, true)}
-                              className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-extrabold text-amber-800"
-                            >
-                              ↩️ Devolver +1
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
+                              <td className="py-2.5 px-3">
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() => {}}
+                                  className="rounded border-pink-300 text-[#b34c80]"
+                                />
+                              </td>
+                              <td className="py-2.5 px-3 font-black text-zinc-900">{cli.nombre}</td>
+                              <td className="py-2.5 px-3">
+                                <span className="font-bold text-[#b34c80]">{opcion}</span>
+                                <span className="block text-[10px] text-zinc-400">
+                                  ${Number(ped.total_pagar || 0).toFixed(2)} USD
+                                </span>
+                              </td>
+                              <td className="py-2.5 px-3 text-center font-black">{cantidad}</td>
+                              <td className="py-2.5 px-3 text-right">
+                                <span
+                                  className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] font-black ${
+                                    esPagado
+                                      ? 'bg-emerald-100 text-emerald-700'
+                                      : 'bg-amber-100 text-amber-800'
+                                  }`}
+                                >
+                                  {esPagado ? 'Pagado' : ped.estado_pago || 'Pendiente'}
+                                </span>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
                   </div>
                 )}
+
+                {/* Acciones del pedido tipo la cuarta imagen */}
+                <div className="rounded-2xl border border-[#f0e3eb] bg-[#fffafd] p-3.5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-black text-zinc-800">
+                      Acciones del pedido{' '}
+                      {pedidosSeleccionadosEnModal.length > 0 && (
+                        <span className="text-[#b34c80]">
+                          ({pedidosSeleccionadosEnModal.length} seleccionado{pedidosSeleccionadosEnModal.length === 1 ? '' : 's'})
+                        </span>
+                      )}
+                    </p>
+                    <div className="flex items-center gap-1.5 text-xs">
+                      <span className="text-[11px] text-zinc-500">Unidades:</span>
+                      <input
+                        type="number"
+                        min="1"
+                        step="1"
+                        value={ajusteStockManual}
+                        onChange={(e) => setAjusteStockManual(e.target.value)}
+                        className="w-16 rounded-lg border bg-white px-2 py-1 text-center text-xs font-black"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <button
+                      type="button"
+                      disabled={saving || pedidosSeleccionadosEnModal.length === 0}
+                      onClick={() => {
+                        const target = pedidosSeleccionadosEnModal[0];
+                        if (!target) return;
+                        const cli = resolverInfoCliente(target);
+                        quitarPedidoShop(target, cli.nombre, false);
+                      }}
+                      className="rounded-2xl border border-rose-200 bg-rose-50/70 hover:bg-rose-100 disabled:opacity-40 p-3 text-left transition"
+                    >
+                      <p className="text-xs font-black text-rose-700">🗑️ Cancelar claim</p>
+                      <p className="text-[10px] text-rose-600/80 mt-0.5">
+                        Anula la compra sin sumar stock.
+                      </p>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={saving || pedidosSeleccionadosEnModal.length === 0}
+                      onClick={() => {
+                        const target = pedidosSeleccionadosEnModal[0];
+                        if (!target) return;
+                        const cli = resolverInfoCliente(target);
+                        quitarPedidoShop(target, cli.nombre, true);
+                      }}
+                      className="rounded-2xl border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100 disabled:opacity-40 p-3 text-left transition"
+                    >
+                      <p className="text-xs font-black text-emerald-700">↩️ Liberar stock</p>
+                      <p className="text-[10px] text-emerald-700/80 mt-0.5">
+                        Anula la compra y restaura stock.
+                      </p>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={saving || !editing}
+                      onClick={() => {
+                        const qty = Math.max(1, Math.floor(Number(ajusteStockManual || 1)));
+                        devolverStockManualEnEditor(qty);
+                      }}
+                      className="rounded-2xl border border-sky-200 bg-sky-50/70 hover:bg-sky-100 disabled:opacity-40 p-3 text-left transition"
+                    >
+                      <p className="text-xs font-black text-sky-800">📦 Devolver stock</p>
+                      <p className="text-[10px] text-sky-700/80 mt-0.5">
+                        Suma +{Math.max(1, Math.floor(Number(ajusteStockManual || 1)))} al inventario.
+                      </p>
+                    </button>
+                  </div>
+                </div>
               </div>
             )}
 
