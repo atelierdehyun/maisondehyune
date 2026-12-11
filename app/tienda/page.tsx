@@ -14,6 +14,8 @@ import {
   Search,
   ChevronDown,
   SlidersHorizontal,
+  X,
+  Check,
 } from "lucide-react";
 
 function normalizeMemberName(raw: string): string {
@@ -21,6 +23,43 @@ function normalizeMemberName(raw: string): string {
   if (clean === "EVAN" || clean === "HEESEUNG") return "HEESEUNG / EVAN";
   if (clean === "RIKI" || clean === "NI-KI" || clean === "NIKI") return "NI-KI";
   return clean;
+}
+
+function extractItemOptions(item: any): string[] {
+  const rawList =
+    Array.isArray(item?.options)
+      ? item.options
+      : Array.isArray(item?.variants)
+      ? item.variants
+      : Array.isArray(item?.items)
+      ? item.items
+      : [];
+
+  const parsedFromArray = rawList
+    .map((opt: any) =>
+      typeof opt === "string"
+        ? opt.trim()
+        : String(opt?.label || opt?.name || opt?.title || opt?.member || "").trim()
+    )
+    .filter(Boolean);
+
+  if (parsedFromArray.length > 0) {
+    return Array.from(new Set(parsedFromArray));
+  }
+
+  const memberStr = String(item?.member || "").trim();
+  if (memberStr.includes(",")) {
+    const parts = memberStr
+      .split(",")
+      .map((p) => p.trim())
+      .filter(Boolean);
+    if (parts.length > 0) return Array.from(new Set(parts));
+  }
+
+  const singleLabel =
+    memberStr ||
+    String(item?.title || "Artículo único").trim();
+  return [singleLabel];
 }
 
 export default function TiendaPocamarketPage() {
@@ -47,6 +86,13 @@ export default function TiendaPocamarketPage() {
   const [fairBuyerName, setFairBuyerName] = useState("");
   const [claimingId, setClaimingId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState("");
+
+  // Modal de selección de opción y confirmación de pedido
+  const [modalItem, setModalItem] = useState<ShopItem | null>(null);
+  const [modalOptions, setModalOptions] = useState<string[]>([]);
+  const [chosenOption, setChosenOption] = useState<string>("");
+  const [chosenQty, setChosenQty] = useState<number>(1);
+  const [modalError, setModalError] = useState<string>("");
 
   useEffect(() => {
     const unsub = onAuthStateChanged(firebaseAuth, async (user) => {
@@ -82,6 +128,7 @@ export default function TiendaPocamarketPage() {
       setLoading(false);
     }
   };
+
   const lineItems = items.filter((item: any) => {
     const isFanmade =
       Boolean(item.isFanmade) ||
@@ -98,7 +145,7 @@ export default function TiendaPocamarketPage() {
   });
   const allGroups = Array.from(groupMap.entries());
 
-    const memberMap = new Map<string, string>();
+  const memberMap = new Map<string, string>();
   lineItems
     .filter((it) => selectedGroup === "Todos" || (it.group || "").toUpperCase() === selectedGroup)
     .forEach((it) => {
@@ -135,7 +182,7 @@ export default function TiendaPocamarketPage() {
     });
   };
 
-  const handleClaimItem = async (item: ShopItem) => {
+  const openClaimModal = (item: ShopItem) => {
     if (item.stock <= 0) return;
     if (!fairMode && !authUser) {
       setFeedback("Inicia sesión en Joiner Desk para reclamar ítems.");
@@ -146,7 +193,25 @@ export default function TiendaPocamarketPage() {
       return;
     }
 
-    setClaimingId(item.id);
+    const opts = extractItemOptions(item);
+    setModalItem(item);
+    setModalOptions(opts);
+    setChosenOption(opts[0] || item.title);
+    setChosenQty(1);
+    setModalError("");
+  };
+
+  const handleConfirmClaim = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!modalItem) return;
+    if (!chosenOption.trim()) {
+      setModalError("Selecciona una opción antes de confirmar tu pedido.");
+      return;
+    }
+    const safeQty = Math.max(1, Math.min(modalItem.stock, Number(chosenQty || 1)));
+
+    setClaimingId(modalItem.id);
+    setModalError("");
     setFeedback("");
     try {
       const token = authUser ? await authUser.getIdToken() : "";
@@ -157,20 +222,25 @@ export default function TiendaPocamarketPage() {
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         body: JSON.stringify({
-          itemId: item.id,
+          itemId: modalItem.id,
+          quantity: safeQty,
+          selectedOption: chosenOption.trim(),
+          option: chosenOption.trim(),
+          member: chosenOption.trim(),
           fairMode,
           fairBuyerName: fairBuyerName.trim(),
         }),
       });
       const data = await res.json();
       if (!res.ok) {
-        setFeedback(`Error: ${data.error}`);
+        setModalError(data.error || "No se pudo confirmar el pedido.");
       } else {
         setFeedback(
           fairMode
-            ? `¡Vendido en feria a ${fairBuyerName}! Stock descontado.`
-            : `¡Reclamado! "${item.title}" ya está en tu Joiner Desk.`
+            ? `¡Entregado en feria a ${fairBuyerName} (${chosenOption.trim()} x${safeQty})!`
+            : `¡Pedido confirmado! "${modalItem.title} — ${chosenOption.trim()}" (x${safeQty}) ya está en tu Joiner Desk.`
         );
+        setModalItem(null);
         await loadShopItems();
       }
     } finally {
@@ -187,7 +257,7 @@ export default function TiendaPocamarketPage() {
       if (hideOutOfStock && item.stock <= 0) return false;
       if (selectedGroup !== "Todos" && (item.group || "").toUpperCase() !== selectedGroup)
         return false;
-            if (selectedMember !== "Todos") {
+      if (selectedMember !== "Todos") {
         const itemMembers = (item.member || "")
           .split(",")
           .map((part) => normalizeMemberName(part));
@@ -220,6 +290,7 @@ export default function TiendaPocamarketPage() {
 
   const activeGroupAvatar =
     selectedGroup !== "Todos" ? groupMap.get(selectedGroup) : allGroups[0]?.[1];
+
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-8 py-6 space-y-5">
       <div className="flex items-center gap-3">
@@ -380,6 +451,7 @@ export default function TiendaPocamarketPage() {
           </div>
         )}
       </div>
+
       <div className="flex items-center gap-2 overflow-x-auto pb-2 border-b border-[#f0f0f0]">
         <div className="p-2 rounded-xl border border-[#eaeaea] text-[#555555] flex-shrink-0">
           <SlidersHorizontal className="w-4 h-4" />
@@ -515,7 +587,7 @@ export default function TiendaPocamarketPage() {
                     <p className="text-base font-extrabold">${item.price.toFixed(2)}</p>
                     <button
                       disabled={isSoldOut || claimingId === item.id}
-                      onClick={() => handleClaimItem(item)}
+                      onClick={() => openClaimModal(item)}
                       className={`w-full py-2 rounded-xl text-[11px] font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 ${
                         isSoldOut
                           ? "bg-[#f0f0f0] text-[#999999] cursor-not-allowed"
@@ -538,6 +610,117 @@ export default function TiendaPocamarketPage() {
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* Ventana de selección de opción y confirmación de pedido */}
+      {modalItem && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleConfirmClaim}
+            className="bg-white border border-[#eaeaea] rounded-2xl max-w-md w-full p-6 space-y-4 text-xs"
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-[#f0f0f0] pb-3">
+              <div>
+                <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#6ba5d6]">
+                  {modalItem.group} · {modalItem.stock} DISP.
+                </p>
+                <h3 className="text-base font-extrabold text-[#141414] mt-0.5">
+                  {modalItem.title}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setModalItem(null)}
+                className="p-1 text-[#666666] hover:text-[#141414]"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {modalError && (
+              <div className="bg-red-50 border border-red-200 text-red-700 rounded-xl p-3 font-bold">
+                {modalError}
+              </div>
+            )}
+
+            <div className="space-y-2">
+              <label className="block font-extrabold text-[#141414]">
+                {modalOptions.length > 1
+                  ? "Escoge la opción que deseas reclamar:"
+                  : "Opción disponible (único ítem):"}
+              </label>
+              <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
+                {modalOptions.map((opt) => {
+                  const active = chosenOption === opt;
+                  return (
+                    <button
+                      key={opt}
+                      type="button"
+                      onClick={() => setChosenOption(opt)}
+                      className={`w-full text-left px-3.5 py-2.5 rounded-xl border font-bold flex items-center justify-between transition-colors ${
+                        active
+                          ? "bg-[#f9d8e6]/50 border-[#e89bb9] text-[#7a2648]"
+                          : "bg-[#fafafa] border-[#eaeaea] text-[#333333] hover:border-[#141414]"
+                      }`}
+                    >
+                      <span>{opt}</span>
+                      {active && <Check className="w-4 h-4 text-[#7a2648]" />}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-4 pt-1">
+              <label className="font-bold text-[#444444]">Cantidad</label>
+              <input
+                type="number"
+                min={1}
+                max={modalItem.stock}
+                value={chosenQty}
+                onChange={(e) =>
+                  setChosenQty(
+                    Math.max(1, Math.min(modalItem.stock, Number(e.target.value) || 1))
+                  )
+                }
+                className="w-24 border border-[#dcdcdc] rounded-xl px-3 py-2 font-extrabold text-right"
+              />
+            </div>
+
+            <div className="bg-[#fafafa] border border-[#eaeaea] rounded-xl p-3.5 space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="text-[#666666] font-bold">Opción seleccionada:</span>
+                <span className="font-extrabold text-[#141414]">{chosenOption}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-[#666666] font-bold">Total a pagar:</span>
+                <span className="text-base font-black text-[#7a2648]">
+                  ${(modalItem.price * chosenQty).toFixed(2)} USD
+                </span>
+              </div>
+              <p className="text-[11px] text-[#777777] pt-1">
+                Al confirmar, el pedido quedará registrado como compromiso no cancelable.
+              </p>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setModalItem(null)}
+                className="border border-[#eaeaea] rounded-xl px-4 py-2.5 font-bold text-[#555555]"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={claimingId === modalItem.id}
+                className="bg-[#141414] hover:bg-[#333333] text-white rounded-xl px-5 py-2.5 font-extrabold uppercase tracking-wider"
+              >
+                {claimingId === modalItem.id ? "Confirmando..." : "Confirmar pedido"}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>
