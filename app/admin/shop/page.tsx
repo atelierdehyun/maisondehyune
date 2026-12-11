@@ -51,6 +51,7 @@ type ProductForm = {
   descripcion: string;
   imagen_producto: string;
   destacado: boolean;
+  es_set: boolean;
 };
 
 const emptyForm: ProductForm = {
@@ -65,6 +66,7 @@ const emptyForm: ProductForm = {
   descripcion: '',
   imagen_producto: '',
   destacado: false,
+  es_set: true,
 };
 
 function normalizarGrupoTexto(raw?: string | null): string {
@@ -95,6 +97,13 @@ function inferirGrupoDesdeTexto(texto: string): string {
   ];
   const encontrado = gruposConocidos.find((grp) => upper.includes(grp));
   return encontrado || 'SIN GRUPO';
+}
+
+function separarIdols(raw?: string | null): string[] {
+  return String(raw || '')
+    .split(/[,+/&]+/)
+    .map((x) => x.trim())
+    .filter(Boolean);
 }
 
 export default function ShopAdmin() {
@@ -135,6 +144,11 @@ export default function ShopAdmin() {
   const [groupFilter, setGroupFilter] = useState('TODOS');
   const [stockFilter, setStockFilter] = useState('TODOS');
   const [showForm, setShowForm] = useState(false);
+  const [modalTab, setModalTab] = useState<'general' | 'variantes' | 'pedidos'>('general');
+  const [modalOrderSearch, setModalOrderSearch] = useState('');
+  const [nuevoIdolInput, setNuevoIdolInput] = useState<Record<number, string>>({});
+  const [mostrarInputUrlGeneral, setMostrarInputUrlGeneral] = useState(false);
+  const [urlGeneralTemporal, setUrlGeneralTemporal] = useState('');
   const [editing, setEditing] = useState<ShopProduct | null>(null);
   const [form, setForm] = useState<ProductForm>(emptyForm);
   const [variants, setVariants] = useState<EditableVariant[]>([]);
@@ -446,12 +460,14 @@ export default function ShopAdmin() {
     setEditing(null);
     setForm(emptyForm);
     setVariants([]);
+    setModalTab('general');
     setShowForm(true);
     setError('');
     setNotice('');
   };
 
   const openEdit = (item: ShopProduct) => {
+    const tieneVars = Array.isArray(item.variantes) && item.variantes.length > 0;
     setEditing(item);
     setForm({
       nombre_producto: item.nombre_producto || '',
@@ -465,6 +481,7 @@ export default function ShopAdmin() {
       descripcion: item.descripcion || '',
       destacado: Boolean(item.destacado),
       imagen_producto: item.imagen_producto || '',
+      es_set: tieneVars,
     });
     setVariants(
       (item.variantes || []).map((variant) => ({
@@ -475,12 +492,14 @@ export default function ShopAdmin() {
         imagen: variant.imagen || '',
       }))
     );
+    setModalTab('general');
     setShowForm(true);
     setError('');
     setNotice('');
   };
 
   const addVariant = () => {
+    setForm((prev) => ({ ...prev, es_set: true }));
     setVariants((current) => [
       ...current,
       {
@@ -501,6 +520,31 @@ export default function ShopAdmin() {
 
   const removeVariant = (index: number) => {
     setVariants((current) => current.filter((_, i) => i !== index));
+  };
+
+  const agregarIdolAVariante = (index: number, idolRaw: string) => {
+    const limpio = idolRaw.trim();
+    if (!limpio) return;
+    setVariants((current) =>
+      current.map((variant, i) => {
+        if (i !== index) return variant;
+        const actuales = separarIdols(variant.integrante);
+        const yaExiste = actuales.some((m) => m.toLowerCase() === limpio.toLowerCase());
+        const siguientes = yaExiste ? actuales : [...actuales, limpio];
+        return { ...variant, integrante: siguientes.join(', ') };
+      })
+    );
+    setNuevoIdolInput((prev) => ({ ...prev, [index]: '' }));
+  };
+
+  const quitarIdolDeVariante = (index: number, idolAEliminar: string) => {
+    setVariants((current) =>
+      current.map((variant, i) => {
+        if (i !== index) return variant;
+        const restantes = separarIdols(variant.integrante).filter((m) => m !== idolAEliminar);
+        return { ...variant, integrante: restantes.join(', ') };
+      })
+    );
   };
 
   const comprimirFotoShop = async (file: File): Promise<File> => {
@@ -631,10 +675,13 @@ export default function ShopAdmin() {
         imagen: variant.imagen.trim() || null,
       }));
 
-      const tieneVariantes = variantesLimpias.length > 0;
-      const integrantesSet = Array.from(
-        new Set(variantesLimpias.map((v) => v.integrante).filter(Boolean) as string[])
-      ).join(', ');
+      const tieneVariantes = form.es_set && variantesLimpias.length > 0;
+      const setIdolsUnicos = new Set<string>();
+      separarIdols(form.integrante).forEach((m) => setIdolsUnicos.add(m));
+      variantesLimpias.forEach((v) => {
+        separarIdols(v.integrante).forEach((m) => setIdolsUnicos.add(m));
+      });
+      const integrantesSet = Array.from(setIdolsUnicos).join(', ');
       const precioFinal = tieneVariantes
         ? Math.min(...variantesLimpias.map((v) => v.precio))
         : price;
@@ -646,7 +693,7 @@ export default function ShopAdmin() {
         nombre_producto: form.nombre_producto.trim(),
         grupo: form.grupo.trim(),
         due_date: form.grupo.trim().toLowerCase(),
-        integrante: form.integrante.trim() || integrantesSet || null,
+        integrante: integrantesSet || form.integrante.trim() || null,
         precio: precioFinal,
         cantidad_disponible: stockFinal,
         estado_pago: stockFinal > 0 ? 'INSTOCK' : 'SOLD OUT',
@@ -656,7 +703,7 @@ export default function ShopAdmin() {
         descripcion: form.descripcion.trim() || null,
         destacado: form.destacado,
         imagen_producto: form.imagen_producto.trim() || null,
-        variantes: variantesLimpias,
+        variantes: form.es_set ? variantesLimpias : [],
       };
 
       const isEditing = Boolean(editing);
@@ -830,6 +877,27 @@ export default function ShopAdmin() {
   const pedidosPorEntregar = pedidosActivosShop.filter(
     (ped) => !['Enviado', 'Entregado'].includes(String(ped.estado_envio || '').trim())
   );
+
+  const pedidosDelProductoEnModal = useMemo(() => {
+    if (!editing?.nombre_producto) return [];
+    const nomBase = String(editing.nombre_producto).trim().toLowerCase();
+    return pedidosActivosShop.filter((ped) => {
+      const rawP = String(ped.producto_nombre || '').replace(/^\d+x\s*/i, '');
+      const baseP = rawP.split('[')[0]?.split('(')[0]?.trim().toLowerCase() || '';
+      const match =
+        baseP === nomBase ||
+        (nomBase && baseP && (baseP.includes(nomBase) || nomBase.includes(baseP)));
+      if (!match) return false;
+      const q = modalOrderSearch.trim().toLowerCase();
+      if (!q) return true;
+      const cli = resolverInfoCliente(ped);
+      return (
+        cli.nombre.toLowerCase().includes(q) ||
+        String(ped.producto_nombre || '').toLowerCase().includes(q) ||
+        String(ped.estado_pago || '').toLowerCase().includes(q)
+      );
+    });
+  }, [editing, pedidosActivosShop, modalOrderSearch, resolverInfoCliente]);
 
   return (
     <main className="min-h-screen bg-[#fff9fc] px-3 py-4 pb-24 text-[#594653] sm:px-6 sm:py-6 lg:px-9">
@@ -1422,6 +1490,7 @@ export default function ShopAdmin() {
           </div>
         )}
       </div>
+
       {showForm && (
         <div className="fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-[#352532]/40 p-0 backdrop-blur-sm sm:items-center sm:p-3">
           <div className="my-auto w-full max-w-2xl rounded-t-[28px] border border-[#f0e3eb] bg-white p-4 pb-8 shadow-2xl sm:rounded-[28px] sm:p-7 max-h-[94vh] overflow-y-auto">
@@ -1432,61 +1501,116 @@ export default function ShopAdmin() {
               </div>
               <button onClick={() => setShowForm(false)} disabled={saving} className="rounded-full bg-[#faf2f6] px-3 py-2 text-sm font-bold">✕</button>
             </div>
+
+            {/* Pestañas del editor: General / Variantes / Pedidos */}
+            <div className="mt-4 grid grid-cols-3 gap-1.5">
+              <button
+                type="button"
+                onClick={() => setModalTab('general')}
+                className={`py-2 px-2 rounded-xl text-xs font-black border transition ${
+                  modalTab === 'general'
+                    ? 'bg-[#fce8f1] border-[#e86da0] text-[#b82556]'
+                    : 'bg-[#fffafd] border-[#f0e3eb] text-[#7c6a75]'
+                }`}
+              >
+                🏠 General
+              </button>
+              <button
+                type="button"
+                onClick={() => setModalTab('variantes')}
+                className={`py-2 px-2 rounded-xl text-xs font-black border transition ${
+                  modalTab === 'variantes'
+                    ? 'bg-[#fce8f1] border-[#e86da0] text-[#b82556]'
+                    : 'bg-[#fffafd] border-[#f0e3eb] text-[#7c6a75]'
+                }`}
+              >
+                ✨ Variantes ({variants.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setModalTab('pedidos')}
+                className={`py-2 px-2 rounded-xl text-xs font-black border transition ${
+                  modalTab === 'pedidos'
+                    ? 'bg-[#fce8f1] border-[#e86da0] text-[#b82556]'
+                    : 'bg-[#fffafd] border-[#f0e3eb] text-[#7c6a75]'
+                }`}
+              >
+                🛍️ Pedidos ({pedidosDelProductoEnModal.length})
+              </button>
+            </div>
+
             {saving && <div className="mt-3 rounded-xl bg-amber-50 border border-amber-200 p-2.5 text-xs font-bold text-amber-800">⏳ Procesando y subiendo foto… espera un segundito ♡</div>}
             {error && <div className="mt-3 rounded-xl bg-rose-50 border border-rose-200 p-2.5 text-xs font-bold text-rose-700">{error}</div>}
             {notice && <div className="mt-3 rounded-xl bg-emerald-50 border border-emerald-200 p-2.5 text-xs font-bold text-emerald-800">{notice}</div>}
 
-            <div className="mt-5 grid gap-4 sm:grid-cols-2">
-              <label className="sm:col-span-2">
-                <span className="mb-1.5 block text-xs font-bold">Nombre del producto o set *</span>
-                <input value={form.nombre_producto} onChange={(e) => setForm({ ...form, nombre_producto: e.target.value })} className="w-full rounded-xl border border-[#eee3eb] px-4 py-3 text-sm" />
-              </label>
-              <label>
-                <span className="mb-1.5 block text-xs font-bold">Grupo *</span>
-                <input value={form.grupo} onChange={(e) => setForm({ ...form, grupo: e.target.value })} className="w-full rounded-xl border border-[#eee3eb] px-4 py-3 text-sm" />
-              </label>
-              <label>
-                <span className="mb-1.5 block text-xs font-bold">Integrante (si es individual)</span>
-                <input value={form.integrante} onChange={(e) => setForm({ ...form, integrante: e.target.value })} className="w-full rounded-xl border border-[#eee3eb] px-4 py-3 text-sm" />
-              </label>
-              <label>
-                <span className="mb-1.5 block text-xs font-bold">Precio base (USD)</span>
-                <input type="number" min="0" step="0.01" value={form.precio} onChange={(e) => setForm({ ...form, precio: e.target.value })} className="w-full rounded-xl border border-[#eee3eb] px-4 py-3 text-sm" />
-              </label>
-              <label>
-                <span className="mb-1.5 block text-xs font-bold">Stock (si no tiene variantes)</span>
-                <input type="number" min="0" step="1" value={form.cantidad_disponible} onChange={(e) => setForm({ ...form, cantidad_disponible: e.target.value })} className="w-full rounded-xl border border-[#eee3eb] px-4 py-3 text-sm" />
-              </label>
-              <label className="sm:col-span-2">
-                <span className="mb-1.5 block text-xs font-bold">Era / serie</span>
-                <input value={form.era} onChange={(e) => setForm({ ...form, era: e.target.value })} className="w-full rounded-xl border border-[#eee3eb] px-4 py-3 text-sm" />
-              </label>
-              <label className="sm:col-span-2">
-                <span className="mb-1.5 block text-xs font-bold">Descripción</span>
-                <textarea value={form.descripcion} onChange={(e) => setForm({ ...form, descripcion: e.target.value })} rows={2} className="w-full rounded-xl border border-[#eee3eb] px-4 py-3 text-sm" />
-              </label>
+            {modalTab === 'general' && (
+              <div className="mt-5 grid gap-4 sm:grid-cols-2">
+                <label className="sm:col-span-2">
+                  <span className="mb-1.5 block text-xs font-bold">Nombre del producto o set *</span>
+                  <input value={form.nombre_producto} onChange={(e) => setForm({ ...form, nombre_producto: e.target.value })} className="w-full rounded-xl border border-[#eee3eb] px-4 py-3 text-sm" />
+                </label>
+                <label>
+                  <span className="mb-1.5 block text-xs font-bold">Grupo *</span>
+                  <input value={form.grupo} onChange={(e) => setForm({ ...form, grupo: e.target.value })} className="w-full rounded-xl border border-[#eee3eb] px-4 py-3 text-sm" />
+                </label>
+                <label>
+                  <span className="mb-1.5 block text-xs font-bold">Integrante(s) generales</span>
+                  <input value={form.integrante} onChange={(e) => setForm({ ...form, integrante: e.target.value })} placeholder="Ej: Jake, Jay, Sunghoon, Ni-ki" className="w-full rounded-xl border border-[#eee3eb] px-4 py-3 text-sm" />
+                </label>
 
-              <section className="sm:col-span-2 rounded-2xl border border-[#f0e3eb] bg-[#fffafd] p-4 space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <h3 className="font-black text-[#594653]">PCs del Set / Variantes individuales</h3>
-                    <p className="text-[11px] text-[#93818d]">Cada PC puede tener distinto integrante, precio, foto y stock.</p>
+                <div className="sm:col-span-2 space-y-1.5">
+                  <span className="block text-xs font-bold">Tipo de publicación</span>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setForm({ ...form, es_set: false })}
+                      className={`py-2.5 px-3 rounded-2xl border text-xs font-black ${
+                        !form.es_set
+                          ? 'bg-[#fce8f1] border-[#e86da0] text-[#b82556]'
+                          : 'bg-white border-[#eee3eb] text-[#6d5c66]'
+                      }`}
+                    >
+                      ♡ Venta simple
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setForm({ ...form, es_set: true })}
+                      className={`py-2.5 px-3 rounded-2xl border text-xs font-black ${
+                        form.es_set
+                          ? 'bg-[#fce8f1] border-[#e86da0] text-[#b82556]'
+                          : 'bg-white border-[#eee3eb] text-[#6d5c66]'
+                      }`}
+                    >
+                      ⊞ Set con opciones
+                    </button>
                   </div>
-                  <button type="button" onClick={addVariant} className="rounded-xl bg-[#b34c80] px-4 py-2 text-xs font-bold text-white shrink-0">+ Añadir PC</button>
                 </div>
-                {variants.map((variant, index) => (
-                  <div key={index} className="rounded-xl border border-[#f0e3eb] bg-white p-3 space-y-2">
-                    <div className="flex justify-between items-center">
-                      <p className="text-xs font-black text-[#a4567d]">PC / Variante {index + 1}</p>
-                      <button type="button" onClick={() => removeVariant(index)} className="text-xs font-bold text-rose-500">Eliminar</button>
-                    </div>
-                    <div className="grid gap-2 sm:grid-cols-2">
-                      <input value={variant.nombre} onChange={(e) => updateVariant(index, 'nombre', e.target.value)} placeholder="Nombre de la PC *" className="rounded-xl border px-3 py-2 text-xs font-bold" />
-                      <input value={variant.integrante} onChange={(e) => updateVariant(index, 'integrante', e.target.value)} placeholder="Integrante (ej: Sunoo...)" className="rounded-xl border px-3 py-2 text-xs" />
-                      <input type="number" min="0" step="0.01" value={variant.precio} onChange={(e) => updateVariant(index, 'precio', e.target.value)} placeholder="Precio ($)" className="rounded-xl border px-3 py-2 text-xs font-bold" />
-                      <input type="number" min="0" step="1" value={variant.stock} onChange={(e) => updateVariant(index, 'stock', e.target.value)} placeholder="Stock" className="rounded-xl border px-3 py-2 text-xs font-bold" />
-                    </div>
-                    <label className="flex cursor-pointer items-center justify-center rounded-xl border border-dashed border-[#d9a6bf] bg-[#fff7fb] px-3 py-2 text-xs font-semibold text-[#a64d78]">
+
+                <label>
+                  <span className="mb-1.5 block text-xs font-bold">Precio base (USD)</span>
+                  <input type="number" min="0" step="0.01" value={form.precio} onChange={(e) => setForm({ ...form, precio: e.target.value })} className="w-full rounded-xl border border-[#eee3eb] px-4 py-3 text-sm" />
+                </label>
+                <label>
+                  <span className="mb-1.5 block text-xs font-bold">Stock (si no tiene variantes)</span>
+                  <input type="number" min="0" step="1" value={form.cantidad_disponible} onChange={(e) => setForm({ ...form, cantidad_disponible: e.target.value })} className="w-full rounded-xl border border-[#eee3eb] px-4 py-3 text-sm" />
+                </label>
+                <label>
+                  <span className="mb-1.5 block text-xs font-bold">Categoría</span>
+                  <input value={form.categoria} onChange={(e) => setForm({ ...form, categoria: e.target.value })} placeholder="Ej: Photocards" className="w-full rounded-xl border border-[#eee3eb] px-4 py-3 text-sm" />
+                </label>
+                <label>
+                  <span className="mb-1.5 block text-xs font-bold">Era / serie</span>
+                  <input value={form.era} onChange={(e) => setForm({ ...form, era: e.target.value })} className="w-full rounded-xl border border-[#eee3eb] px-4 py-3 text-sm" />
+                </label>
+                <label className="sm:col-span-2">
+                  <span className="mb-1.5 block text-xs font-bold">Descripción</span>
+                  <textarea value={form.descripcion} onChange={(e) => setForm({ ...form, descripcion: e.target.value })} rows={2} className="w-full rounded-xl border border-[#eee3eb] px-4 py-3 text-sm" />
+                </label>
+
+                <div className="sm:col-span-2 space-y-2">
+                  <span className="block text-xs font-bold">Imagen principal (foto general del set o producto)</span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <label className="flex cursor-pointer items-center justify-center rounded-xl border border-dashed border-[#d9a6bf] bg-[#fff7fb] px-4 py-3 text-xs font-bold text-[#a64d78]">
                       <input
                         type="file"
                         accept="image/*"
@@ -1494,36 +1618,210 @@ export default function ShopAdmin() {
                         disabled={saving}
                         onChange={(e) => {
                           const f = e.target.files ? e.target.files.item(0) : null;
-                          if (f) uploadVariantImage(index, f);
+                          if (f) uploadCover(f);
                           e.target.value = '';
                         }}
                       />
-                      ♡ Foto de esta PC
+                      ♡ Subir desde galería
                     </label>
-                    {variant.imagen && <img src={variant.imagen} alt="" className="max-h-24 rounded-xl object-contain" />}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUrlGeneralTemporal(form.imagen_producto || '');
+                        setMostrarInputUrlGeneral((prev) => !prev);
+                      }}
+                      className="rounded-xl border border-[#e7d4de] bg-white px-4 py-3 text-xs font-bold text-[#594653] hover:bg-[#fff7fb]"
+                    >
+                      🔗 Añadir / editar URL de foto
+                    </button>
                   </div>
-                ))}
-              </section>
 
-              <div className="sm:col-span-2 space-y-2">
-                <span className="block text-xs font-bold">Imagen principal (foto general del set o producto)</span>
-                <label className="flex cursor-pointer items-center justify-center rounded-xl border border-dashed border-[#d9a6bf] bg-[#fff7fb] px-4 py-4 text-sm font-semibold text-[#a64d78]">
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    disabled={saving}
-                    onChange={(e) => {
-                      const f = e.target.files ? e.target.files.item(0) : null;
-                      if (f) uploadCover(f);
-                      e.target.value = '';
-                    }}
-                  />
-                  ♡ Seleccionar foto desde mi dispositivo
-                </label>
-                {form.imagen_producto && <img src={form.imagen_producto} alt="" className="max-h-40 rounded-xl object-contain" />}
+                  {mostrarInputUrlGeneral && (
+                    <div className="flex gap-2">
+                      <input
+                        value={urlGeneralTemporal}
+                        onChange={(e) => setUrlGeneralTemporal(e.target.value)}
+                        placeholder="https://..."
+                        className="flex-1 rounded-xl border border-[#eee3eb] px-3 py-2 text-xs"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setForm((prev) => ({ ...prev, imagen_producto: urlGeneralTemporal.trim() }));
+                          setMostrarInputUrlGeneral(false);
+                        }}
+                        className="rounded-xl bg-[#b34c80] px-4 py-2 text-xs font-black text-white"
+                      >
+                        Aplicar URL
+                      </button>
+                    </div>
+                  )}
+
+                  {form.imagen_producto && (
+                    <img
+                      src={form.imagen_producto}
+                      alt=""
+                      onError={(e) => {
+                        e.currentTarget.style.display = 'none';
+                      }}
+                      className="max-h-40 rounded-xl object-contain border border-[#f0e3eb] p-2 bg-white"
+                    />
+                  )}
+                </div>
               </div>
-            </div>
+            )}
+
+            {modalTab === 'variantes' && (
+              <section className="mt-5 rounded-2xl border border-[#f0e3eb] bg-[#fffafd] p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h3 className="font-black text-[#594653]">PCs del Set / Variantes individuales</h3>
+                    <p className="text-[11px] text-[#93818d]">
+                      Puedes poner varios idols en una opción (ej. <strong>Sunghoon, Ni-ki</strong> o <strong>Jake, Jay</strong>) para que al buscar a cualquiera de ellos salga este set.
+                    </p>
+                  </div>
+                  <button type="button" onClick={addVariant} className="rounded-xl bg-[#b34c80] px-4 py-2 text-xs font-bold text-white shrink-0">+ Añadir PC</button>
+                </div>
+
+                {variants.map((variant, index) => {
+                  const idolsActuales = separarIdols(variant.integrante);
+                  return (
+                    <div key={index} className="rounded-xl border border-[#f0e3eb] bg-white p-3 space-y-2.5">
+                      <div className="flex justify-between items-center">
+                        <p className="text-xs font-black text-[#a4567d]">PC / Variante {index + 1}</p>
+                        <button type="button" onClick={() => removeVariant(index)} className="text-xs font-bold text-rose-500">Eliminar</button>
+                      </div>
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        <input value={variant.nombre} onChange={(e) => updateVariant(index, 'nombre', e.target.value)} placeholder="Nombre de la PC / opción *" className="rounded-xl border px-3 py-2 text-xs font-bold" />
+                        <input value={variant.integrante} onChange={(e) => updateVariant(index, 'integrante', e.target.value)} placeholder="Idols (ej: Sunghoon, Ni-ki)" className="rounded-xl border px-3 py-2 text-xs" />
+                        <input type="number" min="0" step="0.01" value={variant.precio} onChange={(e) => updateVariant(index, 'precio', e.target.value)} placeholder="Precio ($)" className="rounded-xl border px-3 py-2 text-xs font-bold" />
+                        <input type="number" min="0" step="1" value={variant.stock} onChange={(e) => updateVariant(index, 'stock', e.target.value)} placeholder="Stock" className="rounded-xl border px-3 py-2 text-xs font-bold" />
+                      </div>
+
+                      {/* Chips rápidos de idols por variante */}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {idolsActuales.map((idol) => (
+                          <span
+                            key={idol}
+                            className="rounded-full bg-pink-100 text-pink-800 px-2.5 py-0.5 text-[11px] font-bold inline-flex items-center gap-1"
+                          >
+                            {idol}
+                            <button
+                              type="button"
+                              onClick={() => quitarIdolDeVariante(index, idol)}
+                              className="text-pink-600 hover:text-rose-700 font-black"
+                            >
+                              ×
+                            </button>
+                          </span>
+                        ))}
+                        <input
+                          value={nuevoIdolInput[index] || ''}
+                          onChange={(e) => setNuevoIdolInput((prev) => ({ ...prev, [index]: e.target.value }))}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              agregarIdolAVariante(index, nuevoIdolInput[index] || '');
+                            }
+                          }}
+                          placeholder="+ Agregar idol (Enter)"
+                          className="rounded-full border border-dashed border-pink-300 px-2.5 py-0.5 text-[11px] outline-none"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <label className="flex cursor-pointer items-center justify-center rounded-xl border border-dashed border-[#d9a6bf] bg-[#fff7fb] px-3 py-2 text-xs font-semibold text-[#a64d78]">
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            disabled={saving}
+                            onChange={(e) => {
+                              const f = e.target.files ? e.target.files.item(0) : null;
+                              if (f) uploadVariantImage(index, f);
+                              e.target.value = '';
+                            }}
+                          />
+                          ♡ Foto desde galería
+                        </label>
+                        <input
+                          value={variant.imagen}
+                          onChange={(e) => updateVariant(index, 'imagen', e.target.value)}
+                          placeholder="O pega URL de foto de esta PC..."
+                          className="rounded-xl border px-3 py-2 text-xs"
+                        />
+                      </div>
+                      {variant.imagen && (
+                        <img
+                          src={variant.imagen}
+                          alt=""
+                          onError={(e) => {
+                            e.currentTarget.style.display = 'none';
+                          }}
+                          className="max-h-24 rounded-xl object-contain"
+                        />
+                      )}
+                    </div>
+                  );
+                })}
+              </section>
+            )}
+
+            {modalTab === 'pedidos' && (
+              <div className="mt-5 space-y-3">
+                <input
+                  value={modalOrderSearch}
+                  onChange={(e) => setModalOrderSearch(e.target.value)}
+                  placeholder="Buscar comprador u opción en este set..."
+                  className="w-full rounded-xl border border-[#eee3eb] px-3.5 py-2.5 text-xs"
+                />
+
+                {pedidosDelProductoEnModal.length === 0 ? (
+                  <p className="text-xs text-zinc-400 py-6 text-center rounded-2xl border border-[#f0e3eb] bg-[#fffafd]">
+                    No hay pedidos activos registrados para este producto o set.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {pedidosDelProductoEnModal.map((ped) => {
+                      const cli = resolverInfoCliente(ped);
+                      return (
+                        <div
+                          key={ped.id}
+                          className="rounded-2xl border border-[#f0e3eb] bg-[#fffcfd] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                        >
+                          <div>
+                            <p className="text-xs font-black text-zinc-900">
+                              {cli.nombre} · <span className="text-[#b34c80]">{ped.producto_nombre}</span>
+                            </p>
+                            <p className="text-[11px] text-zinc-500">
+                              ${Number(ped.total_pagar || 0).toFixed(2)} USD · {ped.estado_pago || 'Pendiente'}
+                            </p>
+                          </div>
+                          <div className="flex gap-1.5">
+                            <button
+                              type="button"
+                              disabled={saving}
+                              onClick={() => quitarPedidoShop(ped, cli.nombre, false)}
+                              className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-extrabold text-rose-600"
+                            >
+                              🗑️ Sin stock
+                            </button>
+                            <button
+                              type="button"
+                              disabled={saving}
+                              onClick={() => quitarPedidoShop(ped, cli.nombre, true)}
+                              className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-extrabold text-amber-800"
+                            >
+                              ↩️ Devolver +1
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="mt-6 flex justify-end gap-2">
               <button onClick={() => setShowForm(false)} disabled={saving} className="rounded-xl border border-[#eee3eb] px-5 py-3 text-sm font-bold">Cancelar</button>
