@@ -22,7 +22,7 @@ import type {
 import AdminOverview from "@/components/AdminOverview";
 import AdminPaymentVerifier from "@/components/AdminPaymentVerifier";
 import AdminGosManager from "@/components/AdminGosManager";
-import AdminShopManager from "@/components/AdminShopManager";
+import AdminShopPage from "./shop/page";
 import AdminShipmentsManager from "@/components/AdminShipmentsManager";
 import AdminJoinerCRM from "@/components/AdminJoinerCRM";
 import AdminSiteEditor from "@/components/AdminSiteEditor";
@@ -583,15 +583,7 @@ export default function AdminDashboardPage() {
             />
           )}
 
-          {activeTab === "shop" && (
-            <AdminShopManager
-              shopItems={shopItems}
-              claims={claims}
-              users={users}
-              onRefresh={refreshAllData}
-              onOpenJoiner={openJoinerCard}
-            />
-          )}
+          {activeTab === "shop" && <AdminShopPage />}
 
           {activeTab === "shipments" && authUser && (
             <AdminShipmentsManager
