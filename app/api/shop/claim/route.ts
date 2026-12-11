@@ -15,17 +15,25 @@ export async function POST(request: Request) {
     const itemId = String(body.itemId || '').trim();
     const fairMode = body.fairMode === true;
     const fairBuyerName = String(body.fairBuyerName || '').trim();
+    const requestedOption = String(
+      body.selectedOption || body.option || body.member || ''
+    ).trim();
+    const requestedQty = Math.max(1, Math.floor(asNumber(body.quantity, 1)));
 
     if (!itemId) {
       return NextResponse.json({ error: 'Ítem no especificado.' }, { status: 400 });
     }
     if (fairMode && !fairBuyerName) {
-      return NextResponse.json({ error: 'Escribe el nombre del cliente de feria.' }, { status: 400 });
+      return NextResponse.json(
+        { error: 'Escribe el nombre del cliente de feria.' },
+        { status: 400 }
+      );
     }
 
     let buyerUid = 'FAIR_SALE';
     let buyerCode = 'FERIA';
     let buyerName = fairBuyerName || 'Cliente Feria';
+    let buyerEmail = '';
 
     if (fairMode) {
       await requireAdmin(request);
@@ -42,6 +50,7 @@ export async function POST(request: Request) {
       buyerUid = decoded.uid;
       buyerCode = String(profile.joinerCode || 'HYU');
       buyerName = String(profile.name || decoded.email || 'Joiner');
+      buyerEmail = String(profile.email || decoded.email || '').trim().toLowerCase();
     }
 
     const claimRef = db.collection('claims').doc();
@@ -51,16 +60,17 @@ export async function POST(request: Request) {
       let product: Record<string, any> | null = null;
       let source: 'shop_items' | 'tienda_productos' | 'productos' | null = null;
 
-      // La tienda pública combina estas tres colecciones. Resolver el mismo ID
-      // contra las tres evita que un producto visible quede sin poder reclamarse.
       for (const collectionName of ['shop_items', 'tienda_productos', 'productos'] as const) {
         const directRef = db.collection(collectionName).doc(itemId);
         const directSnap = await tx.get(directRef);
 
         if (directSnap.exists) {
           const candidate = directSnap.data() || {};
-          const isShopProduct = collectionName !== 'productos' ||
-            candidate.isShop === true || candidate.is_shop === true || !candidate.go_id;
+          const isShopProduct =
+            collectionName !== 'productos' ||
+            candidate.isShop === true ||
+            candidate.is_shop === true ||
+            !candidate.go_id;
           if (isShopProduct) {
             productRef = directSnap.ref;
             product = candidate;
@@ -83,8 +93,11 @@ export async function POST(request: Request) {
 
           const found = querySnap.docs[0];
           const candidate = found.data() || {};
-          const isShopProduct = collectionName !== 'productos' ||
-            candidate.isShop === true || candidate.is_shop === true || !candidate.go_id;
+          const isShopProduct =
+            collectionName !== 'productos' ||
+            candidate.isShop === true ||
+            candidate.is_shop === true ||
+            !candidate.go_id;
           if (!isShopProduct) continue;
 
           productRef = found.ref;
@@ -98,50 +111,65 @@ export async function POST(request: Request) {
 
       if (!productRef || !product || !source) throw new Error('NOT_FOUND');
 
-      const stockField = source === 'shop_items' && product.stock !== undefined
-        ? 'stock'
-        : product.cantidad_disponible !== undefined
+      const stockField =
+        source === 'shop_items' && product.stock !== undefined
+          ? 'stock'
+          : product.cantidad_disponible !== undefined
           ? 'cantidad_disponible'
           : 'stock';
       const currentStock = asNumber(product[stockField]);
       if (currentStock <= 0) throw new Error('OUT_OF_STOCK');
+      if (requestedQty > currentStock) throw new Error('INSUFFICIENT_STOCK');
 
       const price = asNumber(product.price ?? product.precio, -1);
       if (price < 0) throw new Error('INVALID_PRICE');
 
-      const group = String(product.group || product.grupo || product.group_name || 'K-POP').trim();
+      const group = String(
+        product.group || product.grupo || product.group_name || 'K-POP'
+      ).trim();
       const title = String(product.title || product.nombre_producto || 'Producto').trim();
-      const member = String(product.member || product.integrante || '').trim();
+      const defaultMember = String(product.member || product.integrante || '').trim();
+      const chosenOption = requestedOption || defaultMember || title;
       const image = String(
         product.image || product.imagen_producto || product.imagen_url || ''
       ).trim();
       const stableItemId = String(product.id ?? productRef.id);
       const now = new Date().toISOString();
+      const totalOrderPrice = Math.round(price * requestedQty * 100) / 100;
 
-      const newClaim: ClaimRecord = {
+      const newClaim: ClaimRecord & Record<string, any> = {
         id: claimRef.id,
         userId: buyerUid,
+        uid: buyerUid,
+        email: buyerEmail,
+        userEmail: buyerEmail,
         joinerCode: buyerCode,
         joinerName: buyerName,
         source: 'shop',
         itemId: stableItemId,
-        itemTitle: `${group} — ${member ? `${member} · ` : ''}${title}`,
+        member: chosenOption,
+        option: chosenOption,
+        quantity: requestedQty,
+        itemTitle:
+          requestedQty > 1
+            ? `${group} — ${title} (${chosenOption}) x${requestedQty}`
+            : `${group} — ${title} (${chosenOption})`,
         itemImage: image,
-        totalPrice: Math.round(price * 100) / 100,
-        amountPaid: fairMode ? Math.round(price * 100) / 100 : 0,
+        totalPrice: totalOrderPrice,
+        amountPaid: fairMode ? totalOrderPrice : 0,
         status: fairMode ? 'Enviado' : 'Pendiente de pago',
         createdAt: now,
       };
 
       tx.update(productRef, {
-        [stockField]: currentStock - 1,
+        [stockField]: currentStock - requestedQty,
         updated_at: now,
       });
       tx.create(claimRef, newClaim);
 
       return {
         claimId: claimRef.id,
-        remainingStock: currentStock - 1,
+        remainingStock: currentStock - requestedQty,
         itemTitle: newClaim.itemTitle,
       };
     });
@@ -152,9 +180,19 @@ export async function POST(request: Request) {
     const errors: Record<string, { message: string; status: number }> = {
       UNAUTHORIZED: { message: 'Inicia sesión para reclamar este producto.', status: 401 },
       FORBIDDEN: { message: 'No tienes permiso para realizar esta acción.', status: 403 },
-      NOT_FOUND: { message: 'No encontramos este producto. Actualiza la tienda e inténtalo otra vez.', status: 404 },
+      NOT_FOUND: {
+        message: 'No encontramos este producto. Actualiza la tienda e inténtalo otra vez.',
+        status: 404,
+      },
       OUT_OF_STOCK: { message: 'Este producto acaba de agotarse.', status: 409 },
-      INVALID_PRICE: { message: 'El precio de este producto necesita revisión administrativa.', status: 409 },
+      INSUFFICIENT_STOCK: {
+        message: 'No hay suficiente stock disponible para la cantidad solicitada.',
+        status: 409,
+      },
+      INVALID_PRICE: {
+        message: 'El precio de este producto necesita revisión administrativa.',
+        status: 409,
+      },
     };
     const mapped = errors[code];
     return NextResponse.json(
