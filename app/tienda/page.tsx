@@ -18,6 +18,13 @@ import {
   Check,
 } from "lucide-react";
 
+type ParsedShopOption = {
+  label: string;
+  price: number;
+  stock: number;
+  image: string;
+};
+
 function normalizeMemberName(raw: string): string {
   const clean = raw.trim().toUpperCase();
   if (clean === "EVAN" || clean === "HEESEUNG") return "HEESEUNG / EVAN";
@@ -25,26 +32,91 @@ function normalizeMemberName(raw: string): string {
   return clean;
 }
 
-function extractItemOptions(item: any): string[] {
+function getBaseSetTitle(rawTitle: string): string {
+  const clean = String(rawTitle || "").trim();
+  if (!clean) return "";
+  if (clean.includes(" — ")) return clean.split(" — ")[0].trim();
+  if (clean.includes(" - ")) return clean.split(" - ")[0].trim();
+  return clean;
+}
+
+function extractItemOptions(item: any, allItems: any[] = []): ParsedShopOption[] {
+  const fallbackImg = String(item?.image || "").trim();
+  const fallbackPrice = Number(item?.price ?? 0);
+  const fallbackStock = Math.max(0, Number(item?.stock ?? 0));
+
   const rawList =
-    Array.isArray(item?.options)
+    Array.isArray(item?.options) && item.options.length > 0
       ? item.options
-      : Array.isArray(item?.variants)
+      : Array.isArray(item?.variants) && item.variants.length > 0
       ? item.variants
-      : Array.isArray(item?.items)
+      : Array.isArray(item?.items) && item.items.length > 0
       ? item.items
       : [];
 
-  const parsedFromArray = rawList
-    .map((opt: any) =>
-      typeof opt === "string"
-        ? opt.trim()
-        : String(opt?.label || opt?.name || opt?.title || opt?.member || "").trim()
-    )
-    .filter(Boolean);
+  if (rawList.length > 0) {
+    const mapped = rawList
+      .map((opt: any) => {
+        if (typeof opt === "string") {
+          const lbl = opt.trim();
+          if (!lbl) return null;
+          return {
+            label: lbl,
+            price: fallbackPrice,
+            stock: fallbackStock > 0 ? fallbackStock : 1,
+            image: fallbackImg,
+          };
+        }
+        const lbl = String(
+          opt?.label || opt?.name || opt?.nombre || opt?.title || opt?.member || ""
+        ).trim();
+        if (!lbl) return null;
+        return {
+          label: lbl,
+          price:
+            opt?.price !== undefined && opt?.price !== null
+              ? Number(opt.price)
+              : opt?.precio !== undefined && opt?.precio !== null
+              ? Number(opt.precio)
+              : fallbackPrice,
+          stock:
+            opt?.stock !== undefined && opt?.stock !== null
+              ? Math.max(0, Number(opt.stock))
+              : fallbackStock > 0
+              ? fallbackStock
+              : 1,
+          image: String(opt?.image || opt?.imagen || fallbackImg || "").trim(),
+        };
+      })
+      .filter(Boolean) as ParsedShopOption[];
 
-  if (parsedFromArray.length > 0) {
-    return Array.from(new Set(parsedFromArray));
+    if (mapped.length > 0) return mapped;
+  }
+
+  const baseTitle = getBaseSetTitle(String(item?.title || "")).toLowerCase();
+  const groupStr = String(item?.group || "").trim().toLowerCase();
+  const siblings = allItems.filter((other: any) => {
+    const otherBase = getBaseSetTitle(String(other?.title || "")).toLowerCase();
+    const otherGroup = String(other?.group || "").trim().toLowerCase();
+    return Boolean(baseTitle && otherBase === baseTitle && otherGroup === groupStr);
+  });
+
+  if (siblings.length > 1) {
+    return siblings.map((sib: any) => {
+      const rawT = String(sib?.title || "").trim();
+      const optLbl = rawT.includes(" — ")
+        ? rawT.split(" — ").slice(1).join(" — ").trim()
+        : rawT.includes(" - ")
+        ? rawT.split(" - ").slice(1).join(" - ").trim()
+        : String(sib?.member || rawT || "Opción").trim();
+
+      return {
+        label: optLbl,
+        price: Number(sib?.price ?? fallbackPrice),
+        stock: Math.max(0, Number(sib?.stock ?? 0)),
+        image: String(sib?.image || fallbackImg || "").trim(),
+      };
+    });
   }
 
   const memberStr = String(item?.member || "").trim();
@@ -53,13 +125,25 @@ function extractItemOptions(item: any): string[] {
       .split(",")
       .map((p) => p.trim())
       .filter(Boolean);
-    if (parts.length > 0) return Array.from(new Set(parts));
+    if (parts.length > 0) {
+      return parts.map((p) => ({
+        label: p,
+        price: fallbackPrice,
+        stock: fallbackStock,
+        image: fallbackImg,
+      }));
+    }
   }
 
-  const singleLabel =
-    memberStr ||
-    String(item?.title || "Artículo único").trim();
-  return [singleLabel];
+  const singleLabel = memberStr || String(item?.title || "Opción única").trim();
+  return [
+    {
+      label: singleLabel,
+      price: fallbackPrice,
+      stock: fallbackStock,
+      image: fallbackImg,
+    },
+  ];
 }
 
 export default function TiendaPocamarketPage() {
@@ -89,7 +173,7 @@ export default function TiendaPocamarketPage() {
 
   // Modal de selección de opción y confirmación de pedido
   const [modalItem, setModalItem] = useState<ShopItem | null>(null);
-  const [modalOptions, setModalOptions] = useState<string[]>([]);
+  const [modalOptions, setModalOptions] = useState<ParsedShopOption[]>([]);
   const [chosenOption, setChosenOption] = useState<string>("");
   const [chosenQty, setChosenQty] = useState<number>(1);
   const [modalError, setModalError] = useState<string>("");
@@ -193,13 +277,29 @@ export default function TiendaPocamarketPage() {
       return;
     }
 
-    const opts = extractItemOptions(item);
+    const opts = extractItemOptions(item, items);
+    const firstAvailable = opts.find((o) => o.stock > 0) || opts[0];
     setModalItem(item);
     setModalOptions(opts);
-    setChosenOption(opts[0] || item.title);
+    setChosenOption(firstAvailable?.label || item.title);
     setChosenQty(1);
     setModalError("");
   };
+
+  const activeOptionObj =
+    modalOptions.find((o) => o.label === chosenOption) || modalOptions[0] || null;
+  const maxSelectableQty = Math.max(
+    1,
+    activeOptionObj && activeOptionObj.stock > 0
+      ? Math.min(Number(modalItem?.stock || 1), activeOptionObj.stock)
+      : Number(modalItem?.stock || 1)
+  );
+  const unitPriceToCharge =
+    activeOptionObj && Number.isFinite(activeOptionObj.price)
+      ? activeOptionObj.price
+      : Number(modalItem?.price || 0);
+  const previewImageToShow =
+    activeOptionObj?.image || String(modalItem?.image || "");
 
   const handleConfirmClaim = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -208,7 +308,7 @@ export default function TiendaPocamarketPage() {
       setModalError("Selecciona una opción antes de confirmar tu pedido.");
       return;
     }
-    const safeQty = Math.max(1, Math.min(modalItem.stock, Number(chosenQty || 1)));
+    const safeQty = Math.max(1, Math.min(maxSelectableQty, Number(chosenQty || 1)));
 
     setClaimingId(modalItem.id);
     setModalError("");
@@ -227,6 +327,7 @@ export default function TiendaPocamarketPage() {
           selectedOption: chosenOption.trim(),
           option: chosenOption.trim(),
           member: chosenOption.trim(),
+          unitPrice: unitPriceToCharge,
           fairMode,
           fairBuyerName: fairBuyerName.trim(),
         }),
@@ -618,7 +719,7 @@ export default function TiendaPocamarketPage() {
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
           <form
             onSubmit={handleConfirmClaim}
-            className="bg-white border border-[#eaeaea] rounded-2xl max-w-md w-full p-6 space-y-4 text-xs"
+            className="bg-white border border-[#eaeaea] rounded-3xl max-w-md w-full p-5 sm:p-6 space-y-4 text-xs shadow-2xl"
           >
             <div className="flex items-start justify-between gap-3 border-b border-[#f0f0f0] pb-3">
               <div>
@@ -638,6 +739,21 @@ export default function TiendaPocamarketPage() {
               </button>
             </div>
 
+            {previewImageToShow && (
+              <div className="relative h-44 rounded-2xl border border-[#f0f0f0] bg-[#fafafa] flex items-center justify-center overflow-hidden p-2">
+                <img
+                  src={previewImageToShow}
+                  alt={chosenOption || modalItem.title}
+                  className="max-h-full max-w-full object-contain"
+                />
+                {activeOptionObj && (
+                  <span className="absolute bottom-2 right-2 rounded-full bg-[#141414]/85 text-white px-2.5 py-0.5 text-[10px] font-extrabold">
+                    ${unitPriceToCharge.toFixed(2)} USD
+                  </span>
+                )}
+              </div>
+            )}
+
             {modalError && (
               <div className="bg-red-50 border border-red-200 text-red-700 rounded-xl p-3 font-bold">
                 {modalError}
@@ -648,24 +764,78 @@ export default function TiendaPocamarketPage() {
               <label className="block font-extrabold text-[#141414]">
                 {modalOptions.length > 1
                   ? "Escoge la opción que deseas reclamar:"
-                  : "Opción disponible (único ítem):"}
+                  : "Opción disponible:"}
               </label>
-              <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
+
+              <select
+                value={chosenOption}
+                onChange={(e) => {
+                  const nextOpt = e.target.value;
+                  setChosenOption(nextOpt);
+                  const found = modalOptions.find((o) => o.label === nextOpt);
+                  const limit = Math.max(
+                    1,
+                    found && found.stock > 0
+                      ? Math.min(Number(modalItem.stock || 1), found.stock)
+                      : Number(modalItem.stock || 1)
+                  );
+                  setChosenQty((q) => Math.min(q, limit));
+                }}
+                className="w-full rounded-xl border border-[#dcdcdc] bg-[#fafafa] px-3.5 py-2.5 text-xs font-extrabold text-[#141414] focus:border-[#e89bb9] focus:bg-white focus:outline-none"
+              >
+                {modalOptions.map((opt) => (
+                  <option
+                    key={opt.label}
+                    value={opt.label}
+                    disabled={opt.stock <= 0}
+                  >
+                    {opt.label} — ${opt.price.toFixed(2)} USD{" "}
+                    {opt.stock > 0 ? `(${opt.stock} disp.)` : "(Agotado)"}
+                  </option>
+                ))}
+              </select>
+
+              <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1 pt-1">
                 {modalOptions.map((opt) => {
-                  const active = chosenOption === opt;
+                  const active = chosenOption === opt.label;
+                  const disabledOpt = opt.stock <= 0;
                   return (
                     <button
-                      key={opt}
+                      key={opt.label}
                       type="button"
-                      onClick={() => setChosenOption(opt)}
-                      className={`w-full text-left px-3.5 py-2.5 rounded-xl border font-bold flex items-center justify-between transition-colors ${
-                        active
+                      disabled={disabledOpt}
+                      onClick={() => {
+                        setChosenOption(opt.label);
+                        const limit = Math.max(
+                          1,
+                          Math.min(Number(modalItem.stock || 1), opt.stock)
+                        );
+                        setChosenQty((q) => Math.min(q, limit));
+                      }}
+                      className={`w-full text-left px-3 py-2 rounded-xl border font-bold flex items-center justify-between gap-2 transition-colors ${
+                        disabledOpt
+                          ? "bg-[#f5f5f5] border-[#eaeaea] text-[#999999] line-through cursor-not-allowed"
+                          : active
                           ? "bg-[#f9d8e6]/50 border-[#e89bb9] text-[#7a2648]"
                           : "bg-[#fafafa] border-[#eaeaea] text-[#333333] hover:border-[#141414]"
                       }`}
                     >
-                      <span>{opt}</span>
-                      {active && <Check className="w-4 h-4 text-[#7a2648]" />}
+                      <span className="flex items-center gap-2 min-w-0">
+                        {opt.image && (
+                          <img
+                            src={opt.image}
+                            alt={opt.label}
+                            className="w-7 h-7 rounded-lg object-cover border border-[#eaeaea] bg-white flex-shrink-0"
+                          />
+                        )}
+                        <span className="truncate">{opt.label}</span>
+                      </span>
+                      <span className="flex items-center gap-1.5 flex-shrink-0">
+                        <span className="text-[11px] font-black">
+                          ${opt.price.toFixed(2)}
+                        </span>
+                        {active && <Check className="w-4 h-4 text-[#7a2648]" />}
+                      </span>
                     </button>
                   );
                 })}
@@ -673,15 +843,17 @@ export default function TiendaPocamarketPage() {
             </div>
 
             <div className="flex items-center justify-between gap-4 pt-1">
-              <label className="font-bold text-[#444444]">Cantidad</label>
+              <label className="font-bold text-[#444444]">
+                Cantidad (máx. {maxSelectableQty})
+              </label>
               <input
                 type="number"
                 min={1}
-                max={modalItem.stock}
+                max={maxSelectableQty}
                 value={chosenQty}
                 onChange={(e) =>
                   setChosenQty(
-                    Math.max(1, Math.min(modalItem.stock, Number(e.target.value) || 1))
+                    Math.max(1, Math.min(maxSelectableQty, Number(e.target.value) || 1))
                   )
                 }
                 className="w-24 border border-[#dcdcdc] rounded-xl px-3 py-2 font-extrabold text-right"
@@ -696,7 +868,7 @@ export default function TiendaPocamarketPage() {
               <div className="flex items-center justify-between">
                 <span className="text-[#666666] font-bold">Total a pagar:</span>
                 <span className="text-base font-black text-[#7a2648]">
-                  ${(modalItem.price * chosenQty).toFixed(2)} USD
+                  ${(unitPriceToCharge * chosenQty).toFixed(2)} USD
                 </span>
               </div>
               <p className="text-[11px] text-[#777777] pt-1">
