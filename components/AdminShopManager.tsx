@@ -22,6 +22,7 @@ import {
   ChevronRight,
   Copy,
   Eye,
+  Image as ImageIcon,
 } from "lucide-react";
 
 interface Props {
@@ -47,6 +48,15 @@ type ExpandedOrderRow = {
 };
 
 type ShopViewTab = "productos" | "pedidos";
+
+interface EditableVariantRow {
+  id?: string;
+  label: string;
+  price: string;
+  stock: string;
+  image: string;
+  isNew?: boolean;
+}
 
 function inferGroupFromText(text: string): string {
   const upper = String(text || "").toUpperCase();
@@ -78,6 +88,27 @@ function normalizeItemTitle(rawTitle: string): string {
     .replace(/\s*\(\$[\d.]+\)\s*$/i, "")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+function extractSetBaseTitle(rawTitle: string): string {
+  const clean = String(rawTitle || "").trim();
+  if (!clean) return "";
+  const dashIdx = clean.indexOf(" — ");
+  if (dashIdx > 0) return clean.slice(0, dashIdx).trim();
+  const doubleDashIdx = clean.indexOf(" - ");
+  if (doubleDashIdx > 0) return clean.slice(0, doubleDashIdx).trim();
+  return clean;
+}
+
+function extractOptionLabelFromTitle(rawTitle: string, fallbackMember?: string): string {
+  const clean = String(rawTitle || "").trim();
+  if (clean.includes(" — ")) {
+    return clean.split(" — ").slice(1).join(" — ").trim();
+  }
+  if (clean.includes(" - ")) {
+    return clean.split(" - ").slice(1).join(" - ").trim();
+  }
+  return String(fallbackMember || clean || "Opción").trim();
 }
 
 function getPaymentBadge(total: number, paid: number): {
@@ -161,11 +192,13 @@ export default function AdminShopManager({
   const [editingProduct, setEditingProduct] = useState<{
     id: string;
     group: string;
+    category: string;
     member: string;
     title: string;
-    price: string;
-    stock: string;
     image: string;
+    gallery: string[];
+    activePreviewImage: string;
+    variants: EditableVariantRow[];
   } | null>(null);
 
   const [editingOrder, setEditingOrder] = useState<{
@@ -237,6 +270,52 @@ export default function AdminShopManager({
         .filter(Boolean)
     )
   );
+
+  const openProductEditor = (item: ShopItem) => {
+    const baseTitle = extractSetBaseTitle(item.title || "");
+    const normBase = normalizeItemTitle(baseTitle);
+    const sameSetItems = shopItems.filter((it) => {
+      if (String(it.id) === String(item.id)) return true;
+      const itBase = extractSetBaseTitle(it.title || "");
+      return (
+        normBase &&
+        normalizeItemTitle(itBase) === normBase &&
+        String(it.group || "").trim().toLowerCase() ===
+          String(item.group || "").trim().toLowerCase()
+      );
+    });
+
+    const sourceList = sameSetItems.length > 0 ? sameSetItems : [item];
+    const gallery = Array.from(
+      new Set(
+        [
+          String(item.image || "").trim(),
+          ...sourceList.map((s) => String(s.image || "").trim()),
+        ].filter(Boolean)
+      )
+    );
+
+    const variants: EditableVariantRow[] = sourceList.map((s) => ({
+      id: String(s.id),
+      label: extractOptionLabelFromTitle(s.title || "", String(s.member || "")),
+      price: String(s.price ?? 0),
+      stock: String(s.stock ?? 0),
+      image: String(s.image || ""),
+      isNew: false,
+    }));
+
+    setEditingProduct({
+      id: String(item.id),
+      group: String(item.group || ""),
+      category: String((item as any).category || classifyProductCategory(item)),
+      member: String(item.member || ""),
+      title: baseTitle || String(item.title || ""),
+      image: String(item.image || gallery[0] || ""),
+      gallery,
+      activePreviewImage: String(item.image || gallery[0] || ""),
+      variants,
+    });
+  };
 
   const handleSaveAvatar = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -406,26 +485,79 @@ export default function AdminShopManager({
     setMsg("");
     try {
       const token = await getToken();
-      const res = await fetch("/api/data/productos_tienda", {
-        method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          filters: [["id", editingProduct.id]],
-          values: {
-            group: editingProduct.group.trim(),
-            member: editingProduct.member.trim(),
-            title: editingProduct.title.trim(),
-            price: Number(editingProduct.price || 0),
-            stock: Math.max(0, Number(editingProduct.stock || 0)),
-            image: editingProduct.image.trim(),
+      const cleanBaseTitle = editingProduct.title.trim();
+      const cleanGroup = editingProduct.group.trim();
+      const defaultCover =
+        editingProduct.image.trim() || editingProduct.gallery[0] || "";
+
+      const validVariants = editingProduct.variants.filter((v) =>
+        v.label.trim()
+      );
+
+      if (validVariants.length === 0) {
+        throw new Error("Agrega al menos una opción o variante con nombre.");
+      }
+
+      const existingToPatch = validVariants.filter((v) => !v.isNew && v.id);
+      const newToCreate = validVariants.filter((v) => v.isNew || !v.id);
+
+      for (const v of existingToPatch) {
+        const fullTitle =
+          validVariants.length > 1
+            ? `${cleanBaseTitle} — ${v.label.trim()}`
+            : cleanBaseTitle;
+        const res = await fetch("/api/data/productos_tienda", {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
           },
-        }),
-      });
-      if (!res.ok) throw new Error("No se pudo actualizar el artículo.");
-      setMsg(`Artículo "${editingProduct.title}" actualizado.`);
+          body: JSON.stringify({
+            filters: [["id", String(v.id)]],
+            values: {
+              group: cleanGroup,
+              category: editingProduct.category,
+              member: editingProduct.member.trim() || v.label.trim(),
+              title: fullTitle,
+              price: Number(v.price || 0),
+              stock: Math.max(0, Number(v.stock || 0)),
+              image: v.image.trim() || defaultCover,
+            },
+          }),
+        });
+        if (!res.ok) {
+          throw new Error(`No se pudo actualizar "${v.label}".`);
+        }
+      }
+
+      if (newToCreate.length > 0) {
+        const createRes = await fetch("/api/shop/create", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            items: newToCreate.map((v) => ({
+              group: cleanGroup,
+              member: editingProduct.member.trim() || v.label.trim(),
+              category: editingProduct.category,
+              isFanmade: editingProduct.category === "Fanmade",
+              title: `${cleanBaseTitle} — ${v.label.trim()}`,
+              price: Number(v.price || 0),
+              stock: Math.max(0, Number(v.stock || 1)),
+              image: v.image.trim() || defaultCover,
+            })),
+          }),
+        });
+        if (!createRes.ok) {
+          throw new Error("No se pudieron agregar las variantes nuevas.");
+        }
+      }
+
+      setMsg(
+        `Cambios guardados en "${cleanBaseTitle}" (${validVariants.length} opción(es)).`
+      );
       setEditingProduct(null);
       await onRefresh();
     } catch (err: any) {
@@ -1191,19 +1323,9 @@ export default function AdminShopManager({
                                 <div className="inline-flex items-center gap-1">
                                   <button
                                     type="button"
-                                    onClick={() =>
-                                      setEditingProduct({
-                                        id: itemId,
-                                        group: String(item.group || ""),
-                                        member: String(item.member || ""),
-                                        title: String(item.title || ""),
-                                        price: String(item.price ?? 0),
-                                        stock: String(item.stock ?? 0),
-                                        image: String(item.image || ""),
-                                      })
-                                    }
+                                    onClick={() => openProductEditor(item)}
                                     className="p-1.5 rounded-lg border border-[#eaeaea] hover:border-[#141414] bg-white"
-                                    title="Editar artículo"
+                                    title="Editar artículo y variantes"
                                   >
                                     <Pencil className="w-3.5 h-3.5" />
                                   </button>
@@ -1412,20 +1534,10 @@ export default function AdminShopManager({
 
                     <button
                       type="button"
-                      onClick={() =>
-                        setEditingProduct({
-                          id: String(activeDetailProduct.id),
-                          group: String(activeDetailProduct.group || ""),
-                          member: String(activeDetailProduct.member || ""),
-                          title: String(activeDetailProduct.title || ""),
-                          price: String(activeDetailProduct.price ?? 0),
-                          stock: String(activeDetailProduct.stock ?? 0),
-                          image: String(activeDetailProduct.image || ""),
-                        })
-                      }
+                      onClick={() => openProductEditor(activeDetailProduct)}
                       className="w-full bg-[#b84c78] hover:bg-[#9e3c64] text-white rounded-full py-2.5 text-xs font-extrabold transition"
                     >
-                      Editar artículo
+                      Editar artículo y opciones
                     </button>
                   </>
                 )}
@@ -2029,27 +2141,127 @@ export default function AdminShopManager({
         )}
       </div>
 
+      {/* Modal de Edición de Producto con Layout Visual + Variantes Múltiples */}
       {editingProduct && (
-        <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-3 sm:p-5">
           <form
             onSubmit={handleSaveProductEdit}
-            className="bg-white border border-[#eaeaea] rounded-2xl max-w-md w-full p-5 space-y-4 text-xs shadow-xl"
+            className="bg-white border border-[#f0dce6] rounded-3xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-5 sm:p-6 space-y-5 text-xs shadow-2xl"
           >
-            <div className="flex items-center justify-between border-b border-[#eaeaea] pb-2.5">
-              <h4 className="text-sm font-black uppercase">Editar Artículo</h4>
+            <div className="flex items-center justify-between border-b border-[#f0e3eb] pb-3">
+              <div>
+                <h4 className="text-base font-black text-[#141414]">
+                  Editar producto y opciones ♡
+                </h4>
+                <p className="text-[11px] text-[#666666]">
+                  Sube fotos desde tu galería y ajusta precio, stock o foto de cada opción.
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setEditingProduct(null)}
-                className="p-1 border border-[#eaeaea]"
+                className="p-1.5 rounded-full border border-[#eaeaea] hover:bg-[#fafafa]"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
+            {/* Bloque de foto principal + galería lateral */}
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5 items-start bg-[#fff9fb] border border-[#f3dce6] rounded-2xl p-3.5">
+              <div className="sm:col-span-7 relative rounded-2xl border border-[#f0c6d8] bg-white overflow-hidden aspect-[4/3] flex items-center justify-center">
+                <span className="absolute top-2.5 left-2.5 z-10 bg-[#e89bb9] text-white text-[10px] font-extrabold px-2.5 py-0.5 rounded-full">
+                  Principal
+                </span>
+                {editingProduct.activePreviewImage || editingProduct.image ? (
+                  <img
+                    src={editingProduct.activePreviewImage || editingProduct.image}
+                    alt={editingProduct.title}
+                    className="w-full h-full object-contain p-2"
+                  />
+                ) : (
+                  <div className="text-center text-[#888888] space-y-1">
+                    <ImageIcon className="w-6 h-6 mx-auto" />
+                    <p className="text-[11px]">Sin foto principal</p>
+                  </div>
+                )}
+              </div>
+
+              <div className="sm:col-span-5 space-y-2.5">
+                <div className="grid grid-cols-3 gap-2">
+                  {editingProduct.gallery.slice(0, 5).map((gUrl, idx) => {
+                    const isMain = gUrl === editingProduct.image;
+                    return (
+                      <button
+                        key={`${gUrl}_${idx}`}
+                        type="button"
+                        onClick={() =>
+                          setEditingProduct({
+                            ...editingProduct,
+                            activePreviewImage: gUrl,
+                            image: gUrl,
+                          })
+                        }
+                        className={`aspect-square rounded-xl border overflow-hidden bg-white flex items-center justify-center ${
+                          isMain
+                            ? "border-[#b84c78] ring-2 ring-[#f9d8e6]"
+                            : "border-[#eaeaea]"
+                        }`}
+                        title="Usar como foto principal"
+                      >
+                        <img
+                          src={gUrl}
+                          alt={`Miniatura ${idx + 1}`}
+                          className="w-full h-full object-cover"
+                        />
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="bg-white border border-dashed border-[#e89bb9] rounded-2xl p-2.5 space-y-2">
+                  <PhotoUploader
+                    label="+ Añadir foto desde galería"
+                    onUploaded={(url) => {
+                      const nextGallery = Array.from(
+                        new Set([url, ...editingProduct.gallery])
+                      );
+                      setEditingProduct({
+                        ...editingProduct,
+                        image: editingProduct.image || url,
+                        activePreviewImage: url,
+                        gallery: nextGallery,
+                      });
+                    }}
+                  />
+                  <input
+                    type="url"
+                    value={editingProduct.image}
+                    onChange={(e) => {
+                      const nextUrl = e.target.value;
+                      const nextGallery = nextUrl
+                        ? Array.from(
+                            new Set([nextUrl, ...editingProduct.gallery])
+                          )
+                        : editingProduct.gallery;
+                      setEditingProduct({
+                        ...editingProduct,
+                        image: nextUrl,
+                        activePreviewImage: nextUrl,
+                        gallery: nextGallery,
+                      });
+                    }}
+                    placeholder="O pega URL de imagen..."
+                    className="w-full bg-[#fafafa] border border-[#dcdcdc] rounded-xl px-2.5 py-1.5 text-[11px]"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Datos generales */}
             <div className="space-y-3">
               <div>
                 <label className="block font-bold mb-1">
-                  Nombre del artículo
+                  Nombre del set o producto *
                 </label>
                 <input
                   type="text"
@@ -2061,13 +2273,13 @@ export default function AdminShopManager({
                       title: e.target.value,
                     })
                   }
-                  className="w-full border border-[#dcdcdc] px-3 py-2"
+                  className="w-full bg-[#fafafa] border border-[#dcdcdc] rounded-xl px-3 py-2 font-bold"
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <div>
-                  <label className="block font-bold mb-1">Grupo</label>
+                  <label className="block font-bold mb-1">Grupo *</label>
                   <input
                     type="text"
                     value={editingProduct.group}
@@ -2077,11 +2289,30 @@ export default function AdminShopManager({
                         group: e.target.value,
                       })
                     }
-                    className="w-full border border-[#dcdcdc] px-3 py-2"
+                    className="w-full bg-[#fafafa] border border-[#dcdcdc] rounded-xl px-3 py-2"
                   />
                 </div>
                 <div>
-                  <label className="block font-bold mb-1">Idol / Variante</label>
+                  <label className="block font-bold mb-1">Categoría *</label>
+                  <select
+                    value={editingProduct.category}
+                    onChange={(e) =>
+                      setEditingProduct({
+                        ...editingProduct,
+                        category: e.target.value,
+                      })
+                    }
+                    className="w-full bg-[#fafafa] border border-[#dcdcdc] rounded-xl px-3 py-2"
+                  >
+                    <option value="Photocards">Photocards</option>
+                    <option value="Set">Set</option>
+                    <option value="Álbumes">Álbumes</option>
+                    <option value="Merch">Merch</option>
+                    <option value="Fanmade">Fanmade</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold mb-1">Idol / Base</label>
                   <input
                     type="text"
                     value={editingProduct.member}
@@ -2091,74 +2322,187 @@ export default function AdminShopManager({
                         member: e.target.value,
                       })
                     }
-                    className="w-full border border-[#dcdcdc] px-3 py-2"
+                    className="w-full bg-[#fafafa] border border-[#dcdcdc] rounded-xl px-3 py-2"
                   />
                 </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label className="block font-bold mb-1">Precio ($ USD)</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    required
-                    value={editingProduct.price}
-                    onChange={(e) =>
-                      setEditingProduct({
-                        ...editingProduct,
-                        price: e.target.value,
-                      })
-                    }
-                    className="w-full border border-[#dcdcdc] px-3 py-2"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold mb-1">Stock</label>
-                  <input
-                    type="number"
-                    min="0"
-                    required
-                    value={editingProduct.stock}
-                    onChange={(e) =>
-                      setEditingProduct({
-                        ...editingProduct,
-                        stock: e.target.value,
-                      })
-                    }
-                    className="w-full border border-[#dcdcdc] px-3 py-2"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block font-bold mb-1">Imagen (URL)</label>
-                <input
-                  type="url"
-                  value={editingProduct.image}
-                  onChange={(e) =>
-                    setEditingProduct({
-                      ...editingProduct,
-                      image: e.target.value,
-                    })
-                  }
-                  className="w-full border border-[#dcdcdc] px-3 py-2"
-                />
               </div>
             </div>
 
-            <div className="flex justify-end gap-2 pt-2">
+            {/* Variantes / Opciones con precio y stock independientes */}
+            <div className="space-y-2.5 border-t border-[#f0e3eb] pt-4">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-sm font-black text-[#141414]">
+                    Variantes / Opciones ({editingProduct.variants.length})
+                  </p>
+                  <p className="text-[11px] text-[#666666]">
+                    Cada opción conserva su propio precio y stock; sube foto individual solo si lo deseas.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEditingProduct({
+                      ...editingProduct,
+                      variants: [
+                        ...editingProduct.variants,
+                        {
+                          label: "",
+                          price: "",
+                          stock: "1",
+                          image: editingProduct.image || "",
+                          isNew: true,
+                        },
+                      ],
+                    })
+                  }
+                  className="bg-[#f9d8e6] hover:bg-[#f4c4d9] text-[#7a2648] rounded-full px-3.5 py-1.5 text-[11px] font-extrabold inline-flex items-center gap-1"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Añadir variante</span>
+                </button>
+              </div>
+
+              <div className="space-y-2.5">
+                {editingProduct.variants.map((v, idx) => {
+                  const rowThumb = v.image || editingProduct.image;
+                  return (
+                    <div
+                      key={v.id || `new_${idx}`}
+                      className="border border-[#eaeaea] bg-[#fafafa] rounded-2xl p-3 space-y-2.5"
+                    >
+                      <div className="flex items-center gap-3">
+                        <div className="w-11 h-11 rounded-xl border border-[#eaeaea] bg-white overflow-hidden flex items-center justify-center flex-shrink-0">
+                          {rowThumb ? (
+                            <img
+                              src={rowThumb}
+                              alt={v.label || "Opción"}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <ImageIcon className="w-4 h-4 text-[#999999]" />
+                          )}
+                        </div>
+
+                        <div className="flex-1 grid grid-cols-12 gap-2">
+                          <input
+                            type="text"
+                            required
+                            placeholder="Nombre de opción (ej: PC #1, Combo)"
+                            value={v.label}
+                            onChange={(e) => {
+                              const next = [...editingProduct.variants];
+                              next[idx] = { ...next[idx], label: e.target.value };
+                              setEditingProduct({
+                                ...editingProduct,
+                                variants: next,
+                              });
+                            }}
+                            className="col-span-6 bg-white border border-[#dcdcdc] rounded-xl px-2.5 py-1.5 font-bold"
+                          />
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            required
+                            placeholder="Precio $"
+                            value={v.price}
+                            onChange={(e) => {
+                              const next = [...editingProduct.variants];
+                              next[idx] = { ...next[idx], price: e.target.value };
+                              setEditingProduct({
+                                ...editingProduct,
+                                variants: next,
+                              });
+                            }}
+                            className="col-span-3 bg-white border border-[#dcdcdc] rounded-xl px-2.5 py-1.5 font-extrabold"
+                          />
+                          <input
+                            type="number"
+                            min="0"
+                            required
+                            placeholder="Stock"
+                            value={v.stock}
+                            onChange={(e) => {
+                              const next = [...editingProduct.variants];
+                              next[idx] = { ...next[idx], stock: e.target.value };
+                              setEditingProduct({
+                                ...editingProduct,
+                                variants: next,
+                              });
+                            }}
+                            className="col-span-3 bg-white border border-[#dcdcdc] rounded-xl px-2.5 py-1.5 font-bold"
+                          />
+                        </div>
+
+                        {editingProduct.variants.length > 1 && v.isNew && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditingProduct({
+                                ...editingProduct,
+                                variants: editingProduct.variants.filter(
+                                  (_, i) => i !== idx
+                                ),
+                              })
+                            }
+                            className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg"
+                            title="Quitar variante nueva"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 pl-14">
+                        <input
+                          type="url"
+                          value={v.image}
+                          onChange={(e) => {
+                            const next = [...editingProduct.variants];
+                            next[idx] = { ...next[idx], image: e.target.value };
+                            setEditingProduct({
+                              ...editingProduct,
+                              variants: next,
+                            });
+                          }}
+                          placeholder="Foto propia de esta opción (opcional)"
+                          className="flex-1 min-w-[160px] bg-white border border-[#e5e5e5] rounded-xl px-2.5 py-1 text-[11px]"
+                        />
+                        <PhotoUploader
+                          label="Subir foto opción"
+                          onUploaded={(url) => {
+                            const next = [...editingProduct.variants];
+                            next[idx] = { ...next[idx], image: url };
+                            const nextGallery = Array.from(
+                              new Set([url, ...editingProduct.gallery])
+                            );
+                            setEditingProduct({
+                              ...editingProduct,
+                              variants: next,
+                              gallery: nextGallery,
+                            });
+                          }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2.5 border-t border-[#f0e3eb] pt-4">
               <button
                 type="button"
                 onClick={() => setEditingProduct(null)}
-                className="border border-[#dcdcdc] px-4 py-2 font-bold"
+                className="border border-[#dcdcdc] rounded-full px-5 py-2.5 font-bold"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
                 disabled={saving}
-                className="bg-[#141414] text-white px-4 py-2 font-extrabold uppercase"
+                className="bg-[#141414] hover:bg-[#b84c78] text-white rounded-full px-6 py-2.5 font-extrabold uppercase tracking-wider transition"
               >
                 {saving ? "Guardando..." : "Guardar cambios"}
               </button>
