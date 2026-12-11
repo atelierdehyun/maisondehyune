@@ -4,7 +4,12 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { doc, updateDoc, addDoc, collection } from "firebase/firestore";
 import { firebaseAuth, firebaseDb } from "@/lib/firebaseClient";
-import type { GroupOrder, ClaimRecord } from "@/lib/types";
+import type {
+  GroupOrder,
+  ClaimRecord,
+  GoPaymentStages,
+  ClaimPaymentStages,
+} from "@/lib/types";
 import PhotoUploader from "@/components/PhotoUploader";
 import {
   Plus,
@@ -77,6 +82,131 @@ function toDatetimeLocalValue(iso?: string): string {
   )}:${pad(d.getMinutes())}`;
 }
 
+function buildDefaultStages(raw?: any, fallbackDeadline = ""): GoPaymentStages {
+  const src = raw && typeof raw === "object" ? raw : {};
+  const s1 = src.stage1 && typeof src.stage1 === "object" ? src.stage1 : {};
+  const s2 = src.stage2 && typeof src.stage2 === "object" ? src.stage2 : {};
+  const s3 = src.stage3 && typeof src.stage3 === "object" ? src.stage3 : {};
+
+  return {
+    stage1: {
+      enabled: true,
+      label: String(s1.label || "P1 - Inicial").trim() || "P1 - Inicial",
+      deadline: String(s1.deadline || fallbackDeadline || ""),
+      notes: String(s1.notes || ""),
+    },
+    stage2: {
+      enabled: Boolean(s2.enabled),
+      label:
+        String(s2.label || "P2 - Traída y Fees/Impuestos").trim() ||
+        "P2 - Traída y Fees/Impuestos",
+      amountPerItem:
+        s2.amountPerItem !== undefined && s2.amountPerItem !== null
+          ? Number(s2.amountPerItem)
+          : 0,
+      deadline: String(s2.deadline || ""),
+      notes: String(s2.notes || ""),
+    },
+    stage3: {
+      enabled: Boolean(s3.enabled),
+      label:
+        String(s3.label || "P3 - Ruta EE. UU. -> Ecuador").trim() ||
+        "P3 - Ruta EE. UU. -> Ecuador",
+      amountPerItem:
+        s3.amountPerItem !== undefined && s3.amountPerItem !== null
+          ? Number(s3.amountPerItem)
+          : 0,
+      deadline: String(s3.deadline || ""),
+      notes: String(s3.notes || ""),
+    },
+  };
+}
+
+function getClaimStagesView(
+  claim: any,
+  goStages: GoPaymentStages
+): ClaimPaymentStages {
+  const existing =
+    claim.paymentStages && typeof claim.paymentStages === "object"
+      ? claim.paymentStages
+      : {};
+  const qty = Math.max(1, Number(claim.quantity || 1));
+  const totalPrice = Number(claim.totalPrice || 0);
+  const amountPaid = Number(claim.amountPaid || 0);
+
+  const s1Amount =
+    existing.stage1?.amount !== undefined
+      ? Number(existing.stage1.amount)
+      : totalPrice;
+  const s1Paid =
+    existing.stage1?.paid !== undefined
+      ? Number(existing.stage1.paid)
+      : Math.min(s1Amount, amountPaid);
+
+  const s2Enabled = Boolean(
+    goStages.stage2?.enabled || existing.stage2?.enabled
+  );
+  const s2Amount =
+    existing.stage2?.amount !== undefined
+      ? Number(existing.stage2.amount)
+      : s2Enabled
+      ? Number(goStages.stage2?.amountPerItem || 0) * qty
+      : 0;
+  const s2Paid = Number(existing.stage2?.paid || 0);
+
+  const s3Enabled = Boolean(
+    goStages.stage3?.enabled || existing.stage3?.enabled
+  );
+  const s3Amount =
+    existing.stage3?.amount !== undefined
+      ? Number(existing.stage3.amount)
+      : s3Enabled
+      ? Number(goStages.stage3?.amountPerItem || 0) * qty
+      : 0;
+  const s3Paid = Number(existing.stage3?.paid || 0);
+
+  return {
+    stage1: {
+      enabled: true,
+      label: String(existing.stage1?.label || goStages.stage1.label),
+      amount: s1Amount,
+      paid: s1Paid,
+      status:
+        s1Amount > 0 && s1Paid >= s1Amount
+          ? "Pagado completo"
+          : s1Paid > 0
+          ? "Pagado parcial"
+          : "Pendiente de pago",
+    },
+    stage2: {
+      enabled: s2Enabled,
+      label: String(existing.stage2?.label || goStages.stage2.label),
+      amount: s2Amount,
+      paid: s2Paid,
+      status: !s2Enabled
+        ? "No habilitado"
+        : s2Amount > 0 && s2Paid >= s2Amount
+        ? "Pagado completo"
+        : s2Paid > 0
+        ? "Pagado parcial"
+        : "Pendiente de pago",
+    },
+    stage3: {
+      enabled: s3Enabled,
+      label: String(existing.stage3?.label || goStages.stage3.label),
+      amount: s3Amount,
+      paid: s3Paid,
+      status: !s3Enabled
+        ? "No habilitado"
+        : s3Amount > 0 && s3Paid >= s3Amount
+        ? "Pagado completo"
+        : s3Paid > 0
+        ? "Pagado parcial"
+        : "Pendiente de pago",
+    },
+  };
+}
+
 function extractOptionFromClaim(c: any, goTitle: string): string {
   const explicit = String(
     c.member || c.integrante || c.variant || c.option || ""
@@ -141,13 +271,16 @@ export default function AdminGosManager({
   ]);
   const [saving, setSaving] = useState(false);
 
-  // Estados para EDITAR GO y sus opciones/integrantes
+  // Estados para EDITAR GO, sus opciones y sus etapas de pago
   const [editGroup, setEditGroup] = useState("");
   const [editTitle, setEditTitle] = useState("");
   const [editCover, setEditCover] = useState("");
   const [editDeadline, setEditDeadline] = useState("");
   const [editDesc, setEditDesc] = useState("");
   const [editVariants, setEditVariants] = useState<VariantDraft[]>([]);
+  const [editStages, setEditStages] = useState<GoPaymentStages>(() =>
+    buildDefaultStages()
+  );
   const [savingEdit, setSavingEdit] = useState(false);
 
   const getEffectiveStatus = (go: any): string => {
@@ -211,6 +344,10 @@ export default function AdminGosManager({
   const currentGo: any =
     filteredGos.find((g) => g.id === selectedGoId) || filteredGos[0] || null;
   const currentGoStatus = currentGo ? getEffectiveStatus(currentGo) : "";
+  const currentGoStages: GoPaymentStages = buildDefaultStages(
+    currentGo?.paymentStages,
+    currentGo?.deadline || ""
+  );
 
   const currentGoClaims = currentGo
     ? claims.filter(
@@ -240,6 +377,9 @@ export default function AdminGosManager({
     setEditCover(coverStr);
     setEditDeadline(toDatetimeLocalValue(currentGo.deadline));
     setEditDesc(String(currentGo.description || currentGo.descripcion || ""));
+    setEditStages(
+      buildDefaultStages(currentGo.paymentStages, currentGo.deadline || "")
+    );
 
     const rawItems: any[] = Array.isArray(currentGo.items)
       ? currentGo.items
@@ -252,7 +392,9 @@ export default function AdminGosManager({
     const optionsMap = new Map<string, VariantDraft>();
 
     rawItems.forEach((it: any, idx: number) => {
-      const lbl = String(it.label || it.name || it.nombre_producto || "").trim();
+      const lbl = String(
+        it.label || it.name || it.nombre_producto || ""
+      ).trim();
       if (!lbl) return;
       optionsMap.set(lbl.toLowerCase(), {
         id: String(it.id || `opt_${idx}`),
@@ -299,7 +441,13 @@ export default function AdminGosManager({
       setEditVariants(mergedOptions);
     } else {
       setEditVariants([
-        { id: `opt_0_${Date.now()}`, label: "", price: "", stock: "1", image: "" },
+        {
+          id: `opt_0_${Date.now()}`,
+          label: "",
+          price: "",
+          stock: "1",
+          image: "",
+        },
       ]);
     }
   }, [currentGo?.id, claims.length]);
@@ -315,7 +463,9 @@ export default function AdminGosManager({
   );
   const goPendingUsd = Math.max(0, goTotalUsd - goPaidUsd);
   const goPaidPct =
-    goTotalUsd > 0 ? Math.min(100, Math.round((goPaidUsd / goTotalUsd) * 100)) : 0;
+    goTotalUsd > 0
+      ? Math.min(100, Math.round((goPaidUsd / goTotalUsd) * 100))
+      : 0;
 
   const handleStatusChange = async (newStatus: string) => {
     if (!currentGo) return;
@@ -341,7 +491,9 @@ export default function AdminGosManager({
     } catch {}
 
     try {
-      const token = await firebaseAuth.currentUser?.getIdToken().catch(() => undefined);
+      const token = await firebaseAuth.currentUser
+        ?.getIdToken()
+        .catch(() => undefined);
       if (token) {
         await fetch(`/api/gos/${currentGo.id}`, {
           method: "PATCH",
@@ -400,12 +552,44 @@ export default function AdminGosManager({
           image: v.image.trim() || cleanCover,
         }));
 
+      const normalizedStages: GoPaymentStages = {
+        stage1: {
+          enabled: true,
+          label: editStages.stage1.label.trim() || "P1 - Inicial",
+          deadline: editStages.stage1.deadline || "",
+          notes: editStages.stage1.notes?.trim() || "",
+        },
+        stage2: {
+          enabled: Boolean(editStages.stage2.enabled),
+          label:
+            editStages.stage2.label.trim() || "P2 - Traída y Fees/Impuestos",
+          amountPerItem: Math.max(
+            0,
+            Number(editStages.stage2.amountPerItem || 0)
+          ),
+          deadline: editStages.stage2.deadline || "",
+          notes: editStages.stage2.notes?.trim() || "",
+        },
+        stage3: {
+          enabled: Boolean(editStages.stage3.enabled),
+          label:
+            editStages.stage3.label.trim() || "P3 - Ruta EE. UU. -> Ecuador",
+          amountPerItem: Math.max(
+            0,
+            Number(editStages.stage3.amountPerItem || 0)
+          ),
+          deadline: editStages.stage3.deadline || "",
+          notes: editStages.stage3.notes?.trim() || "",
+        },
+      };
+
       const payload: Record<string, any> = {
         group: editGroup.trim() || "OTROS GRUPOS",
         title: cleanTitle,
         coverImage: cleanCover,
         description: editDesc.trim(),
         items: formattedItems,
+        paymentStages: normalizedStages,
         syncClaims: true,
       };
 
@@ -432,7 +616,7 @@ export default function AdminGosManager({
 
       await onRefresh();
       setFeedback(
-        "¡Opciones, fotos y stock del GO guardados y sincronizados con los claims ♡!"
+        "¡Opciones, etapas de pago y claims del GO guardados y sincronizados ♡!"
       );
     } catch (err: any) {
       setFeedback(
@@ -457,7 +641,10 @@ export default function AdminGosManager({
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ text: proofText.trim(), image: proofImg.trim() }),
+        body: JSON.stringify({
+          text: proofText.trim(),
+          image: proofImg.trim(),
+        }),
       });
       if (res.ok) {
         setProofText("");
@@ -485,6 +672,29 @@ export default function AdminGosManager({
           image: v.image.trim() || goCover.trim(),
         }));
 
+      const defaultStages: GoPaymentStages = {
+        stage1: {
+          enabled: true,
+          label: "P1 - Inicial",
+          deadline: new Date(goDeadline).toISOString(),
+          notes: "Pago inicial del ítem al abrir el GO.",
+        },
+        stage2: {
+          enabled: false,
+          label: "P2 - Traída y Fees/Impuestos",
+          amountPerItem: 0,
+          deadline: "",
+          notes: "",
+        },
+        stage3: {
+          enabled: false,
+          label: "P3 - Ruta EE. UU. -> Ecuador",
+          amountPerItem: 0,
+          deadline: "",
+          notes: "",
+        },
+      };
+
       await addDoc(collection(firebaseDb, "group_orders"), {
         group: goGroup.trim(),
         title: goTitle.trim(),
@@ -493,6 +703,7 @@ export default function AdminGosManager({
         status: goStatus,
         deadline: new Date(goDeadline).toISOString(),
         items: formattedItems,
+        paymentStages: defaultStages,
         updates: [],
         createdAt: new Date().toISOString(),
       });
@@ -500,7 +711,9 @@ export default function AdminGosManager({
       setGoTitle("");
       setGoCover("");
       setGoDesc("");
-      setGoVariants([{ id: "v1", label: "", price: "", stock: "1", image: "" }]);
+      setGoVariants([
+        { id: "v1", label: "", price: "", stock: "1", image: "" },
+      ]);
       setFeedback("¡Group Order publicado exitosamente ♡!");
       setViewMode("manage");
       await onRefresh();
@@ -609,7 +822,11 @@ export default function AdminGosManager({
             <CheckCircle2 className="w-4 h-4" />
             <span>{feedback}</span>
           </span>
-          <button type="button" onClick={() => setFeedback("")} className="underline">
+          <button
+            type="button"
+            onClick={() => setFeedback("")}
+            className="underline"
+          >
             Cerrar
           </button>
         </div>
@@ -661,7 +878,9 @@ export default function AdminGosManager({
             </div>
 
             <div>
-              <label className="block font-bold mb-1">Nombre del Group Order</label>
+              <label className="block font-bold mb-1">
+                Nombre del Group Order
+              </label>
               <input
                 type="text"
                 required
@@ -673,7 +892,9 @@ export default function AdminGosManager({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
               <div>
-                <label className="block font-bold mb-1">Foto principal del GO</label>
+                <label className="block font-bold mb-1">
+                  Foto principal del GO
+                </label>
                 <input
                   type="url"
                   required
@@ -687,7 +908,9 @@ export default function AdminGosManager({
                 />
               </div>
               <div>
-                <label className="block font-bold mb-1 text-[#7a2648]">Fecha límite</label>
+                <label className="block font-bold mb-1 text-[#7a2648]">
+                  Fecha límite
+                </label>
                 <input
                   type="datetime-local"
                   required
@@ -699,7 +922,9 @@ export default function AdminGosManager({
             </div>
 
             <div>
-              <label className="block font-bold mb-1">Descripción y reglas</label>
+              <label className="block font-bold mb-1">
+                Descripción y reglas
+              </label>
               <textarea
                 rows={3}
                 value={goDesc}
@@ -1030,11 +1255,24 @@ export default function AdminGosManager({
                       <h3 className="text-base font-extrabold truncate">
                         {currentGo.title} ♡
                       </h3>
-                      <div className="flex items-center gap-2 mt-1">
+                      <div className="flex flex-wrap items-center gap-1.5 mt-1">
                         <span className="text-[#666666]">{currentGo.group}</span>
                         <span className="bg-[#d7f3ea] text-[#1c5946] text-[10px] font-bold px-2.5 py-0.5 rounded-full">
                           {currentGoStatus}
                         </span>
+                        <span className="bg-[#f9d8e6] text-[#7a2648] text-[10px] font-extrabold px-2 py-0.5 rounded-full">
+                          P1
+                        </span>
+                        {currentGoStages.stage2.enabled && (
+                          <span className="bg-[#d8ecfa] text-[#1e4e79] text-[10px] font-extrabold px-2 py-0.5 rounded-full">
+                            P2
+                          </span>
+                        )}
+                        {currentGoStages.stage3.enabled && (
+                          <span className="bg-[#d7f3ea] text-[#1c5946] text-[10px] font-extrabold px-2 py-0.5 rounded-full">
+                            P3 · US→EC
+                          </span>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -1147,7 +1385,7 @@ export default function AdminGosManager({
                       </div>
 
                       <div className="border border-[#eaeaea] rounded-2xl p-4 space-y-1.5">
-                        <p className="font-extrabold">Fechas del GO</p>
+                        <p className="font-extrabold">Fechas y etapas</p>
                         <p className="text-[11px] flex justify-between">
                           <span className="text-[#777777]">Cierre límite</span>
                           <span className="font-bold">
@@ -1162,9 +1400,13 @@ export default function AdminGosManager({
                           </span>
                         </p>
                         <p className="text-[11px] flex justify-between">
-                          <span className="text-[#777777]">Estado actual</span>
+                          <span className="text-[#777777]">Etapas activas</span>
                           <span className="font-bold text-[#7a2648]">
-                            {currentGoStatus}
+                            P1
+                            {currentGoStages.stage2.enabled ? " · P2" : ""}
+                            {currentGoStages.stage3.enabled
+                              ? " · P3 (US→EC)"
+                              : ""}
                           </span>
                         </p>
                       </div>
@@ -1272,7 +1514,9 @@ export default function AdminGosManager({
                     </div>
 
                     <div className="bg-[#fafafa] border border-[#eaeaea] rounded-2xl p-3.5 space-y-2">
-                      <label className="block font-bold">Foto principal del GO</label>
+                      <label className="block font-bold">
+                        Foto principal del GO
+                      </label>
                       <div className="flex items-center gap-3">
                         <div className="w-16 h-16 rounded-xl border border-[#eaeaea] bg-white flex items-center justify-center overflow-hidden flex-shrink-0">
                           {editCover ? (
@@ -1311,6 +1555,268 @@ export default function AdminGosManager({
                         onChange={(e) => setEditDesc(e.target.value)}
                         className="w-full bg-[#fafafa] border border-[#dcdcdc] rounded-xl px-3 py-2"
                       />
+                    </div>
+
+                    {/* Etapas de cobro del GO */}
+                    <div className="space-y-3 border-t border-[#eaeaea] pt-4">
+                      <div>
+                        <p className="font-extrabold uppercase">
+                          Etapas de cobro del GO ♡
+                        </p>
+                        <p className="text-[10px] text-[#777777]">
+                          Cada etapa se cobra y abona por separado para que los
+                          pagos parciales no se mezclen.
+                        </p>
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-3">
+                        {/* Etapa 1: Inicial */}
+                        <div className="rounded-2xl border border-[#f0c6d8] bg-[#f9d8e6]/30 p-3.5 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-extrabold text-[#7a2648]">
+                              1er Pago · Inicial (Obligatorio)
+                            </span>
+                            <span className="bg-white text-[#7a2648] text-[10px] font-extrabold px-2.5 py-0.5 rounded-full border border-[#f0c6d8]">
+                              Activo desde el inicio
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <div>
+                              <label className="block text-[10px] font-bold text-[#7a2648] mb-0.5">
+                                Etiqueta visible
+                              </label>
+                              <input
+                                type="text"
+                                value={editStages.stage1.label}
+                                onChange={(e) =>
+                                  setEditStages((prev) => ({
+                                    ...prev,
+                                    stage1: {
+                                      ...prev.stage1,
+                                      label: e.target.value,
+                                    },
+                                  }))
+                                }
+                                className="w-full bg-white border border-[#e89bb9] rounded-xl px-2.5 py-1.5 text-xs"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10px] font-bold text-[#7a2648] mb-0.5">
+                                Nota corta (opcional)
+                              </label>
+                              <input
+                                type="text"
+                                value={editStages.stage1.notes || ""}
+                                onChange={(e) =>
+                                  setEditStages((prev) => ({
+                                    ...prev,
+                                    stage1: {
+                                      ...prev.stage1,
+                                      notes: e.target.value,
+                                    },
+                                  }))
+                                }
+                                placeholder="Ej: Precio del ítem + fee inicial"
+                                className="w-full bg-white border border-[#e89bb9] rounded-xl px-2.5 py-1.5 text-xs"
+                              />
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Etapa 2: Traída, fees e impuestos */}
+                        <div className="rounded-2xl border border-[#c6dff3] bg-[#d8ecfa]/30 p-3.5 space-y-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <div>
+                              <p className="font-extrabold text-[#1e4e79]">
+                                2do Pago · Traída y Fees / Impuestos
+                              </p>
+                              <p className="text-[10px] text-[#555555]">
+                                Envío internacional, fees y posibles impuestos
+                                de aduana.
+                              </p>
+                            </div>
+                            <label className="inline-flex items-center gap-1.5 cursor-pointer font-bold text-[#1e4e79] bg-white border border-[#c6dff3] px-3 py-1 rounded-full">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(editStages.stage2.enabled)}
+                                onChange={(e) =>
+                                  setEditStages((prev) => ({
+                                    ...prev,
+                                    stage2: {
+                                      ...prev.stage2,
+                                      enabled: e.target.checked,
+                                    },
+                                  }))
+                                }
+                                className="accent-[#1e4e79]"
+                              />
+                              <span>Habilitar</span>
+                            </label>
+                          </div>
+
+                          {editStages.stage2.enabled && (
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+                              <div>
+                                <label className="block text-[10px] font-bold text-[#1e4e79] mb-0.5">
+                                  Monto por ítem ($)
+                                </label>
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  min="0"
+                                  value={editStages.stage2.amountPerItem ?? 0}
+                                  onChange={(e) =>
+                                    setEditStages((prev) => ({
+                                      ...prev,
+                                      stage2: {
+                                        ...prev.stage2,
+                                        amountPerItem: Number(e.target.value),
+                                      },
+                                    }))
+                                  }
+                                  className="w-full bg-white border border-[#c6dff3] rounded-xl px-2.5 py-1.5 text-xs font-bold"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[10px] font-bold text-[#1e4e79] mb-0.5">
+                                  Etiqueta
+                                </label>
+                                <input
+                                  type="text"
+                                  value={editStages.stage2.label}
+                                  onChange={(e) =>
+                                    setEditStages((prev) => ({
+                                      ...prev,
+                                      stage2: {
+                                        ...prev.stage2,
+                                        label: e.target.value,
+                                      },
+                                    }))
+                                  }
+                                  className="w-full bg-white border border-[#c6dff3] rounded-xl px-2.5 py-1.5 text-xs"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[10px] font-bold text-[#1e4e79] mb-0.5">
+                                  Nota (opcional)
+                                </label>
+                                <input
+                                  type="text"
+                                  value={editStages.stage2.notes || ""}
+                                  onChange={(e) =>
+                                    setEditStages((prev) => ({
+                                      ...prev,
+                                      stage2: {
+                                        ...prev.stage2,
+                                        notes: e.target.value,
+                                      },
+                                    }))
+                                  }
+                                  placeholder="Ej: Incluye aduana"
+                                  className="w-full bg-white border border-[#c6dff3] rounded-xl px-2.5 py-1.5 text-xs"
+                                />
+                              </div>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Etapa 3: Opcional ruta EE. UU. -> Ecuador */}
+                        <div className="rounded-2xl border border-[#bfe8da] bg-[#d7f3ea]/35 p-3.5 space-y-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <div>
+                              <p className="font-extrabold text-[#1c5946]">
+                                3er Pago Opcional · Ruta EE. UU. → Ecuador
+                              </p>
+                              <p className="text-[10px] text-[#555555]">
+                                Actívalo solo si el pedido pasa primero por EE.
+                                UU. y no va directo desde Corea.
+                              </p>
+                            </div>
+                            <label className="inline-flex items-center gap-1.5 cursor-pointer font-bold text-[#1c5946] bg-white border border-[#bfe8da] px-3 py-1 rounded-full">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(editStages.stage3.enabled)}
+                                onChange={(e) =>
+                                  setEditStages((prev) => ({
+                                    ...prev,
+                                    stage3: {
+                                      ...prev.stage3,
+                                      enabled: e.target.checked,
+                                    },
+                                  }))
+                                }
+                                className="accent-[#1c5946]"
+                              />
+                              <span>Ruta US→EC</span>
+                            </label>
+                          </div>
+
+                          {editStages.stage3.enabled && (
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+                              <div>
+                                <label className="block text-[10px] font-bold text-[#1c5946] mb-0.5">
+                                  Monto por ítem ($)
+                                </label>
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  min="0"
+                                  value={editStages.stage3.amountPerItem ?? 0}
+                                  onChange={(e) =>
+                                    setEditStages((prev) => ({
+                                      ...prev,
+                                      stage3: {
+                                        ...prev.stage3,
+                                        amountPerItem: Number(e.target.value),
+                                      },
+                                    }))
+                                  }
+                                  className="w-full bg-white border border-[#bfe8da] rounded-xl px-2.5 py-1.5 text-xs font-bold"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[10px] font-bold text-[#1c5946] mb-0.5">
+                                  Etiqueta
+                                </label>
+                                <input
+                                  type="text"
+                                  value={editStages.stage3.label}
+                                  onChange={(e) =>
+                                    setEditStages((prev) => ({
+                                      ...prev,
+                                      stage3: {
+                                        ...prev.stage3,
+                                        label: e.target.value,
+                                      },
+                                    }))
+                                  }
+                                  className="w-full bg-white border border-[#bfe8da] rounded-xl px-2.5 py-1.5 text-xs"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[10px] font-bold text-[#1c5946] mb-0.5">
+                                  Nota (opcional)
+                                </label>
+                                <input
+                                  type="text"
+                                  value={editStages.stage3.notes || ""}
+                                  onChange={(e) =>
+                                    setEditStages((prev) => ({
+                                      ...prev,
+                                      stage3: {
+                                        ...prev.stage3,
+                                        notes: e.target.value,
+                                      },
+                                    }))
+                                  }
+                                  placeholder="Ej: Casillero Miami → EC"
+                                  className="w-full bg-white border border-[#bfe8da] rounded-xl px-2.5 py-1.5 text-xs"
+                                />
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      </div>
                     </div>
 
                     <div className="space-y-2.5 border-t border-[#eaeaea] pt-3">
@@ -1470,7 +1976,7 @@ export default function AdminGosManager({
                       <span>
                         {savingEdit
                           ? "Guardando y sincronizando..."
-                          : "Guardar GO y actualizar fotos en claims ♡"}
+                          : "Guardar GO, etapas y claims ♡"}
                       </span>
                     </button>
                   </form>
@@ -1484,19 +1990,29 @@ export default function AdminGosManager({
                       </p>
                     ) : (
                       currentGoClaims.map((c: any) => {
-                        const pending = Math.max(
-                          0,
-                          Number(c.totalPrice || 0) - Number(c.amountPaid || 0)
-                        );
                         const memberLabel = extractOptionFromClaim(
                           c,
                           currentGo.title || ""
                         );
                         const thumb = c.itemImage || currentGo.coverImage;
+                        const stView = getClaimStagesView(c, currentGoStages);
+                        const s1Rem = Math.max(
+                          0,
+                          stView.stage1.amount - stView.stage1.paid
+                        );
+                        const s2Rem = Math.max(
+                          0,
+                          stView.stage2.amount - stView.stage2.paid
+                        );
+                        const s3Rem = Math.max(
+                          0,
+                          stView.stage3.amount - stView.stage3.paid
+                        );
+
                         return (
                           <div
                             key={c.id}
-                            className="border border-[#eaeaea] rounded-2xl p-3 flex items-center justify-between gap-3"
+                            className="border border-[#eaeaea] rounded-2xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                           >
                             <div className="flex items-center gap-3 min-w-0">
                               {thumb ? (
@@ -1525,20 +2041,54 @@ export default function AdminGosManager({
                                     </span>
                                   )}
                                   <span className="text-[11px] text-[#666666] truncate">
-                                    ${Number(c.totalPrice || 0).toFixed(2)} USD
+                                    Base P1: ${stView.stage1.amount.toFixed(2)}{" "}
+                                    USD
                                   </span>
                                 </div>
                               </div>
                             </div>
-                            <span
-                              className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full flex-shrink-0 ${
-                                pending <= 0
-                                  ? "bg-[#d7f3ea] text-[#1c5946]"
-                                  : "bg-[#f9d8e6] text-[#7a2648]"
-                              }`}
-                            >
-                              {pending <= 0 ? "Pagado" : `Debe $${pending.toFixed(2)}`}
-                            </span>
+
+                            <div className="flex flex-wrap items-center gap-1.5 flex-shrink-0">
+                              <span
+                                className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
+                                  s1Rem <= 0
+                                    ? "bg-[#d7f3ea] text-[#1c5946]"
+                                    : "bg-[#f9d8e6] text-[#7a2648]"
+                                }`}
+                              >
+                                {s1Rem <= 0
+                                  ? "P1 Pagado"
+                                  : `P1 Debe $${s1Rem.toFixed(2)}`}
+                              </span>
+
+                              {stView.stage2.enabled && (
+                                <span
+                                  className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
+                                    s2Rem <= 0
+                                      ? "bg-[#d7f3ea] text-[#1c5946]"
+                                      : "bg-[#d8ecfa] text-[#1e4e79]"
+                                  }`}
+                                >
+                                  {s2Rem <= 0
+                                    ? "P2 Pagado"
+                                    : `P2 Debe $${s2Rem.toFixed(2)}`}
+                                </span>
+                              )}
+
+                              {stView.stage3.enabled && (
+                                <span
+                                  className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
+                                    s3Rem <= 0
+                                      ? "bg-[#d7f3ea] text-[#1c5946]"
+                                      : "bg-[#fff3d6] text-[#8a5a00]"
+                                  }`}
+                                >
+                                  {s3Rem <= 0
+                                    ? "P3 Pagado"
+                                    : `P3 Debe $${s3Rem.toFixed(2)}`}
+                                </span>
+                              )}
+                            </div>
                           </div>
                         );
                       })
