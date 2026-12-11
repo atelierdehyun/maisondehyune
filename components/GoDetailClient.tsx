@@ -19,6 +19,7 @@ import {
   FileText,
   Sparkles,
   Receipt,
+  Layers,
 } from "lucide-react";
 
 const LOGISTIC_STEPS = [
@@ -28,6 +29,27 @@ const LOGISTIC_STEPS = [
   { key: "En camino a Ecuador", title: "En camino a Ecuador", desc: "Envío internacional en tránsito." },
   { key: "En bodega Ecuador", title: "Recibido en bodega EC", desc: "Listo para entrega o envío nacional." },
 ];
+
+function getClaimTotalPaid(c: ClaimRecord): { total: number; paid: number } {
+  const ps = c.paymentStages;
+  if (!ps) {
+    return {
+      total: Number(c.totalPrice || 0),
+      paid: Number(c.amountPaid || 0),
+    };
+  }
+  const s1A = Number(ps.stage1?.amount ?? c.totalPrice ?? 0);
+  const s1P = Number(ps.stage1?.paid ?? Math.min(s1A, Number(c.amountPaid || 0)));
+  const s2A = ps.stage2?.enabled ? Number(ps.stage2.amount || 0) : 0;
+  const s2P = ps.stage2?.enabled ? Number(ps.stage2.paid || 0) : 0;
+  const s3A = ps.stage3?.enabled ? Number(ps.stage3.amount || 0) : 0;
+  const s3P = ps.stage3?.enabled ? Number(ps.stage3.paid || 0) : 0;
+
+  return {
+    total: Number((s1A + s2A + s3A).toFixed(2)),
+    paid: Number((s1P + s2P + s3P).toFixed(2)),
+  };
+}
 
 export default function GoDetailClient({ goId }: { goId: string }) {
   const [authUser, setAuthUser] = useState<User | null>(null);
@@ -52,8 +74,6 @@ export default function GoDetailClient({ goId }: { goId: string }) {
   useEffect(() => {
     let active = true;
 
-    // Cargar primero la información pública. No esperamos a Firebase ni al perfil
-    // para que la página no quede bloqueada en "Cargando Group Order".
     void loadGoData(null);
 
     const unsub = onAuthStateChanged(firebaseAuth, (user) => {
@@ -62,20 +82,15 @@ export default function GoDetailClient({ goId }: { goId: string }) {
       setProfile(null);
 
       if (!user) {
-        // La consulta pública ya está en curso o terminó.
         return;
       }
 
-      // El perfil es complementario; nunca debe bloquear la carga del GO.
       void getDoc(doc(firebaseDb, "users", user.uid))
         .then((snap) => {
           if (active && snap.exists()) setProfile(snap.data() as JoinerProfile);
         })
-        .catch(() => {
-          // La autorización real se comprueba en el servidor.
-        });
+        .catch(() => {});
 
-      // Cargar de nuevo con el token para obtener los datos privados si es miembro.
       void loadGoData(user);
     });
 
@@ -231,17 +246,99 @@ export default function GoDetailClient({ goId }: { goId: string }) {
     ? goClaims.filter(
         (c) =>
           c.userId === authUser.uid ||
-          (authUser.email && (c.joinerCode?.toLowerCase() === authUser.email.toLowerCase() || (c as any).email?.toLowerCase() === authUser.email.toLowerCase() || (c as any).userEmail?.toLowerCase() === authUser.email.toLowerCase()))
+          (authUser.email &&
+            (c.joinerCode?.toLowerCase() === authUser.email.toLowerCase() ||
+              (c as any).email?.toLowerCase() === authUser.email.toLowerCase() ||
+              (c as any).userEmail?.toLowerCase() === authUser.email.toLowerCase()))
       )
     : [];
 
   const isJoined = isAdmin || serverIsMember || myClaims.length > 0;
   const isClosed = go.status !== "Abierto";
 
-  const myTotal = myClaims.reduce((s, c) => s + c.totalPrice, 0);
-  const myPaid = myClaims.reduce((s, c) => s + c.amountPaid, 0);
-  const myRemaining = Math.max(0, myTotal - myPaid);
+  const myTotal = myClaims.reduce((s, c) => s + getClaimTotalPaid(c).total, 0);
+  const myPaid = myClaims.reduce((s, c) => s + getClaimTotalPaid(c).paid, 0);
+  const myRemaining = Math.max(0, Number((myTotal - myPaid).toFixed(2)));
   const myPct = myTotal > 0 ? Math.min(100, Math.round((myPaid / myTotal) * 100)) : 0;
+
+  // Resumen por etapas de los claims de la joiner en este GO
+  const stageBreakdown = myClaims.reduce(
+    (acc, c) => {
+      const ps = c.paymentStages;
+      if (!ps) {
+        acc.s1Amount += Number(c.totalPrice || 0);
+        acc.s1Paid += Number(c.amountPaid || 0);
+        return acc;
+      }
+      acc.s1Amount += Number(ps.stage1?.amount ?? c.totalPrice ?? 0);
+      acc.s1Paid += Number(
+        ps.stage1?.paid ?? Math.min(Number(ps.stage1?.amount ?? c.totalPrice ?? 0), Number(c.amountPaid || 0))
+      );
+      if (ps.stage2?.enabled) {
+        acc.s2Enabled = true;
+        acc.s2Label = ps.stage2.label || acc.s2Label;
+        acc.s2Amount += Number(ps.stage2.amount || 0);
+        acc.s2Paid += Number(ps.stage2.paid || 0);
+      }
+      if (ps.stage3?.enabled) {
+        acc.s3Enabled = true;
+        acc.s3Label = ps.stage3.label || acc.s3Label;
+        acc.s3Amount += Number(ps.stage3.amount || 0);
+        acc.s3Paid += Number(ps.stage3.paid || 0);
+      }
+      return acc;
+    },
+    {
+      s1Label: "P1 - Inicial",
+      s1Amount: 0,
+      s1Paid: 0,
+      s2Enabled: Boolean(go.paymentStages?.stage2?.enabled),
+      s2Label: go.paymentStages?.stage2?.label || "P2 - Traída y Fees/Impuestos",
+      s2Amount: 0,
+      s2Paid: 0,
+      s3Enabled: Boolean(go.paymentStages?.stage3?.enabled),
+      s3Label: go.paymentStages?.stage3?.label || "P3 - Ruta EE. UU. -> Ecuador",
+      s3Amount: 0,
+      s3Paid: 0,
+    }
+  );
+
+  const goStagesConfig = go.paymentStages;
+  const activeGoStages = [
+    {
+      key: "stage1",
+      label: goStagesConfig?.stage1?.label || "P1 - Inicial",
+      desc: "Valor base del artículo / slot",
+      pillClass: "bg-[#f9d8e6] text-[#7a2648]",
+    },
+    ...(goStagesConfig?.stage2?.enabled
+      ? [
+          {
+            key: "stage2",
+            label: goStagesConfig.stage2.label || "P2 - Traída y Fees/Impuestos",
+            desc:
+              Number(goStagesConfig.stage2.amount || 0) > 0
+                ? `Monto estimado: $${Number(goStagesConfig.stage2.amount).toFixed(2)} USD`
+                : "Envío internacional + fees/impuestos",
+            pillClass: "bg-[#d8ecfa] text-[#1e4e79]",
+          },
+        ]
+      : []),
+    ...(goStagesConfig?.stage3?.enabled
+      ? [
+          {
+            key: "stage3",
+            label: goStagesConfig.stage3.label || "P3 - Ruta EE. UU. -> Ecuador",
+            desc:
+              Number(goStagesConfig.stage3.amount || 0) > 0
+                ? `Monto estimado: $${Number(goStagesConfig.stage3.amount).toFixed(2)} USD`
+                : "Tramo adicional EE. UU. → Ecuador",
+            pillClass: "bg-[#d7f3ea] text-[#1c5946]",
+          },
+        ]
+      : []),
+  ];
+
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-8 py-6 space-y-6">
       <div className="flex items-center justify-between">
@@ -356,21 +453,24 @@ export default function GoDetailClient({ goId }: { goId: string }) {
                       </span>
                     </div>
                     <div className="space-y-2 max-h-40 overflow-y-auto">
-                      {myClaims.map((mc) => (
-                        <div key={mc.id} className="flex items-center justify-between text-xs">
-                          <span className="font-bold truncate pr-2">{mc.itemTitle}</span>
-                          <span className="font-extrabold flex-shrink-0">
-                            ${mc.totalPrice.toFixed(2)} USD
-                          </span>
-                        </div>
-                      ))}
+                      {myClaims.map((mc) => {
+                        const { total: mcTotal } = getClaimTotalPaid(mc);
+                        return (
+                          <div key={mc.id} className="flex items-center justify-between text-xs">
+                            <span className="font-bold truncate pr-2">{mc.itemTitle}</span>
+                            <span className="font-extrabold flex-shrink-0">
+                              ${mcTotal.toFixed(2)} USD
+                            </span>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
 
                   <div className="border border-[#eaeaea] bg-white p-5 space-y-3 flex flex-col justify-between">
-                    <div>
+                    <div className="space-y-2">
                       <h3 className="text-sm font-extrabold">Pago de mi claim</h3>
-                      <div className="flex items-center justify-between text-xs mt-2">
+                      <div className="flex items-center justify-between text-xs">
                         <span className="text-[#1c5946] font-bold">
                           Pagado: ${myPaid.toFixed(2)} USD
                         </span>
@@ -378,12 +478,39 @@ export default function GoDetailClient({ goId }: { goId: string }) {
                           Restante: ${myRemaining.toFixed(2)} USD
                         </span>
                       </div>
-                      <div className="w-full h-2 bg-[#f0f0f0] mt-2 overflow-hidden">
+                      <div className="w-full h-2 bg-[#f0f0f0] overflow-hidden">
                         <div
                           className="h-full bg-[#e89bb9]"
                           style={{ width: `${myPct}%` }}
                         />
                       </div>
+
+                      {(stageBreakdown.s2Enabled || stageBreakdown.s3Enabled) && (
+                        <div className="pt-1.5 space-y-1 text-[11px]">
+                          <div className="flex items-center justify-between text-[#555555]">
+                            <span>{stageBreakdown.s1Label}</span>
+                            <span className="font-bold text-[#141414]">
+                              ${stageBreakdown.s1Paid.toFixed(2)} / ${stageBreakdown.s1Amount.toFixed(2)}
+                            </span>
+                          </div>
+                          {stageBreakdown.s2Enabled && (
+                            <div className="flex items-center justify-between text-[#555555]">
+                              <span>{stageBreakdown.s2Label}</span>
+                              <span className="font-bold text-[#1e4e79]">
+                                ${stageBreakdown.s2Paid.toFixed(2)} / ${stageBreakdown.s2Amount.toFixed(2)}
+                              </span>
+                            </div>
+                          )}
+                          {stageBreakdown.s3Enabled && (
+                            <div className="flex items-center justify-between text-[#555555]">
+                              <span>{stageBreakdown.s3Label}</span>
+                              <span className="font-bold text-[#1c5946]">
+                                ${stageBreakdown.s3Paid.toFixed(2)} / ${stageBreakdown.s3Amount.toFixed(2)}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
 
                     <div className="flex gap-2 pt-2">
@@ -404,6 +531,7 @@ export default function GoDetailClient({ goId }: { goId: string }) {
                   </div>
                 </div>
               )}
+
               <div className="border border-[#eaeaea] bg-white p-5 space-y-4">
                 <div className="flex items-center justify-between">
                   <h3 className="text-base font-extrabold">
@@ -511,7 +639,8 @@ export default function GoDetailClient({ goId }: { goId: string }) {
               ) : (
                 <div className="divide-y divide-[#f0f0f0] border border-[#eaeaea]">
                   {goClaims.map((c) => {
-                    const pending = Math.max(0, c.totalPrice - c.amountPaid);
+                    const { total: cTotal, paid: cPaid } = getClaimTotalPaid(c);
+                    const pending = Math.max(0, Number((cTotal - cPaid).toFixed(2)));
                     return (
                       <div
                         key={c.id}
@@ -526,10 +655,10 @@ export default function GoDetailClient({ goId }: { goId: string }) {
                         </div>
                         <span
                           className={`text-[10px] font-bold px-2.5 py-1 rounded-full ${
-                            pending <= 0 ? "badge-mint" : "badge-pink"
+                            pending <= 0.001 ? "badge-mint" : "badge-pink"
                           }`}
                         >
-                          {pending <= 0 ? "Pagado" : `Debe $${pending.toFixed(2)}`}
+                          {pending <= 0.001 ? "Pagado" : `Debe $${pending.toFixed(2)}`}
                         </span>
                       </div>
                     );
@@ -538,6 +667,7 @@ export default function GoDetailClient({ goId }: { goId: string }) {
               )}
             </div>
           )}
+
           {activeTab === "updates" && (
             <div className="border border-[#eaeaea] bg-white p-6 space-y-5">
               <h3 className="text-base font-extrabold">Actualizaciones y Proofs del GO</h3>
@@ -651,6 +781,28 @@ export default function GoDetailClient({ goId }: { goId: string }) {
                   </div>
                 );
               })}
+            </div>
+          </div>
+
+          <div className="border border-[#eaeaea] bg-white p-5 space-y-3">
+            <div className="flex items-center gap-1.5">
+              <Layers className="w-4 h-4 text-[#7a2648]" />
+              <h3 className="text-sm font-extrabold">Etapas de pago del GO</h3>
+            </div>
+            <div className="space-y-2.5">
+              {activeGoStages.map((st) => (
+                <div
+                  key={st.key}
+                  className="bg-[#fafafa] border border-[#eaeaea] rounded-2xl p-3 space-y-1"
+                >
+                  <span
+                    className={`${st.pillClass} text-[10px] font-extrabold px-2.5 py-0.5 rounded-full inline-block`}
+                  >
+                    {st.label}
+                  </span>
+                  <p className="text-[11px] text-[#666666]">{st.desc}</p>
+                </div>
+              ))}
             </div>
           </div>
 
