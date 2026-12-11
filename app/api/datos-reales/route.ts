@@ -24,6 +24,17 @@ function parseObject(value: unknown): Record<string, any> {
   return {};
 }
 
+function parseArray(value: unknown): any[] {
+  if (Array.isArray(value)) return value;
+  if (typeof value === 'string' && value.trim()) {
+    try {
+      const parsed = JSON.parse(value);
+      if (Array.isArray(parsed)) return parsed;
+    } catch {}
+  }
+  return [];
+}
+
 function normalizeStatus(value: unknown): string {
   const status = String(value || '').trim();
   if (status.toUpperCase() === 'OPEN' || status.toLowerCase() === 'abierto') return 'Abierto';
@@ -124,20 +135,68 @@ export async function GET() {
     const tiendaMigrados = [
       ...tiendaSnap.docs.map((doc) => ({ docId: doc.id, ...doc.data() })),
       ...legacyProducts.filter((product) => product.isShop || product.is_shop || !product.go_id),
-    ].map((product: any) => ({
-      id: String(product.id ?? product.docId),
-      group: firstText(product.grupo, product.group_name, product.group, 'K-POP'),
-      member: firstText(product.integrante, product.member),
-      category: firstText(product.tipo_pc, product.categoria, product.category, 'Photocard'),
-      title: firstText(product.nombre_producto, product.title, 'Producto'),
-      price: Number(product.precio ?? product.price ?? 0),
-      stock: Number(product.cantidad_disponible ?? product.stock ?? 0),
-      image: firstText(product.imagen_producto, product.imagen_url, product.image),
-      createdAt: firstText(product.created_at, product.createdAt),
-    }));
+    ].map((product: any) => {
+      const rawVariants = parseArray(
+        product.variantes ?? product.variants ?? product.options
+      );
+      const mainImage = firstText(product.imagen_producto, product.imagen_url, product.image);
+      const fallbackPrice = Number(product.precio ?? product.price ?? 0);
+      const normalizedVariants = rawVariants.map((v: any) => {
+        if (typeof v === 'string') {
+          return {
+            name: v.trim(),
+            price: fallbackPrice,
+            stock: 0,
+            soldOut: true,
+            image: mainImage,
+          };
+        }
+        const vStock = Math.max(0, Number(v?.stock ?? v?.cantidad_disponible ?? 0));
+        return {
+          ...v,
+          name: firstText(v?.nombre, v?.name, v?.label, v?.option, 'Opción'),
+          price: Number.isFinite(Number(v?.precio ?? v?.price))
+            ? Number(v?.precio ?? v?.price)
+            : fallbackPrice,
+          stock: vStock,
+          soldOut: v?.soldOut === true || v?.sold_out === true || vStock <= 0,
+          image: firstText(v?.imagen, v?.image, mainImage),
+        };
+      });
+
+      const directStock = Number(product.cantidad_disponible ?? product.stock ?? 0);
+      const variantsStockSum = normalizedVariants.reduce(
+        (acc, v) => acc + Math.max(0, Number(v.stock || 0)),
+        0
+      );
+      const finalStock =
+        directStock > 0
+          ? directStock
+          : normalizedVariants.length > 0
+          ? variantsStockSum
+          : 0;
+
+      return {
+        id: String(product.id ?? product.docId),
+        group: firstText(product.grupo, product.group_name, product.group, 'K-POP'),
+        member: firstText(product.integrante, product.member),
+        category: firstText(product.tipo_pc, product.categoria, product.category, 'Photocard'),
+        title: firstText(product.nombre_producto, product.title, 'Producto'),
+        price: fallbackPrice,
+        stock: finalStock,
+        image: mainImage,
+        extraImages: parseArray(product.fotos_extra),
+        variants: normalizedVariants,
+        options: normalizedVariants,
+        createdAt: firstText(product.created_at, product.createdAt),
+      };
+    });
 
     const shopNuevos = newShopSnap.docs.map((doc) => {
       const data = doc.data();
+      const rawVariants = parseArray(
+        data.variants ?? data.variantes ?? data.options
+      );
       return {
         ...data,
         id: doc.id,
@@ -148,6 +207,8 @@ export async function GET() {
         price: Number(data.price ?? data.precio ?? 0),
         stock: Number(data.stock ?? data.cantidad_disponible ?? 0),
         image: firstText(data.image, data.imagen_producto, data.imagen_url),
+        variants: rawVariants.length > 0 ? rawVariants : data.variants,
+        options: Array.isArray(data.options) && data.options.length > 0 ? data.options : rawVariants,
       };
     });
 
