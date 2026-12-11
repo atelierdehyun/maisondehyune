@@ -4,19 +4,27 @@ import React, { useState } from "react";
 import { firebaseAuth } from "@/lib/firebaseClient";
 import type { ClaimRecord } from "@/lib/types";
 import PhotoUploader from "@/components/PhotoUploader";
-import { X, Receipt, ShieldCheck } from "lucide-react";
+import { X, Receipt, ShieldCheck, Wallet } from "lucide-react";
 
 interface Props {
   claims: ClaimRecord[];
+  creditBalance?: number;
   onClose: () => void;
   onSuccess: () => Promise<void>;
 }
 
-export default function JoinerPaymentModal({ claims, onClose, onSuccess }: Props) {
+export default function JoinerPaymentModal({
+  claims,
+  creditBalance = 0,
+  onClose,
+  onSuccess,
+}: Props) {
   const unpaidClaims = claims.filter((c) => c.totalPrice - c.amountPaid > 0);
+  const availableCredit = Math.max(0, Number(creditBalance || 0));
 
   // Mapa de { claimId: montoQueLaJoinerDecideAbonar }
   const [selectedAmounts, setSelectedAmounts] = useState<Record<string, string>>({});
+  const [useWalletCredit, setUseWalletCredit] = useState<boolean>(availableCredit > 0);
   const [payerName, setPayerName] = useState("");
   const [receiptNumber, setReceiptNumber] = useState("");
   const [receiptImage, setReceiptImage] = useState("");
@@ -42,6 +50,13 @@ export default function JoinerPaymentModal({ claims, onClose, onSuccess }: Props
     0
   );
 
+  const creditUsed = useWalletCredit
+    ? Math.min(availableCredit, totalDeclared)
+    : 0;
+  const amountToTransfer = Math.max(0, Number((totalDeclared - creditUsed).toFixed(2)));
+  const remainingCredit = Math.max(0, Number((availableCredit - creditUsed).toFixed(2)));
+  const fullyPaidByWallet = totalDeclared > 0 && amountToTransfer <= 0.001;
+
   const isPartial = unpaidClaims.some((it) => {
     const chosen = Number(selectedAmounts[it.id] || 0);
     const pending = Math.max(0, it.totalPrice - it.amountPaid);
@@ -63,8 +78,8 @@ export default function JoinerPaymentModal({ claims, onClose, onSuccess }: Props
       return;
     }
 
-    if (!receiptImage.trim()) {
-      setErrorMsg("Sube la foto de tu comprobante de transferencia.");
+    if (!fullyPaidByWallet && !receiptImage.trim()) {
+      setErrorMsg("Sube la foto de tu comprobante de transferencia por el saldo restante.");
       return;
     }
 
@@ -80,9 +95,14 @@ export default function JoinerPaymentModal({ claims, onClose, onSuccess }: Props
         body: JSON.stringify({
           allocations,
           amount: Number(totalDeclared.toFixed(2)),
+          creditUsed: Number(creditUsed.toFixed(2)),
+          transferAmount: amountToTransfer,
+          useWalletCredit: useWalletCredit && creditUsed > 0,
           isInstallment: isPartial,
-          payerName: payerName.trim(),
-          receiptNumber: receiptNumber.trim(),
+          payerName:
+            payerName.trim() || (fullyPaidByWallet ? "Saldo a favor (Billetera)" : ""),
+          receiptNumber:
+            receiptNumber.trim() || (fullyPaidByWallet ? `WALLET-${Date.now().toString().slice(-6)}` : ""),
           receiptImage: receiptImage.trim(),
           notes: notes.trim(),
         }),
@@ -98,6 +118,7 @@ export default function JoinerPaymentModal({ claims, onClose, onSuccess }: Props
       setSubmitting(false);
     }
   };
+
   return (
     <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 overflow-y-auto">
       <div className="bg-white border border-[#eaeaea] w-full max-w-2xl p-6 space-y-5 my-8 text-xs">
@@ -194,12 +215,53 @@ export default function JoinerPaymentModal({ claims, onClose, onSuccess }: Props
             )}
           </div>
 
-          {/* Total calculado automáticamente */}
-          <div className="bg-[#fafafa] border border-[#eaeaea] px-4 py-3 flex items-center justify-between">
-            <span className="font-bold text-[#555555]">Total a transferir (declarado)</span>
-            <span className="text-lg font-black text-[#7a2648]">
-              ${totalDeclared.toFixed(2)} USD
-            </span>
+          {/* Billetera / Saldo a favor disponible */}
+          {availableCredit > 0 && (
+            <div className="bg-[#d7f3ea]/50 border border-[#7ec8b0] rounded-xl p-3.5 space-y-2">
+              <label className="flex items-center justify-between gap-3 cursor-pointer">
+                <div className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={useWalletCredit}
+                    onChange={(e) => setUseWalletCredit(e.target.checked)}
+                    className="w-4 h-4 accent-[#1c5946]"
+                  />
+                  <Wallet className="w-4 h-4 text-[#1c5946]" />
+                  <span className="font-extrabold text-[#1c5946]">
+                    Usar mi saldo a favor disponible (${availableCredit.toFixed(2)} USD)
+                  </span>
+                </div>
+                <span className="font-black text-[#1c5946]">
+                  -${creditUsed.toFixed(2)} USD
+                </span>
+              </label>
+              <p className="text-[11px] text-[#1c5946]/90 pl-6">
+                Saldo a favor restante tras este pago:{" "}
+                <strong>${remainingCredit.toFixed(2)} USD</strong>
+              </p>
+            </div>
+          )}
+
+          {/* Resumen de montos */}
+          <div className="bg-[#fafafa] border border-[#eaeaea] px-4 py-3 space-y-1">
+            <div className="flex items-center justify-between">
+              <span className="font-bold text-[#555555]">Total seleccionado a cubrir</span>
+              <span className="text-base font-black text-[#141414]">
+                ${totalDeclared.toFixed(2)} USD
+              </span>
+            </div>
+            {creditUsed > 0 && (
+              <div className="flex items-center justify-between text-[11px] text-[#1c5946] font-bold">
+                <span>Descontado de saldo a favor</span>
+                <span>-${creditUsed.toFixed(2)} USD</span>
+              </div>
+            )}
+            <div className="flex items-center justify-between pt-1 border-t border-[#eaeaea]">
+              <span className="font-bold text-[#555555]">Total a transferir</span>
+              <span className="text-lg font-black text-[#7a2648]">
+                ${amountToTransfer.toFixed(2)} USD
+              </span>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -207,8 +269,12 @@ export default function JoinerPaymentModal({ claims, onClose, onSuccess }: Props
               <label className="block font-bold mb-1">Titular de la transferencia</label>
               <input
                 type="text"
-                required
-                placeholder="Nombre de quien transfirió"
+                required={!fullyPaidByWallet}
+                placeholder={
+                  fullyPaidByWallet
+                    ? "Opcional (cubierto con saldo a favor)"
+                    : "Nombre de quien transfirió"
+                }
                 value={payerName}
                 onChange={(e) => setPayerName(e.target.value)}
                 className="w-full border border-[#dcdcdc] px-3 py-2"
@@ -219,8 +285,12 @@ export default function JoinerPaymentModal({ claims, onClose, onSuccess }: Props
               <label className="block font-bold mb-1">N.° de comprobante (único)</label>
               <input
                 type="text"
-                required
-                placeholder="Ej: 00482910"
+                required={!fullyPaidByWallet}
+                placeholder={
+                  fullyPaidByWallet
+                    ? "Opcional (cubierto con saldo a favor)"
+                    : "Ej: 00482910"
+                }
                 value={receiptNumber}
                 onChange={(e) => setReceiptNumber(e.target.value)}
                 className="w-full border border-[#dcdcdc] px-3 py-2 uppercase font-bold"
@@ -229,7 +299,10 @@ export default function JoinerPaymentModal({ claims, onClose, onSuccess }: Props
           </div>
 
           <div className="space-y-2">
-            <label className="block font-bold">Foto del comprobante</label>
+            <label className="block font-bold">
+              Foto del comprobante{" "}
+              {fullyPaidByWallet ? "(no requerida si cubre 100% con saldo a favor)" : ""}
+            </label>
             <div className="flex flex-wrap items-center gap-3">
               <PhotoUploader
                 label="Subir comprobante de mi galería"
@@ -258,7 +331,7 @@ export default function JoinerPaymentModal({ claims, onClose, onSuccess }: Props
             <ShieldCheck className="w-4 h-4 flex-shrink-0" />
             <span>
               Tus saldos se actualizarán automáticamente en cuanto Admin verifique la recepción
-              en cuenta.
+              en cuenta o aplique tu saldo a favor.
             </span>
           </div>
 
@@ -269,7 +342,7 @@ export default function JoinerPaymentModal({ claims, onClose, onSuccess }: Props
           >
             {submitting
               ? "Enviando comprobante..."
-              : `Enviar solicitud de pago ($${totalDeclared.toFixed(2)})`}
+              : `Enviar solicitud de pago ($${amountToTransfer.toFixed(2)} a transferir)`}
           </button>
         </form>
       </div>
