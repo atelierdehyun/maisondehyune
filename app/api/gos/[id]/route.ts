@@ -1,5 +1,11 @@
 import { NextResponse } from 'next/server';
 import { adminAuth, db, requireAdmin } from '@/lib/firebaseAdmin';
+import type {
+  ClaimPaymentStages,
+  ClaimStageProgress,
+  GoPaymentStages,
+  StagePaymentStatus,
+} from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,6 +20,10 @@ function cleanLower(v: unknown): string {
 function toNum(v: unknown): number {
   const n = Number(v);
   return Number.isFinite(n) ? n : 0;
+}
+
+function roundMoney(v: unknown): number {
+  return Math.round(Math.max(0, toNum(v)) * 100) / 100;
 }
 
 function parseObject(value: unknown): Record<string, any> {
@@ -44,6 +54,109 @@ function claimedQuantity(value: unknown): number {
   );
 }
 
+function normalizeGoPaymentStages(raw: unknown, fallbackDeadline = ''): GoPaymentStages {
+  const src = parseObject(raw);
+  const s1 = parseObject(src.stage1);
+  const s2 = parseObject(src.stage2);
+  const s3 = parseObject(src.stage3);
+
+  return {
+    stage1: {
+      enabled: true,
+      label: cleanStr(s1.label) || '1er Pago (Inicial)',
+      amountPerItem: s1.amountPerItem !== undefined ? roundMoney(s1.amountPerItem) : undefined,
+      deadline: cleanStr(s1.deadline || fallbackDeadline),
+      notes: cleanStr(s1.notes || ''),
+    },
+    stage2: {
+      enabled: Boolean(s2.enabled),
+      label: cleanStr(s2.label) || '2do Pago (Traída y Fees/Impuestos)',
+      amountPerItem: roundMoney(s2.amountPerItem ?? s2.amount ?? 0),
+      deadline: cleanStr(s2.deadline || ''),
+      notes: cleanStr(s2.notes || ''),
+    },
+    stage3: {
+      enabled: Boolean(s3.enabled),
+      label: cleanStr(s3.label) || '3er Pago Opcional (Ruta EE. UU. -> Ecuador)',
+      amountPerItem: roundMoney(s3.amountPerItem ?? s3.amount ?? 0),
+      deadline: cleanStr(s3.deadline || ''),
+      notes: cleanStr(s3.notes || ''),
+    },
+  };
+}
+
+function computeStageStatus(enabled: boolean, amount: number, paid: number): StagePaymentStatus {
+  if (!enabled) return 'No habilitado';
+  if (amount <= 0 && paid <= 0) return 'Pendiente de pago';
+  if (paid >= amount && amount > 0) return 'Pagado completo';
+  if (paid > 0) return 'Pagado parcial';
+  return 'Pendiente de pago';
+}
+
+function buildClaimPaymentStages(
+  claim: Record<string, any>,
+  goStages: GoPaymentStages
+): ClaimPaymentStages {
+  const existing = parseObject(claim.paymentStages);
+  const qty = Math.max(1, Math.floor(toNum(claim.quantity || 1)));
+  const totalClaimPrice = roundMoney(claim.totalPrice ?? claim.precio_total ?? 0);
+  const totalClaimPaid = roundMoney(claim.amountPaid ?? claim.monto_abonado ?? 0);
+
+  const prevS1 = parseObject(existing.stage1);
+  const s1Amount =
+    prevS1.amount !== undefined
+      ? roundMoney(prevS1.amount)
+      : goStages.stage2.enabled || goStages.stage3.enabled
+      ? totalClaimPrice
+      : totalClaimPrice;
+  const s1Paid =
+    prevS1.paid !== undefined
+      ? roundMoney(prevS1.paid)
+      : roundMoney(Math.min(s1Amount, totalClaimPaid));
+
+  const prevS2 = parseObject(existing.stage2);
+  const s2Enabled = Boolean(goStages.stage2.enabled || prevS2.enabled);
+  const s2Amount =
+    goStages.stage2.enabled
+      ? roundMoney(toNum(goStages.stage2.amountPerItem) * qty)
+      : roundMoney(prevS2.amount || 0);
+  const s2Paid = roundMoney(prevS2.paid || 0);
+
+  const prevS3 = parseObject(existing.stage3);
+  const s3Enabled = Boolean(goStages.stage3.enabled || prevS3.enabled);
+  const s3Amount =
+    goStages.stage3.enabled
+      ? roundMoney(toNum(goStages.stage3.amountPerItem) * qty)
+      : roundMoney(prevS3.amount || 0);
+  const s3Paid = roundMoney(prevS3.paid || 0);
+
+  const stage1: ClaimStageProgress = {
+    enabled: true,
+    label: goStages.stage1.label,
+    amount: s1Amount,
+    paid: s1Paid,
+    status: computeStageStatus(true, s1Amount, s1Paid),
+  };
+
+  const stage2: ClaimStageProgress = {
+    enabled: s2Enabled,
+    label: goStages.stage2.label,
+    amount: s2Amount,
+    paid: s2Paid,
+    status: computeStageStatus(s2Enabled, s2Amount, s2Paid),
+  };
+
+  const stage3: ClaimStageProgress = {
+    enabled: s3Enabled,
+    label: goStages.stage3.label,
+    amount: s3Amount,
+    paid: s3Paid,
+    status: computeStageStatus(s3Enabled, s3Amount, s3Paid),
+  };
+
+  return { stage1, stage2, stage3 };
+}
+
 export async function GET(
   request: Request,
   { params }: { params: { id: string } }
@@ -59,6 +172,8 @@ export async function GET(
     const newGoSnap = await db.collection('group_orders').doc(id).get();
     if (newGoSnap.exists) {
       const goData = newGoSnap.data() || {};
+      const goDeadline = String(goData.deadline || goData.due_date || '');
+      const paymentStages = normalizeGoPaymentStages(goData.paymentStages, goDeadline);
       const rawItems = Array.isArray(goData.items) ? goData.items : [];
       const itemIds = rawItems.map((item: any) => String(item.id || '')).filter(Boolean);
       const claimQueries: Promise<any>[] = [
@@ -87,6 +202,7 @@ export async function GET(
           goTitle: claim.goTitle || goTitle,
           itemTitle: claim.itemTitle || `${goTitle} — ${variant?.label || variant?.name || 'Artículo'}`,
           itemImage: claim.itemImage || variant?.image || goCover,
+          paymentStages: buildClaimPaymentStages(claim, paymentStages),
         };
       });
 
@@ -110,7 +226,8 @@ export async function GET(
         status: String(goData.status || goData.estado || 'Abierto').toUpperCase() === 'OPEN'
           ? 'Abierto'
           : String(goData.status || goData.estado || 'Abierto'),
-        deadline: String(goData.deadline || goData.due_date || ''),
+        deadline: goDeadline,
+        paymentStages,
         items: rawItems.map((item: any) => ({
           ...item,
           id: String(item.id || ''),
@@ -147,6 +264,9 @@ export async function GET(
     if (!goDoc) {
       return NextResponse.json({ error: 'Group Order no encontrado' }, { status: 404 });
     }
+
+    const goDeadline = String(goDoc.due_date || goDoc.deadline || goDoc.fecha_cierre || new Date().toISOString());
+    const paymentStages = normalizeGoPaymentStages(goDoc.paymentStages, goDeadline);
 
     const prodSnap = await db
       .collection('productos')
@@ -228,7 +348,7 @@ export async function GET(
         ? totalPrice
         : Number(sc.monto_abonado || 0);
 
-      migratedClaims.push({
+      const baseMigrated = {
         id: d.id,
         userId: String(prof?.uid || email),
         email,
@@ -238,10 +358,16 @@ export async function GET(
         source: 'go',
         goId: id,
         itemTitle: `${sc.integrante || ''} — ${sc.producto_nombre || ''}`.trim(),
+        quantity,
         totalPrice,
         amountPaid: paid,
         status: estadoPago,
         createdAt: String(sc.created_at || new Date().toISOString()),
+      };
+
+      migratedClaims.push({
+        ...baseMigrated,
+        paymentStages: buildClaimPaymentStages(baseMigrated, paymentStages),
       });
     });
 
@@ -257,14 +383,18 @@ export async function GET(
         goDoc.status === 'OPEN' || goDoc.status === 'Abierto'
           ? 'Abierto'
           : String(goDoc.estado_logistica || goDoc.status || 'Abierto'),
-      deadline: String(goDoc.due_date || goDoc.deadline || goDoc.fecha_cierre || new Date().toISOString()),
+      deadline: goDeadline,
+      paymentStages,
       items: variants,
       updates: Array.isArray(goDoc.updates) ? goDoc.updates : [],
       createdAt: String(goDoc.created_at || new Date().toISOString()),
     };
 
     const allClaims = [
-      ...newClaimsSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
+      ...newClaimsSnap.docs.map((d) => {
+        const raw = { id: d.id, ...d.data() };
+        return { ...raw, paymentStages: buildClaimPaymentStages(raw, paymentStages) };
+      }),
       ...migratedClaims,
     ];
     const viewerUid = String(authUser?.uid || '');
@@ -335,6 +465,12 @@ export async function PATCH(
 
     const existingData = (goSnap.exists ? goSnap.data() : legacyData) || {};
     const prevTitle = cleanStr(existingData.title || existingData.titulo || '');
+    const baseDeadline = cleanStr(body.deadline || existingData.deadline || existingData.due_date || '');
+
+    const nextPaymentStages =
+      body.paymentStages !== undefined
+        ? normalizeGoPaymentStages(body.paymentStages, baseDeadline)
+        : normalizeGoPaymentStages(existingData.paymentStages, baseDeadline);
 
     const updates: Record<string, any> = {};
     if (body.group !== undefined) updates.group = cleanStr(body.group) || 'OTROS GRUPOS';
@@ -345,6 +481,9 @@ export async function PATCH(
     if (body.status !== undefined) {
       updates.status = cleanStr(body.status);
       updates.estado = cleanStr(body.status);
+    }
+    if (body.paymentStages !== undefined) {
+      updates.paymentStages = nextPaymentStages;
     }
     if (Array.isArray(body.items)) {
       updates.items = body.items.map((it: any, idx: number) => ({
@@ -471,7 +610,7 @@ export async function PATCH(
       }
     }
 
-    if (body.syncClaims) {
+    if (body.syncClaims || body.paymentStages !== undefined) {
       const nextCover = cleanStr(updates.coverImage ?? existingData.coverImage ?? '');
       const itemsList: any[] = Array.isArray(updates.items)
         ? updates.items
@@ -483,7 +622,7 @@ export async function PATCH(
       let batchCount = 0;
 
       claimDocsMap.forEach((docSnap) => {
-        const c = docSnap.data();
+        const c = docSnap.data() || {};
         const rawMember = cleanStr(
           c.member || c.integrante || c.variant || c.option || ''
         ).toLowerCase();
@@ -501,10 +640,12 @@ export async function PATCH(
 
         const resolvedImg = cleanStr(matchedOpt?.image || nextCover);
         const resolvedMember = cleanStr(matchedOpt?.label || c.member || '');
+        const stages = buildClaimPaymentStages(c, nextPaymentStages);
 
         const claimPatch: Record<string, any> = {
           goId: id,
           goTitle: nextTitle,
+          paymentStages: stages,
         };
         if (nextCover) claimPatch.goImage = nextCover;
         if (resolvedImg) {
@@ -525,7 +666,7 @@ export async function PATCH(
       }
     }
 
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true, paymentStages: nextPaymentStages });
   } catch (err: any) {
     return NextResponse.json(
       { error: err?.message || 'Error al guardar el Group Order.' },
