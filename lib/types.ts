@@ -101,6 +101,8 @@ export interface GroupOrder {
   title: string;
   coverImage: string;
   description: string;
+  bonusEventText?: string;
+  bonusImages?: string[];
   status: 'Abierto' | 'Cerrado' | 'Comprado en Corea' | 'En camino' | 'En bodega';
   deadline: string; // ISO date
   items: GoVariant[];
