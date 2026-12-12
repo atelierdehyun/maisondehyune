@@ -86,6 +86,7 @@ function normalizarTexto(raw?: string | null): string {
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
+    .replace(/\bsunghoo\b/g, 'sunghoon')
     .replace(/[^a-z0-9\s]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -166,7 +167,7 @@ function pedidoCoincideConProducto(ped: any, item: ShopProduct): boolean {
   const prodNorm = normalizarTexto(item.nombre_producto);
   if (!prodNorm) return false;
 
-  const rawProd = String(ped?.producto_nombre || ped?.opcion || ped?.variante || '').replace(/^\d+x\s*/i, '');
+  const rawProd = String(ped?.producto_nombre || '').replace(/^\d+x\s*/i, '');
   const baseSinCorchetes = rawProd.split('[')[0]?.trim() || rawProd;
   const baseNorm = normalizarTexto(baseSinCorchetes);
   const fullNorm = normalizarTexto(rawProd);
@@ -177,13 +178,6 @@ function pedidoCoincideConProducto(ped: any, item: ShopProduct): boolean {
   }
   if (baseNorm.length >= 4 && prodNorm.includes(baseNorm)) {
     return true;
-  }
-
-  const palabrasProd = prodNorm.split(' ').filter((w) => w.length >= 3);
-  const palabrasPed = new Set(`${baseNorm} ${fullNorm}`.split(' ').filter(Boolean));
-  if (palabrasProd.length >= 2) {
-    const coincidencias = palabrasProd.filter((p) => palabrasPed.has(p)).length;
-    if (coincidencias >= 2) return true;
   }
 
   return false;
@@ -288,7 +282,7 @@ export default function ShopAdmin() {
           const tipo = String(p?.tipo_servicio || '').toUpperCase().trim();
           if (tipo === 'SHOP') return true;
           if (tipo === 'GO' || p?.go_id) return false;
-          return Boolean(p?.producto_nombre || p?.itemId || p?.productId || p?.opcion || p?.variante);
+          return Boolean(p?.producto_nombre || p?.itemId || p?.productId);
         })
       );
 
