@@ -1710,67 +1710,69 @@ export default function ShopAdmin() {
 
       {showForm && (
         <div className="fixed inset-0 z-50 flex items-stretch justify-center overflow-hidden bg-[#352532]/45 p-0 backdrop-blur-sm sm:items-center sm:overflow-y-auto sm:p-3">
-          <div className="flex h-[100dvh] w-full max-w-none flex-col overflow-y-auto border-0 border-[#f0e3eb] bg-white px-3 pb-5 pt-4 shadow-2xl sm:my-auto sm:h-auto sm:max-h-[94vh] sm:max-w-5xl sm:rounded-[28px] sm:border sm:p-7">
-            <div className="sticky top-0 z-20 -mx-3 flex items-start justify-between gap-3 border-b border-[#f1e5ec] bg-white px-3 pb-3 sm:static sm:mx-0 sm:border-0 sm:px-0 sm:pb-0">
-              <div>
-                <p className="text-xs font-semibold text-[#93818d]">
-                  ← Productos / <span className="font-bold text-[#594653]">{form.grupo || 'SHOP'} — {form.nombre_producto || 'Nuevo artículo'}</span>
-                </p>
-                <div className="mt-1 flex items-center gap-2.5">
-                  <h2 className="text-2xl font-black text-[#251922]">{editing ? 'Editar producto' : 'Agregar producto / set'}</h2>
-                  <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${Number(form.cantidad_disponible || 0) > 0 ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}`}>
-                    {Number(form.cantidad_disponible || 0) > 0 ? 'En stock' : 'Agotado'}
-                  </span>
+          <div className="flex h-[100dvh] w-full max-w-none flex-col overflow-y-auto border-0 border-[#f0e3eb] bg-white px-3 pb-5 pt-0 shadow-2xl sm:my-auto sm:h-auto sm:max-h-[94vh] sm:max-w-5xl sm:rounded-[28px] sm:border sm:p-7">
+            <div className="sticky top-0 z-30 -mx-3 border-b border-[#f1e5ec] bg-white px-3 pt-3 pb-2 sm:static sm:mx-0 sm:border-0 sm:px-0 sm:pt-0">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-xs font-semibold text-[#93818d]">
+                    ← Productos / <span className="font-bold text-[#594653]">{form.grupo || 'SHOP'} — {form.nombre_producto || 'Nuevo artículo'}</span>
+                  </p>
+                  <div className="mt-1 flex items-center gap-2.5">
+                    <h2 className="text-xl sm:text-2xl font-black text-[#251922]">{editing ? 'Editar producto' : 'Agregar producto / set'}</h2>
+                    <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${Number(form.cantidad_disponible || 0) > 0 ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}`}>
+                      {Number(form.cantidad_disponible || 0) > 0 ? 'En stock' : 'Agotado'}
+                    </span>
+                  </div>
                 </div>
+                <button onClick={() => setShowForm(false)} disabled={saving} className="rounded-full bg-[#faf2f6] px-3 py-2 text-sm font-bold">✕</button>
               </div>
-              <button onClick={() => setShowForm(false)} disabled={saving} className="rounded-full bg-[#faf2f6] px-3 py-2 text-sm font-bold">✕</button>
-            </div>
 
-            <div className="sticky top-[68px] z-20 -mx-3 mt-0 flex min-w-0 gap-1 overflow-x-auto border-b border-[#f0e3eb] bg-white px-3 pb-2 pt-2 sm:static sm:mx-0 sm:mt-4 sm:grid sm:grid-cols-4 sm:gap-2 sm:overflow-visible sm:px-0 sm:pb-3 sm:pt-0">
-              <button
-                type="button"
-                onClick={() => setModalTab('general')}
-                className={`min-w-[76px] flex-1 whitespace-nowrap px-2 py-2.5 rounded-xl text-[11px] sm:text-xs font-black border transition ${
-                  modalTab === 'general'
-                    ? 'bg-[#fce8f1] border-[#e86da0] text-[#b82556]'
-                    : 'bg-[#fffafd] border-[#f0e3eb] text-[#7c6a75]'
-                }`}
-              >
-                🏠 General
-              </button>
-              <button
-                type="button"
-                onClick={() => setModalTab('variantes')}
-                className={`min-w-[76px] flex-1 whitespace-nowrap px-2 py-2.5 rounded-xl text-[11px] sm:text-xs font-black border transition ${
-                  modalTab === 'variantes'
-                    ? 'bg-[#fce8f1] border-[#e86da0] text-[#b82556]'
-                    : 'bg-[#fffafd] border-[#f0e3eb] text-[#7c6a75]'
-                }`}
-              >
-                ✨ Variantes ({variants.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setModalTab('inventario')}
-                className={`min-w-[76px] flex-1 whitespace-nowrap px-2 py-2.5 rounded-xl text-[11px] sm:text-xs font-black border transition ${
-                  modalTab === 'inventario'
-                    ? 'bg-[#fce8f1] border-[#e86da0] text-[#b82556]'
-                    : 'bg-[#fffafd] border-[#f0e3eb] text-[#7c6a75]'
-                }`}
-              >
-                📦 Inventario
-              </button>
-              <button
-                type="button"
-                onClick={() => setModalTab('pedidos')}
-                className={`min-w-[76px] flex-1 whitespace-nowrap px-2 py-2.5 rounded-xl text-[11px] sm:text-xs font-black border transition ${
-                  modalTab === 'pedidos'
-                    ? 'bg-[#fce8f1] border-[#e86da0] text-[#b82556]'
-                    : 'bg-[#fffafd] border-[#f0e3eb] text-[#7c6a75]'
-                }`}
-              >
-                🛍️ Pedidos ({pedidosBaseProductoEnModal.length})
-              </button>
+              <div className="mt-3 flex min-w-0 gap-1 overflow-x-auto pb-1 sm:mt-4 sm:grid sm:grid-cols-4 sm:gap-2 sm:overflow-visible sm:pb-2">
+                <button
+                  type="button"
+                  onClick={() => setModalTab('general')}
+                  className={`min-w-[76px] flex-1 whitespace-nowrap px-2 py-2.5 rounded-xl text-[11px] sm:text-xs font-black border transition ${
+                    modalTab === 'general'
+                      ? 'bg-[#fce8f1] border-[#e86da0] text-[#b82556]'
+                      : 'bg-[#fffafd] border-[#f0e3eb] text-[#7c6a75]'
+                  }`}
+                >
+                  🏠 General
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setModalTab('variantes')}
+                  className={`min-w-[76px] flex-1 whitespace-nowrap px-2 py-2.5 rounded-xl text-[11px] sm:text-xs font-black border transition ${
+                    modalTab === 'variantes'
+                      ? 'bg-[#fce8f1] border-[#e86da0] text-[#b82556]'
+                      : 'bg-[#fffafd] border-[#f0e3eb] text-[#7c6a75]'
+                  }`}
+                >
+                  ✨ Variantes ({variants.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setModalTab('inventario')}
+                  className={`min-w-[76px] flex-1 whitespace-nowrap px-2 py-2.5 rounded-xl text-[11px] sm:text-xs font-black border transition ${
+                    modalTab === 'inventario'
+                      ? 'bg-[#fce8f1] border-[#e86da0] text-[#b82556]'
+                      : 'bg-[#fffafd] border-[#f0e3eb] text-[#7c6a75]'
+                  }`}
+                >
+                  📦 Inventario
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setModalTab('pedidos')}
+                  className={`min-w-[76px] flex-1 whitespace-nowrap px-2 py-2.5 rounded-xl text-[11px] sm:text-xs font-black border transition ${
+                    modalTab === 'pedidos'
+                      ? 'bg-[#fce8f1] border-[#e86da0] text-[#b82556]'
+                      : 'bg-[#fffafd] border-[#f0e3eb] text-[#7c6a75]'
+                  }`}
+                >
+                  🛍️ Pedidos ({pedidosBaseProductoEnModal.length})
+                </button>
+              </div>
             </div>
 
             {saving && <div className="mt-3 rounded-xl bg-amber-50 border border-amber-200 p-2.5 text-xs font-bold text-amber-800">⏳ Procesando y subiendo foto… espera un segundito ♡</div>}
@@ -1911,7 +1913,10 @@ export default function ShopAdmin() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => setForm({ ...form, es_set: true })}
+                        onClick={() => {
+                          setForm({ ...form, es_set: true });
+                          setModalTab('variantes');
+                        }}
                         className={`py-2.5 px-3 rounded-xl border text-xs font-black transition ${
                           form.es_set
                             ? 'bg-[#fce8f1] border-[#e86da0] text-[#b82556]'
@@ -1949,14 +1954,23 @@ export default function ShopAdmin() {
                   </label>
                 </div>
 
-                <div className="rounded-2xl border border-[#eee3eb] bg-[#faf7f9] p-3.5 flex items-start gap-2.5">
-                  <span className="text-sm font-black text-[#93818d]">ⓘ</span>
-                  <div className="text-xs text-[#594653]">
-                    <p className="font-black text-[#251922]">Variantes (opciones)</p>
-                    <p className="text-[#93818d] mt-0.5">
-                      Puedes crear varias opciones (ej. combinaciones, versiones, miembros). Cada opción puede tener su propia foto, precio y stock.
-                    </p>
+                <div className="rounded-2xl border border-[#eee3eb] bg-[#faf7f9] p-3.5 flex items-center justify-between gap-3">
+                  <div className="flex items-start gap-2.5">
+                    <span className="text-sm font-black text-[#93818d]">ⓘ</span>
+                    <div className="text-xs text-[#594653]">
+                      <p className="font-black text-[#251922]">Variantes (opciones)</p>
+                      <p className="text-[#93818d] mt-0.5">
+                        Edita las opciones del set ({variants.length}) en la pestaña Variantes.
+                      </p>
+                    </div>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => setModalTab('variantes')}
+                    className="rounded-xl bg-[#fce8f1] border border-[#e86da0] px-3 py-2 text-xs font-black text-[#b82556] shrink-0"
+                  >
+                    Ir a Variantes →
+                  </button>
                 </div>
               </div>
             )}
