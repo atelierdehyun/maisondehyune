@@ -87,6 +87,15 @@ function signR2Url(storagePath: string): string {
   }
 }
 
+function normalizeMemberKey(raw: string): string {
+  return cleanLower(raw)
+    .replace(/\(solo\s*pob\)/gi, '')
+    .replace(/\(solo\s*photocard\)/gi, '')
+    .replace(/\bolive\s*young\b/gi, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
 export async function GET(request: Request) {
   try {
     await requireAdmin(request);
@@ -352,11 +361,14 @@ export async function GET(request: Request) {
         return {
           id: String(sc.claim_key || d.id),
           userId: matchedUser?.uid || email,
+          userEmail: email,
           joinerCode: matchedUser?.joinerCode || email,
           joinerName: matchedUser?.name || email,
           source: 'go',
           goId: sc.go_id ? String(sc.go_id) : undefined,
           itemId: prodId,
+          member: cleanStr(sc.integrante || ''),
+          option: cleanStr(sc.integrante || ''),
           itemTitle: `${sc.go_title || ''} — ${sc.integrante || ''} (${sc.producto_nombre || ''})`,
           itemImage: resolvedImg,
           totalPrice: total,
@@ -366,12 +378,18 @@ export async function GET(request: Request) {
         };
       });
 
+    // Registrar claves ya existentes para evitar duplicados al leer claims_integrantes
     const existingClaimKeys = new Set<string>();
     [...newClaims, ...segClaims].forEach((c: any) => {
-      const k = `${cleanStr(c.goId)}|${cleanLower(c.userEmail || c.joinerCode)}|${cleanLower(
-        c.member || c.itemTitle
-      )}`;
-      existingClaimKeys.add(k);
+      const uidOrEmail = cleanLower(c.userEmail || c.userId || c.joinerCode);
+      const memberNorm = normalizeMemberKey(
+        c.member || c.integrante || c.option || c.itemTitle || ''
+      );
+      const goKey = cleanStr(c.goId);
+      if (uidOrEmail && memberNorm) {
+        existingClaimKeys.add(`${goKey}|${uidOrEmail}|${memberNorm}`);
+        existingClaimKeys.add(`|${uidOrEmail}|${memberNorm}`);
+      }
     });
 
     const legacyProductClaims: any[] = [];
@@ -393,19 +411,28 @@ export async function GET(request: Request) {
       Object.entries(claimsIntegrantes).forEach(([memberKey, emailsMap]) => {
         if (!emailsMap || typeof emailsMap !== 'object') return;
         const memberName = cleanStr(memberKey);
+        const memberNorm = normalizeMemberKey(memberName);
 
         Object.entries(emailsMap as Record<string, any>).forEach(([rawEmail, qtyVal]) => {
           const email = cleanLower(rawEmail);
           if (!email) return;
 
-          const dedupeKey = `${cleanStr(goId)}|${email}|${cleanLower(memberName)}`;
-          if (existingClaimKeys.has(dedupeKey)) return;
-          existingClaimKeys.add(dedupeKey);
-
           const matchedUser = userByEmail.get(email);
+          const uidLower = cleanLower(matchedUser?.uid || '');
+
+          const keysToCheck = [
+            `${cleanStr(goId)}|${email}|${memberNorm}`,
+            `|${email}|${memberNorm}`,
+            uidLower ? `${cleanStr(goId)}|${uidLower}|${memberNorm}` : '',
+            uidLower ? `|${uidLower}|${memberNorm}` : '',
+          ].filter(Boolean);
+
+          if (keysToCheck.some((k) => existingClaimKeys.has(k))) return;
+          keysToCheck.forEach((k) => existingClaimKeys.add(k));
+
           const qty = Math.max(1, Number(qtyVal || 1));
           const total = Number((unitPrice * qty).toFixed(2));
-          const claimId = `${prodId}-${memberName}`;
+          const claimId = `${prodId}-${memberName}-${email}`;
 
           legacyProductClaims.push({
             id: claimId,
