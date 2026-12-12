@@ -345,7 +345,6 @@ export default function AdminGosManager({
   >("full");
   const [savingManualClaim, setSavingManualClaim] = useState(false);
 
-  // Estado para editar un claim individualmente dentro de la pestaña Claims
   const [editingSingleClaim, setEditingSingleClaim] = useState<any | null>(null);
   const [singleClaimOption, setSingleClaimOption] = useState("");
   const [singleClaimQty, setSingleClaimQty] = useState("1");
@@ -470,14 +469,32 @@ export default function AdminGosManager({
         .map((s) => String(s || "").trim().toLowerCase())
         .filter(Boolean)
     );
+    const cleanVariantCore = String(v.label || "")
+      .toLowerCase()
+      .replace(/\b(olive\s*young|solo\s*pob|pob|set|random|batch\s*\d+)\b/gi, "")
+      .replace(/[^a-z0-9\-]+/gi, " ")
+      .trim();
+
     return currentGoClaims.filter((c: any) => {
       const cItemId = String(c.itemId || "").trim();
       if (origId && cItemId && cItemId === origId) return true;
-      if (candidates.size === 0) return false;
+
       const lbl = extractOptionFromClaim(c, currentGo?.title || "")
         .trim()
         .toLowerCase();
-      return candidates.has(lbl);
+      if (candidates.size > 0 && candidates.has(lbl)) return true;
+
+      const cleanClaimCore = lbl
+        .replace(/\b(olive\s*young|solo\s*pob|pob|set|random|batch\s*\d+)\b/gi, "")
+        .replace(/[^a-z0-9\-]+/gi, " ")
+        .trim();
+
+      return (
+        cleanVariantCore.length >= 2 &&
+        cleanClaimCore.length >= 2 &&
+        (cleanVariantCore.includes(cleanClaimCore) ||
+          cleanClaimCore.includes(cleanVariantCore))
+      );
     }).length;
   };
 
@@ -949,25 +966,46 @@ export default function AdminGosManager({
         throw new Error(data?.error || `Error ${res.status} al guardar.`);
       }
 
-      // Sincronizar claims vinculados por itemId O por el nombre exacto anterior de esa opción
       for (const v of validVariants) {
         const itemId = String(v.originalItemId || v.id || "").trim();
-        const oldLbl = String(v.originalLabel || "").trim();
+        const oldLbl = String(v.originalLabel || "").trim().toLowerCase();
         const newLbl = v.label.trim();
+        const newLblLower = newLbl.toLowerCase();
         const newImg = v.image.trim() || cleanCover || "";
 
         if (!newLbl) continue;
+
+        const cleanNewCore = newLblLower
+          .replace(/\b(olive\s*young|solo\s*pob|pob|set|random|batch\s*\d+)\b/gi, "")
+          .replace(/[^a-z0-9\-]+/gi, " ")
+          .trim();
 
         const matchingClaims = currentGoClaims.filter((c: any) => {
           const cItemId = String(c.itemId || "").trim();
           if (itemId && cItemId && cItemId === itemId) return true;
 
-          if (oldLbl && oldLbl.toLowerCase() !== newLbl.toLowerCase()) {
-            const currentOpt = extractOptionFromClaim(c, currentGo.title || "")
-              .trim()
-              .toLowerCase();
-            return currentOpt === oldLbl.toLowerCase();
+          const currentOpt = extractOptionFromClaim(c, currentGo.title || "")
+            .trim()
+            .toLowerCase();
+          if (!currentOpt) return false;
+
+          if (oldLbl && currentOpt === oldLbl) return true;
+          if (currentOpt === newLblLower) return true;
+
+          const cleanClaimCore = currentOpt
+            .replace(/\b(olive\s*young|solo\s*pob|pob|set|random|batch\s*\d+)\b/gi, "")
+            .replace(/[^a-z0-9\-]+/gi, " ")
+            .trim();
+
+          if (
+            cleanNewCore.length >= 2 &&
+            cleanClaimCore.length >= 2 &&
+            (cleanNewCore.includes(cleanClaimCore) ||
+              cleanClaimCore.includes(cleanNewCore))
+          ) {
+            return true;
           }
+
           return false;
         });
 
