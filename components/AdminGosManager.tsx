@@ -44,6 +44,7 @@ interface Props {
 
 interface VariantDraft {
   id: string;
+  originalItemId?: string;
   originalLabel?: string;
   label: string;
   price: string;
@@ -344,6 +345,14 @@ export default function AdminGosManager({
   >("full");
   const [savingManualClaim, setSavingManualClaim] = useState(false);
 
+  // Estado para editar un claim individualmente dentro de la pestaña Claims
+  const [editingSingleClaim, setEditingSingleClaim] = useState<any | null>(null);
+  const [singleClaimOption, setSingleClaimOption] = useState("");
+  const [singleClaimQty, setSingleClaimQty] = useState("1");
+  const [singleClaimTotal, setSingleClaimTotal] = useState("");
+  const [singleClaimPaid, setSingleClaimPaid] = useState("");
+  const [savingSingleClaim, setSavingSingleClaim] = useState(false);
+
   const [goGroup, setGoGroup] = useState("Stray Kids");
   const [goTitle, setGoTitle] = useState("");
   const [goCover, setGoCover] = useState("");
@@ -455,13 +464,16 @@ export default function AdminGosManager({
     : [];
 
   const getClaimsCountForVariant = (v: VariantDraft): number => {
+    const origId = String(v.originalItemId || "").trim();
     const candidates = new Set(
       [v.originalLabel, v.label]
         .map((s) => String(s || "").trim().toLowerCase())
         .filter(Boolean)
     );
-    if (candidates.size === 0) return 0;
     return currentGoClaims.filter((c: any) => {
+      const cItemId = String(c.itemId || "").trim();
+      if (origId && cItemId && cItemId === origId) return true;
+      if (candidates.size === 0) return false;
       const lbl = extractOptionFromClaim(c, currentGo?.title || "")
         .trim()
         .toLowerCase();
@@ -502,58 +514,35 @@ export default function AdminGosManager({
       ? currentGo.productos
       : [];
 
-    const optionsMap = new Map<string, VariantDraft>();
+    // Cargar únicamente las opciones propias del GO (sin mezclar ni sobrescribir por texto repetido)
+    const loadedOptions: VariantDraft[] = rawItems
+      .map((it: any, idx: number) => {
+        const lbl = String(
+          it.label || it.name || it.nombre_producto || ""
+        ).trim();
+        const rawId = String(it.id || `opt_${idx}`).trim();
+        return {
+          id: rawId,
+          originalItemId: rawId,
+          originalLabel: lbl,
+          label: lbl,
+          price:
+            it.price !== undefined && it.price !== null
+              ? String(it.price)
+              : it.precio !== undefined
+              ? String(it.precio)
+              : "",
+          stock:
+            it.stock !== undefined && it.stock !== null
+              ? String(it.stock)
+              : "1",
+          image: String(it.image || it.imagen || it.imagen_producto || ""),
+        };
+      })
+      .filter((v) => v.label.length > 0);
 
-    rawItems.forEach((it: any, idx: number) => {
-      const lbl = String(
-        it.label || it.name || it.nombre_producto || ""
-      ).trim();
-      if (!lbl) return;
-      optionsMap.set(lbl.toLowerCase(), {
-        id: `${String(it.id || "opt")}_${idx}`,
-        originalLabel: lbl,
-        label: lbl,
-        price:
-          it.price !== undefined && it.price !== null
-            ? String(it.price)
-            : it.precio !== undefined
-            ? String(it.precio)
-            : "",
-        stock:
-          it.stock !== undefined && it.stock !== null
-            ? String(it.stock)
-            : "1",
-        image: String(it.image || it.imagen || it.imagen_producto || ""),
-      });
-    });
-
-    currentGoClaims.forEach((c: any, idx: number) => {
-      const optLabel = extractOptionFromClaim(c, currentGo.title || "");
-      if (!optLabel) return;
-      const key = optLabel.toLowerCase();
-      if (!optionsMap.has(key)) {
-        optionsMap.set(key, {
-          id: `claim_opt_${idx}_${Date.now()}`,
-          originalLabel: optLabel,
-          label: optLabel,
-          price: String(c.totalPrice || ""),
-          stock: "1",
-          image: String(c.itemImage || ""),
-        });
-      } else {
-        const existing = optionsMap.get(key)!;
-        if (!existing.image && c.itemImage) {
-          existing.image = String(c.itemImage);
-        }
-        if (!existing.price && c.totalPrice) {
-          existing.price = String(c.totalPrice);
-        }
-      }
-    });
-
-    const mergedOptions = Array.from(optionsMap.values());
-    if (mergedOptions.length > 0) {
-      setEditVariants(mergedOptions);
+    if (loadedOptions.length > 0) {
+      setEditVariants(loadedOptions);
     } else {
       setEditVariants([
         {
@@ -565,7 +554,7 @@ export default function AdminGosManager({
         },
       ]);
     }
-  }, [currentGo?.id, claims.length]);
+  }, [currentGo?.id]);
 
   useEffect(() => {
     if (!currentGo) return;
@@ -724,6 +713,76 @@ export default function AdminGosManager({
     }
   };
 
+  const openSingleClaimEditor = (claim: any) => {
+    setEditingSingleClaim(claim);
+    setSingleClaimOption(extractOptionFromClaim(claim, currentGo?.title || ""));
+    setSingleClaimQty(String(Math.max(1, Number(claim.quantity || 1))));
+    setSingleClaimTotal(Number(claim.totalPrice || 0).toFixed(2));
+    setSingleClaimPaid(Number(claim.amountPaid || 0).toFixed(2));
+  };
+
+  const handleSaveSingleClaim = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingSingleClaim || !currentGo) return;
+    setSavingSingleClaim(true);
+    setFeedback("");
+
+    try {
+      const cleanGoTitle = String(currentGo.title || "Group Order").trim();
+      const cleanOpt = singleClaimOption.trim() || "Ítem GO";
+      const qty = Math.max(1, Number(singleClaimQty || 1));
+      const totalVal = Math.max(0, Number(singleClaimTotal || 0));
+      const paidVal = Math.max(0, Number(singleClaimPaid || 0));
+      const unitVal = qty > 0 ? Number((totalVal / qty).toFixed(2)) : totalVal;
+
+      const matchedItem = (Array.isArray(currentGo.items) ? currentGo.items : []).find(
+        (it: any) =>
+          String(it?.label || it?.name || "")
+            .trim()
+            .toLowerCase() === cleanOpt.toLowerCase()
+      );
+
+      const nextStatus =
+        totalVal > 0 && paidVal >= totalVal - 0.01
+          ? "Pagado"
+          : paidVal > 0
+          ? "Abonado"
+          : "Pendiente";
+
+      await updateDoc(doc(firebaseDb, "claims", String(editingSingleClaim.id)), {
+        goId: String(currentGo.id),
+        goTitle: cleanGoTitle,
+        itemId: matchedItem?.id ? String(matchedItem.id) : String(editingSingleClaim.itemId || ""),
+        itemTitle: `${cleanGoTitle} — ${cleanOpt}`,
+        member: cleanOpt,
+        option: cleanOpt,
+        variant: cleanOpt,
+        itemImage: String(
+          matchedItem?.image ||
+            matchedItem?.imagen ||
+            editingSingleClaim.itemImage ||
+            currentGo.coverImage ||
+            ""
+        ).trim(),
+        quantity: qty,
+        unitPrice: unitVal,
+        totalPrice: totalVal,
+        amountPaid: paidVal,
+        status: nextStatus,
+      });
+
+      await onRefresh();
+      setEditingSingleClaim(null);
+      setFeedback(`Claim de ${editingSingleClaim.joinerName} actualizado a "${cleanOpt}" ♡`);
+    } catch (err: any) {
+      setFeedback(
+        `No se pudo actualizar el claim: ${err?.message || "error inesperado"}`
+      );
+    } finally {
+      setSavingSingleClaim(false);
+    }
+  };
+
   const uniqueJoinersCount = new Set(currentGoClaims.map((c) => c.userId)).size;
   const goTotalUsd = currentGoClaims.reduce(
     (s, c) => s + Number(c.totalPrice || 0),
@@ -817,7 +876,7 @@ export default function AdminGosManager({
 
       const validVariants = editVariants.filter((v) => v.label.trim());
       const formattedItems = validVariants.map((v, i) => ({
-        id: v.id || `${Date.now()}_${i}`,
+        id: v.id || `opt_${Date.now()}_${i}`,
         label: v.label.trim(),
         price: Math.max(0, Number(v.price || 0)),
         stock: Math.max(0, Number(v.stock || 0)),
@@ -867,7 +926,7 @@ export default function AdminGosManager({
         bonusImages: editBonusImages.map((u) => u.trim()).filter(Boolean),
         items: formattedItems,
         paymentStages: normalizedStages,
-        syncClaims: true,
+        syncClaims: false,
       });
 
       if (editDeadline) {
@@ -891,24 +950,19 @@ export default function AdminGosManager({
         throw new Error(data?.error || `Error ${res.status} al guardar.`);
       }
 
+      // Sincronizar ÚNICAMENTE los claims vinculados por itemId exacto (nunca por texto genérico repetido)
       for (const v of validVariants) {
+        const itemId = String(v.originalItemId || v.id || "").trim();
+        if (!itemId) continue;
+
         const newLbl = v.label.trim();
-        const oldLbl = String(v.originalLabel || newLbl).trim();
         const newImg = v.image.trim() || cleanCover || "";
-        const newUnitPrice = Math.max(0, Number(v.price || 0));
 
-        const matchingClaims = currentGoClaims.filter((c: any) => {
-          const currentOpt = extractOptionFromClaim(c, currentGo.title || "")
-            .trim()
-            .toLowerCase();
-          return (
-            currentOpt === oldLbl.toLowerCase() ||
-            currentOpt === newLbl.toLowerCase()
-          );
-        });
+        const matchingClaimsById = currentGoClaims.filter(
+          (c: any) => String(c.itemId || "").trim() === itemId
+        );
 
-        for (const c of matchingClaims) {
-          const qty = Math.max(1, Number((c as any).quantity || 1));
+        for (const c of matchingClaimsById) {
           const updatedItemTitle = `${cleanTitle} — ${newLbl}`;
           const claimUpdates: Record<string, any> = stripUndefinedDeep({
             goId: String(currentGo.id),
@@ -918,11 +972,6 @@ export default function AdminGosManager({
             option: newLbl,
             variant: newLbl,
             itemImage: newImg,
-            unitPrice: newUnitPrice,
-            totalPrice:
-              newUnitPrice > 0
-                ? Number((newUnitPrice * qty).toFixed(2))
-                : Number((c as any).totalPrice || 0),
           });
           await updateDoc(
             doc(firebaseDb, "claims", String((c as any).id)),
@@ -932,9 +981,7 @@ export default function AdminGosManager({
       }
 
       await onRefresh();
-      setFeedback(
-        "¡Opciones, regalitos, etapas de pago y claims del GO guardados y sincronizados ♡!"
-      );
+      setFeedback("¡Cambios del GO guardados correctamente sin mezclar claims ♡!");
     } catch (err: any) {
       setFeedback(
         `No se pudo guardar: ${err?.message || "error inesperado"}`
@@ -1613,6 +1660,7 @@ export default function AdminGosManager({
                                 selectGoAndPersist(go.id);
                                 setAdminNote((go as any).adminNotes || "");
                                 setShowManualClaimForm(false);
+                                setEditingSingleClaim(null);
                               }}
                               className={`w-full p-3 flex items-center justify-between gap-3 text-left transition-colors ${
                                 isSelected
@@ -2329,8 +2377,7 @@ export default function AdminGosManager({
                             Opciones / Integrantes del GO ({editVariants.length})
                           </p>
                           <p className="text-[10px] text-[#777777]">
-                            Las opciones con claims tienen etiqueta verde. Puedes
-                            borrar con seguridad las que dicen «0 claims».
+                            Cada opción tiene su propio ID y ya no pisa los nombres de otros claims.
                           </p>
                         </div>
                         <button
@@ -2466,19 +2513,11 @@ export default function AdminGosManager({
                                 )}
                                 <button
                                   type="button"
-                                  onClick={() => {
-                                    if (
-                                      claimsCount > 0 &&
-                                      !window.confirm(
-                                        `Esta opción tiene ${claimsCount} claim(s) de joiners asignados. Si solo quieres cambiarle el nombre, edita el texto sin borrarla. ¿Seguro que deseas eliminarla de la lista?`
-                                      )
-                                    ) {
-                                      return;
-                                    }
+                                  onClick={() =>
                                     setEditVariants(
                                       editVariants.filter((_, i) => i !== idx)
-                                    );
-                                  }}
+                                    )
+                                  }
                                   className="text-red-500 p-1.5"
                                   title="Eliminar opción"
                                 >
@@ -2499,8 +2538,8 @@ export default function AdminGosManager({
                       <Save className="w-4 h-4" />
                       <span>
                         {savingEdit
-                          ? "Guardando y sincronizando..."
-                          : "Guardar GO, etapas y claims ♡"}
+                          ? "Guardando cambios..."
+                          : "Guardar cambios del GO ♡"}
                       </span>
                     </button>
                   </form>
@@ -2514,7 +2553,10 @@ export default function AdminGosManager({
                       </span>
                       <button
                         type="button"
-                        onClick={() => setShowManualClaimForm((prev) => !prev)}
+                        onClick={() => {
+                          setShowManualClaimForm((prev) => !prev);
+                          setEditingSingleClaim(null);
+                        }}
                         className="bg-[#141414] hover:bg-[#b84c78] text-white rounded-full px-3.5 py-1.5 text-[11px] font-extrabold inline-flex items-center gap-1.5 transition"
                       >
                         <UserPlus className="w-3.5 h-3.5" />
@@ -2525,6 +2567,125 @@ export default function AdminGosManager({
                         </span>
                       </button>
                     </div>
+
+                    {editingSingleClaim && (
+                      <form
+                        onSubmit={handleSaveSingleClaim}
+                        className="border border-[#1e4e79] bg-[#f5faff] rounded-2xl p-4 space-y-3"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="font-extrabold text-[#1e4e79]">
+                            Editar claim individual de {editingSingleClaim.joinerName}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => setEditingSingleClaim(null)}
+                            className="text-[11px] font-bold text-[#666666] underline"
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <div>
+                            <label className="block text-[10px] font-bold mb-1">
+                              Nombre del producto / opción
+                            </label>
+                            {currentGoOptionList.length > 0 && (
+                              <select
+                                value={
+                                  currentGoOptionList.includes(singleClaimOption)
+                                    ? singleClaimOption
+                                    : ""
+                                }
+                                onChange={(e) => {
+                                  if (e.target.value) {
+                                    setSingleClaimOption(e.target.value);
+                                  }
+                                }}
+                                className="w-full bg-white border border-[#dcdcdc] rounded-xl px-2.5 py-1.5 text-xs mb-1.5"
+                              >
+                                <option value="">Elegir opción del GO...</option>
+                                {currentGoOptionList.map((opt) => (
+                                  <option key={opt} value={opt}>
+                                    {opt}
+                                  </option>
+                                ))}
+                              </select>
+                            )}
+                            <input
+                              type="text"
+                              required
+                              value={singleClaimOption}
+                              onChange={(e) =>
+                                setSingleClaimOption(e.target.value)
+                              }
+                              className="w-full bg-white border border-[#dcdcdc] rounded-xl px-2.5 py-1.5 text-xs font-bold"
+                            />
+                          </div>
+
+                          <div className="grid grid-cols-3 gap-2">
+                            <div>
+                              <label className="block text-[10px] font-bold mb-1">
+                                Cant.
+                              </label>
+                              <input
+                                type="number"
+                                min="1"
+                                required
+                                value={singleClaimQty}
+                                onChange={(e) =>
+                                  setSingleClaimQty(e.target.value)
+                                }
+                                className="w-full bg-white border border-[#dcdcdc] rounded-xl px-2 py-1.5 text-xs"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10px] font-bold mb-1">
+                                Total ($)
+                              </label>
+                              <input
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                required
+                                value={singleClaimTotal}
+                                onChange={(e) =>
+                                  setSingleClaimTotal(e.target.value)
+                                }
+                                className="w-full bg-white border border-[#dcdcdc] rounded-xl px-2 py-1.5 text-xs"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10px] font-bold mb-1">
+                                Pagado ($)
+                              </label>
+                              <input
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                required
+                                value={singleClaimPaid}
+                                onChange={(e) =>
+                                  setSingleClaimPaid(e.target.value)
+                                }
+                                className="w-full bg-white border border-[#dcdcdc] rounded-xl px-2 py-1.5 text-xs"
+                              />
+                            </div>
+                          </div>
+                        </div>
+
+                        <button
+                          type="submit"
+                          disabled={savingSingleClaim}
+                          className="bg-[#1e4e79] hover:bg-[#163a5a] text-white rounded-full px-4 py-2 text-xs font-extrabold disabled:opacity-50"
+                        >
+                          {savingSingleClaim
+                            ? "Guardando..."
+                            : "Guardar solo este claim ♡"}
+                        </button>
+                      </form>
+                    )}
 
                     {showManualClaimForm && (
                       <form
@@ -2791,6 +2952,18 @@ export default function AdminGosManager({
                                     : `P3 Debe $${s3Rem.toFixed(2)}`}
                                 </span>
                               )}
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  openSingleClaimEditor(c);
+                                  setShowManualClaimForm(false);
+                                }}
+                                className="border border-[#dcdcdc] bg-[#fafafa] hover:bg-[#f0f7ff] px-2.5 py-1 rounded-full text-[10px] font-extrabold text-[#1e4e79] inline-flex items-center gap-1"
+                              >
+                                <Edit3 className="w-3 h-3" />
+                                <span>Editar</span>
+                              </button>
                             </div>
                           </div>
                         );
