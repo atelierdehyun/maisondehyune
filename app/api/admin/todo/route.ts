@@ -17,6 +17,11 @@ function cleanLower(v: unknown): string {
   return cleanStr(v).toLowerCase();
 }
 
+function normalizeId(v: unknown): string {
+  if (v === undefined || v === null) return '';
+  return String(v).trim();
+}
+
 function isValidImageUrl(url: string): boolean {
   const u = cleanStr(url);
   if (!u) return false;
@@ -177,7 +182,7 @@ export async function GET(request: Request) {
       );
       const rawItems = Array.isArray(data.items) ? data.items : [];
       return {
-        id: d.id,
+        id: normalizeId(d.id),
         group: cleanStr(data.group || data.group_name || data.grupo || 'OTROS GRUPOS'),
         title: cleanStr(data.title || data.titulo || 'Group Order'),
         coverImage: isValidImageUrl(cover) ? cover : '',
@@ -210,7 +215,7 @@ export async function GET(request: Request) {
       );
       const rawItems = Array.isArray(data.items) ? data.items : [];
       return {
-        id: String(data.id || d.id),
+        id: normalizeId(data.id || d.id),
         group: cleanStr(data.group_name || data.group || data.grupo || 'K-POP'),
         title: cleanStr(data.title || data.titulo || 'Group Order'),
         coverImage: isValidImageUrl(cover) ? cover : '',
@@ -238,10 +243,10 @@ export async function GET(request: Request) {
 
     const allGos = [...newGos, ...oldGos];
     const goById = new Map<string, any>();
-    allGos.forEach((g) => goById.set(cleanStr(g.id), g));
+    allGos.forEach((g) => goById.set(normalizeId(g.id), g));
 
     const findMatchingGoId = (claim: any): string => {
-      const directGoId = cleanStr(claim.goId || claim.go_id || '');
+      const directGoId = normalizeId(claim.goId ?? claim.go_id ?? '');
       if (directGoId && goById.has(directGoId)) return directGoId;
 
       const claimTitleUpper = cleanStr(claim.goTitle || claim.itemTitle || '').toUpperCase();
@@ -249,7 +254,7 @@ export async function GET(request: Request) {
         const matched = allGos.find(
           (g) => g.title && claimTitleUpper.includes(cleanStr(g.title).toUpperCase())
         );
-        if (matched) return cleanStr(matched.id);
+        if (matched) return normalizeId(matched.id);
       }
       return directGoId;
     };
@@ -295,7 +300,7 @@ export async function GET(request: Request) {
         .map((d) => ({ docId: d.id, ...d.data() }))
         .filter((p: any) => p.isShop || !p.go_id),
     ].map((p: any) => ({
-      id: String(p.id || p.docId),
+      id: normalizeId(p.id || p.docId),
       group: String(p.grupo || 'K-POP'),
       member: String(p.integrante || ''),
       category: p.tipo_pc || 'Photocard',
@@ -310,10 +315,10 @@ export async function GET(request: Request) {
     prodSnap.docs.forEach((d) => {
       const p = d.data();
       const pImg = cleanStr(p.imagen_producto || '');
-      prodPriceById.set(String(p.id || d.id), {
+      prodPriceById.set(normalizeId(p.id || d.id), {
         price: Number(p.precio || 0),
         image: isValidImageUrl(pImg) ? pImg : '',
-        goId: p.go_id !== undefined && p.go_id !== null ? String(p.go_id) : '',
+        goId: normalizeId(p.go_id ?? ''),
       });
     });
 
@@ -345,15 +350,20 @@ export async function GET(request: Request) {
           : Number(p.monto_abonado || p.abonado || 0);
 
       const pImg = cleanStr(p.imagen_producto || '');
+      const resolvedGoId = findMatchingGoId({
+        goId: p.go_id,
+        goTitle: p.producto_nombre,
+      });
 
       return {
-        id: `shop-${String(p.id || d.id)}`,
+        id: `shop-${normalizeId(p.id || d.id)}`,
         userId: matchedUser?.uid || email,
+        userEmail: email,
         joinerCode: matchedUser?.joinerCode || email,
         joinerName: realName,
         source: String(p.tipo_servicio || '').toUpperCase() === 'GO' ? 'go' : 'shop',
-        goId: p.go_id ? String(p.go_id) : undefined,
-        itemId: String(p.producto_id || d.id),
+        goId: resolvedGoId || undefined,
+        itemId: normalizeId(p.producto_id || d.id),
         itemTitle: String(p.producto_nombre || 'Ítem'),
         itemImage: isValidImageUrl(pImg) ? pImg : '',
         totalPrice: total,
@@ -369,14 +379,14 @@ export async function GET(request: Request) {
         const sc = d.data();
         const email = cleanLower(sc.user_email || '');
         const matchedUser = userByEmail.get(email);
-        const prodId = String(sc.claim_key || '').split('-')[0];
+        const prodId = normalizeId(String(sc.claim_key || '').split('-')[0]);
         const prodInfo = prodPriceById.get(prodId);
         const total = prodInfo?.price || Number(sc.monto_abonado || 0);
         const st = String(sc.estado_pago || 'Sin pagar');
         const paid = st.toLowerCase() === 'pagado' ? total : Number(sc.monto_abonado || 0);
 
         const resolvedGoId =
-          cleanStr(sc.go_id || '') ||
+          normalizeId(sc.go_id ?? '') ||
           prodInfo?.goId ||
           findMatchingGoId({ goTitle: sc.go_title });
 
@@ -406,7 +416,6 @@ export async function GET(request: Request) {
         };
       });
 
-    // Deduplicar estrictamente dentro del mismo goId (no cruzar otros GOs)
     const existingKeysByGo = new Set<string>();
     [...newClaims, ...oldClaims, ...segClaims].forEach((c: any) => {
       const goKey = findMatchingGoId(c);
@@ -432,8 +441,8 @@ export async function GET(request: Request) {
       const claimsIntegrantes = p.claims_integrantes;
       if (!claimsIntegrantes || typeof claimsIntegrantes !== 'object') return;
 
-      const prodId = String(p.id || d.id);
-      const goId = p.go_id !== undefined && p.go_id !== null ? String(p.go_id) : undefined;
+      const prodId = normalizeId(p.id || d.id);
+      const goId = normalizeId(p.go_id ?? '') || undefined;
       const matchedGo = goId ? goById.get(goId) : undefined;
       const goTitle = matchedGo?.title || '';
       const prodName = cleanStr(p.nombre_producto || 'Ítem');
@@ -477,3 +486,84 @@ export async function GET(request: Request) {
             joinerCode: matchedUser?.joinerCode || email,
             joinerName: matchedUser?.name || email,
             source: 'go',
+            goId,
+            goTitle,
+            itemId: prodId,
+            member: memberName,
+            option: memberName,
+            itemTitle: goTitle
+              ? `${goTitle} — ${memberName} (${prodName})`
+              : `${memberName} (${prodName})`,
+            itemImage: prodImg,
+            quantity: qty,
+            totalPrice: total,
+            amountPaid: 0,
+            status: 'Pendiente',
+            createdAt: cleanStr(p.created_at || '2026-11-19'),
+          });
+        });
+      });
+    });
+
+    const realProofs = comprobantesPagoSnap.docs.map((d) => {
+      const c = d.data();
+      const email = cleanLower(c.owner_email || '');
+      const matched = userByEmail.get(email);
+      const itemsDetalle = Array.isArray(c.items_detalle) ? c.items_detalle : [];
+
+      const signedUrl =
+        c.storage_provider === 'r2' && c.storage_path
+          ? signR2Url(String(c.storage_path))
+          : String(c.receipt_url || c.url || '');
+
+      const rawStatus = String(c.status || 'Pendiente de revisión');
+      const normalizedStatus =
+        rawStatus === 'Verificado' || rawStatus === 'Aprobado'
+          ? 'Aprobado'
+          : rawStatus === 'Rechazado'
+          ? 'Rechazado'
+          : 'Pendiente';
+
+      return {
+        id: d.id,
+        sourceCollection: 'comprobantes_pago',
+        receiptNumber: String(c.reference || d.id.slice(0, 8).toUpperCase()),
+        userId: matched?.uid || email,
+        joinerCode: matched?.joinerCode || email,
+        joinerName: matched?.name || c.payer_name || email,
+        claimIds: itemsDetalle.map((it: any) => String(it.claimKey || it.idUnico || '')),
+        allocations: itemsDetalle.map((it: any) => ({
+          claimId: String(it.claimKey || it.idUnico || ''),
+          amount: Number(it.monto || 0),
+          title: String(it.productoNombre || it.slot || 'Ítem'),
+          source: String(it.origen || 'GO').toLowerCase(),
+        })),
+        amount: Number(c.amount || 0),
+        isInstallment: true,
+        payerName: String(c.payer_name || matched?.name || email),
+        receiptImage: signedUrl,
+        notes: String(c.go_title || ''),
+        status: normalizedStatus,
+        createdAt: String(c.created_at || c.payment_date || new Date().toISOString()),
+      };
+    });
+
+    return NextResponse.json({
+      gos: allGos,
+      shopItems: [...newShopSnap.docs.map((d) => ({ id: d.id, ...d.data() })), ...oldShop],
+      claims: [...newClaims, ...oldClaims, ...segClaims, ...legacyProductClaims],
+      payments: [
+        ...paymentsSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
+        ...realProofs,
+      ],
+      shipments: [
+        ...newShipSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
+        ...oldShipSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
+      ],
+      users: allUsers,
+    });
+  } catch (err: any) {
+    const status = err?.message === 'FORBIDDEN' ? 403 : 401;
+    return NextResponse.json({ error: err?.message || 'No autorizado' }, { status });
+  }
+}
