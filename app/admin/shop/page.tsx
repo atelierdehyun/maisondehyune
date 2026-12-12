@@ -130,7 +130,7 @@ function separarIdols(raw?: string | null): string[] {
 }
 
 function extraerOpcionYCantidad(ped: any): { opcion: string; cantidad: number } {
-  const textoProd = String(ped?.producto_nombre || '').trim();
+  const textoProd = String(ped?.producto_nombre || ped?.opcion || ped?.variante || '').trim();
   const matchCant = textoProd.match(/^(\d+)x\s*/i);
   const cantidad = Math.max(
     1,
@@ -167,10 +167,14 @@ function pedidoCoincideConProducto(ped: any, item: ShopProduct): boolean {
   const prodNorm = normalizarTexto(item.nombre_producto);
   if (!prodNorm) return false;
 
-  const rawProd = String(ped?.producto_nombre || '').replace(/^\d+x\s*/i, '');
+  const rawProd = String(
+    ped?.producto_nombre || ped?.opcion || ped?.variante || ''
+  ).replace(/^\d+x\s*/i, '');
   const baseSinCorchetes = rawProd.split('[')[0]?.trim() || rawProd;
   const baseNorm = normalizarTexto(baseSinCorchetes);
   const fullNorm = normalizarTexto(rawProd);
+
+  if (!baseNorm && !fullNorm) return false;
 
   if (baseNorm === prodNorm || fullNorm === prodNorm) return true;
   if (prodNorm.length >= 4 && (baseNorm.includes(prodNorm) || fullNorm.includes(prodNorm))) {
@@ -178,6 +182,35 @@ function pedidoCoincideConProducto(ped: any, item: ShopProduct): boolean {
   }
   if (baseNorm.length >= 4 && prodNorm.includes(baseNorm)) {
     return true;
+  }
+
+  // Coincidencia segura para sets donde se omitió una palabra intermedia (ej. "Sunghoon set" vs "Sunghoon season set")
+  const tokensProd = prodNorm.split(' ').filter(Boolean);
+  const tokensPed = `${baseNorm} ${fullNorm}`.split(' ').filter(Boolean);
+  const tieneSetProd = tokensProd.includes('set');
+  const tieneSetPed = tokensPed.includes('set');
+  const idolsConocidos = [
+    'sunghoon',
+    'jake',
+    'jay',
+    'heeseung',
+    'sunoo',
+    'niki',
+    'jungwon',
+    'bangchan',
+    'leeknow',
+    'changbin',
+    'hyunjin',
+    'han',
+    'felix',
+    'seungmin',
+    'in',
+  ];
+  const idolsProd = idolsConocidos.filter((id) => tokensProd.includes(id));
+  const idolsPed = idolsConocidos.filter((id) => tokensPed.includes(id));
+
+  if (tieneSetProd && tieneSetPed && idolsProd.length === 1 && idolsPed.length === 1) {
+    return idolsProd[0] === idolsPed[0];
   }
 
   return false;
@@ -282,7 +315,7 @@ export default function ShopAdmin() {
           const tipo = String(p?.tipo_servicio || '').toUpperCase().trim();
           if (tipo === 'SHOP') return true;
           if (tipo === 'GO' || p?.go_id) return false;
-          return Boolean(p?.producto_nombre || p?.itemId || p?.productId);
+          return Boolean(p?.producto_nombre || p?.itemId || p?.productId || p?.opcion || p?.variante);
         })
       );
 
