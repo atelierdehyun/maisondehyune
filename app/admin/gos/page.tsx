@@ -260,7 +260,6 @@ export default function AdminGosWorkspace() {
         setUsuarioEmail(emailActual);
         const token = await user?.getIdToken();
 
-        // Intentar leer colecciones desde /api/admin/operations y respaldo /api/data/...
         let dataGos: any[] = [];
         let dataPerfiles: any[] = [];
 
@@ -385,11 +384,14 @@ export default function AdminGosWorkspace() {
         );
       }
 
-      const mapaSeg: Record<string, any> = {};
+      // Emparejamiento estricto por claim_key + correo del joiner para evitar cruces entre clientas
+      const mapaSegPorCorreo: Record<string, any> = {};
       dataSeg.forEach((s: any) => {
         const correoSeg = String(s.user_email || '').toLowerCase().trim();
-        mapaSeg[s.claim_key + '__' + correoSeg] = s;
-        if (!mapaSeg[s.claim_key]) mapaSeg[s.claim_key] = s;
+        const cKey = String(s.claim_key || '').trim();
+        if (cKey && correoSeg) {
+          mapaSegPorCorreo[`${cKey}__${correoSeg}`] = s;
+        }
       });
 
       const mapaNombres: Record<string, string> = {};
@@ -429,11 +431,16 @@ export default function AdminGosWorkspace() {
         Object.entries(claims).forEach(([integrante, dataClaim]: [string, any]) => {
           if (!dataClaim) return;
           const claimKey = p.id + '-' + integrante;
-          const segLegacy = mapaSeg[claimKey];
 
           if (typeof dataClaim === 'string') {
             const correoClaim = dataClaim.toLowerCase().trim();
-            const seg = mapaSeg[claimKey + '__' + correoClaim] || segLegacy;
+            const seg = mapaSegPorCorreo[`${claimKey}__${correoClaim}`];
+            const totalItem = Number(p.precio || 0);
+            const abonoItem =
+              seg?.estado_pago === 'Pagado'
+                ? totalItem
+                : Math.min(totalItem, Number(seg?.monto_abonado || 0));
+
             agregarATarjeta(
               dataClaim,
               {
@@ -446,22 +453,30 @@ export default function AdminGosWorkspace() {
                 imagenUrl: fotoRespaldo,
                 detalleSlot: integrante,
                 cantidad: 1,
-                precioTotal: Number(p.precio || 0),
+                precioTotal: totalItem,
                 estadoConfirmacion: seg?.estado_confirmacion || 'Pendiente',
-                estadoPago: seg?.estado_pago || 'Sin pagar',
+                estadoPago: seg?.estado_pago || (abonoItem >= totalItem && totalItem > 0 ? 'Pagado' : 'Sin pagar'),
                 fechaPago: seg?.fecha_pago || '',
                 creadoEn: seg?.created_at || '',
               },
-              seg?.estado_pago === 'Pagado' ? Number(p.precio || 0) : Number(seg?.monto_abonado || 0)
+              abonoItem
             );
           } else if (typeof dataClaim === 'object') {
             Object.entries(dataClaim).forEach(([correoCliente, cant]: [string, any]) => {
-              if (!correoCliente || !cant) return;
-              const seg = mapaSeg[claimKey + '__' + correoCliente.toLowerCase().trim()];
+              const mailNorm = String(correoCliente || '').toLowerCase().trim();
+              const qtyNum = Number(cant || 0);
+              if (!mailNorm || qtyNum <= 0) return;
+              const seg = mapaSegPorCorreo[`${claimKey}__${mailNorm}`];
+              const totalItem = Number(p.precio || 0) * qtyNum;
+              const abonoItem =
+                seg?.estado_pago === 'Pagado'
+                  ? totalItem
+                  : Math.min(totalItem, Number(seg?.monto_abonado || 0));
+
               agregarATarjeta(
-                correoCliente,
+                mailNorm,
                 {
-                  idUnico: claimKey + '-' + correoCliente,
+                  idUnico: claimKey + '-' + mailNorm,
                   claimKeyBase: claimKey,
                   origen: 'GO',
                   goTitulo: goTitle,
@@ -469,14 +484,14 @@ export default function AdminGosWorkspace() {
                   productoNombre: p.nombre_producto,
                   imagenUrl: fotoRespaldo,
                   detalleSlot: integrante,
-                  cantidad: Number(cant),
-                  precioTotal: Number(p.precio || 0) * Number(cant),
+                  cantidad: qtyNum,
+                  precioTotal: totalItem,
                   estadoConfirmacion: seg?.estado_confirmacion || 'Pendiente',
-                  estadoPago: seg?.estado_pago || 'Sin pagar',
+                  estadoPago: seg?.estado_pago || (abonoItem >= totalItem && totalItem > 0 ? 'Pagado' : 'Sin pagar'),
                   fechaPago: seg?.fecha_pago || '',
                   creadoEn: seg?.created_at || '',
                 },
-                seg?.estado_pago === 'Pagado' ? Number(p.precio || 0) * Number(cant) : Number(seg?.monto_abonado || 0)
+                abonoItem
               );
             });
           }
@@ -840,10 +855,14 @@ export default function AdminGosWorkspace() {
         apiLeerTabla('pedidos', [['user_email', correo]]),
       ]);
 
-      const mapaSeg: Record<string, any> = {};
+      const mapaSegJoiner: Record<string, any> = {};
       if (Array.isArray(segsJoiner)) {
         segsJoiner.forEach((s: any) => {
-          if (s?.claim_key) mapaSeg[s.claim_key] = s;
+          const mailSeg = String(s?.user_email || '').toLowerCase().trim();
+          const cKey = String(s?.claim_key || '').trim();
+          if (cKey && mailSeg === correo) {
+            mapaSegJoiner[`${cKey}__${correo}`] = s;
+          }
         });
       }
 
@@ -866,9 +885,13 @@ export default function AdminGosWorkspace() {
             }
             if (qty > 0) {
               const claimKey = `${p.id}-${slot}`;
-              const seg = mapaSeg[claimKey];
+              const seg = mapaSegJoiner[`${claimKey}__${correo}`];
               const total = Number(p.precio || 0) * qty;
-              const abonado = seg?.estado_pago === 'Pagado' ? total : Number(seg?.monto_abonado || 0);
+              const abonado =
+                seg?.estado_pago === 'Pagado'
+                  ? total
+                  : Math.min(total, Number(seg?.monto_abonado || 0));
+
               itemsCompletos.push({
                 origen: 'GO',
                 grupoTitulo: goTitulo,
@@ -888,9 +911,14 @@ export default function AdminGosWorkspace() {
 
       if (Array.isArray(pedsShop)) {
         pedsShop.forEach((ped: any) => {
-          if (ped.estado_confirmacion === 'Cancelado') return;
+          const mailPed = String(ped.user_email || ped.email || '').toLowerCase().trim();
+          if (mailPed !== correo || ped.estado_confirmacion === 'Cancelado') return;
           const total = Number(ped.total_pagar || 0);
-          const abonado = ped.estado_pago === 'Pagado' ? total : Number(ped.monto_abonado || 0);
+          const abonado =
+            ped.estado_pago === 'Pagado'
+              ? total
+              : Math.min(total, Number(ped.monto_abonado || 0));
+
           itemsCompletos.push({
             origen: 'SHOP',
             grupoTitulo: 'Tienda / Shop',
