@@ -50,25 +50,11 @@ type AdminTab =
   | "joiners"
   | "site";
 
-const VALID_TABS: AdminTab[] = [
-  "overview",
-  "payments",
-  "gos",
-  "shop",
-  "shipments",
-  "joiners",
-  "site",
-];
-
-const STORAGE_TAB_KEY = "hyune_admin_active_tab";
-const STORAGE_JOINER_KEY = "hyune_admin_selected_joiner";
-
 export default function AdminDashboardPage() {
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<AdminTab>("overview");
-  const [hasRestoredSessionState, setHasRestoredSessionState] = useState(false);
 
   const [gos, setGos] = useState<GroupOrder[]>([]);
   const [shopItems, setShopItems] = useState<ShopItem[]>([]);
@@ -81,40 +67,6 @@ export default function AdminDashboardPage() {
   const [feedback, setFeedback] = useState("");
   const [povPickerOpen, setPovPickerOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-
-  useEffect(() => {
-    try {
-      const savedTab = window.sessionStorage.getItem(
-        STORAGE_TAB_KEY
-      ) as AdminTab | null;
-      if (savedTab && VALID_TABS.includes(savedTab)) {
-        setActiveTab(savedTab);
-      }
-      const savedJoiner = window.sessionStorage.getItem(STORAGE_JOINER_KEY);
-      if (savedJoiner && savedJoiner.trim()) {
-        setSelectedJoinerId(savedJoiner.trim());
-      }
-    } catch {}
-    setHasRestoredSessionState(true);
-  }, []);
-
-  const handleSelectTab = React.useCallback((tab: AdminTab) => {
-    setActiveTab(tab);
-    try {
-      window.sessionStorage.setItem(STORAGE_TAB_KEY, tab);
-    } catch {}
-  }, []);
-
-  const handleSelectJoiner = React.useCallback((uid: string | null) => {
-    setSelectedJoinerId(uid);
-    try {
-      if (uid) {
-        window.sessionStorage.setItem(STORAGE_JOINER_KEY, uid);
-      } else {
-        window.sessionStorage.removeItem(STORAGE_JOINER_KEY);
-      }
-    } catch {}
-  }, []);
 
   const refreshAllData = React.useCallback(async () => {
     const currentUser = firebaseAuth.currentUser;
@@ -145,7 +97,6 @@ export default function AdminDashboardPage() {
 
   useEffect(() => {
     const unsub = onAuthStateChanged(firebaseAuth, async (user) => {
-      setLoading(true);
       setAuthUser(user);
       if (user && user.email?.toLowerCase() === "liahwang1852@gmail.com") {
         setIsAdmin(true);
@@ -356,11 +307,11 @@ export default function AdminDashboardPage() {
         String(u.uid || "").trim() === limpio ||
         String(u.email || "").trim().toLowerCase() === limpio.toLowerCase()
     );
-    handleSelectJoiner(match?.uid || limpio);
-    handleSelectTab("joiners");
+    setSelectedJoinerId(match?.uid || limpio);
+    setActiveTab("joiners");
   };
 
-  if (loading || !hasRestoredSessionState) {
+  if (loading) {
     return (
       <div className="min-h-[60vh] flex items-center justify-center text-xs uppercase tracking-widest text-[#888888]">
         Verificando credenciales de administradora...
@@ -538,7 +489,7 @@ export default function AdminDashboardPage() {
                     key={tab.id}
                     type="button"
                     onClick={() => {
-                      handleSelectTab(tab.id);
+                      setActiveTab(tab.id);
                       setMenuOpen(false);
                     }}
                     className={`flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-extrabold text-left transition-colors ${
@@ -565,7 +516,7 @@ export default function AdminDashboardPage() {
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() => handleSelectTab(tab.id)}
+                  onClick={() => setActiveTab(tab.id)}
                   className={`flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-extrabold flex-shrink-0 border transition-colors ${
                     active
                       ? "bg-[#141414] text-white border-[#141414]"
@@ -597,7 +548,7 @@ export default function AdminDashboardPage() {
           </div>
         )}
 
-        <main key={activeTab} className="min-w-0">
+        <main className="min-w-0">
           {activeTab === "overview" && (
             <AdminOverview
               gos={gos}
@@ -606,7 +557,7 @@ export default function AdminDashboardPage() {
               payments={payments}
               shipments={shipments}
               users={users}
-              onGoToTab={(t) => handleSelectTab(t as AdminTab)}
+              onGoToTab={(t) => setActiveTab(t as AdminTab)}
               onOpenJoiner={openJoinerCard}
               onPaymentDecision={handlePaymentDecision}
             />
@@ -654,7 +605,7 @@ export default function AdminDashboardPage() {
               shipments={shipments}
               gos={gos}
               selectedUserId={selectedJoinerId}
-              onSelectUser={handleSelectJoiner}
+              onSelectUser={setSelectedJoinerId}
               onAddLateFee={handleAddLateFee}
               onRefreshData={refreshAllData}
             />
