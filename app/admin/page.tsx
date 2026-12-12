@@ -50,11 +50,44 @@ type AdminTab =
   | "joiners"
   | "site";
 
+const VALID_TABS: AdminTab[] = [
+  "overview",
+  "payments",
+  "gos",
+  "shop",
+  "shipments",
+  "joiners",
+  "site",
+];
+
+const TAB_STORAGE_KEY = "hyuneatelier_admin_tab_v2";
+const JOINER_STORAGE_KEY = "hyuneatelier_admin_joiner_v2";
+
+function readInitialTab(): AdminTab {
+  if (typeof window === "undefined") return "overview";
+  try {
+    const raw = window.sessionStorage.getItem(TAB_STORAGE_KEY);
+    if (raw && VALID_TABS.includes(raw as AdminTab)) {
+      return raw as AdminTab;
+    }
+  } catch {}
+  return "overview";
+}
+
+function readInitialJoiner(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(JOINER_STORAGE_KEY);
+    return raw && raw.trim() ? raw.trim() : null;
+  } catch {}
+  return null;
+}
+
 export default function AdminDashboardPage() {
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<AdminTab>("overview");
+  const [activeTab, setActiveTab] = useState<AdminTab>(() => readInitialTab());
 
   const [gos, setGos] = useState<GroupOrder[]>([]);
   const [shopItems, setShopItems] = useState<ShopItem[]>([]);
@@ -63,10 +96,38 @@ export default function AdminDashboardPage() {
   const [shipments, setShipments] = useState<ShipmentRequest[]>([]);
   const [users, setUsers] = useState<JoinerProfile[]>([]);
 
-  const [selectedJoinerId, setSelectedJoinerId] = useState<string | null>(null);
+  const [selectedJoinerId, setSelectedJoinerId] = useState<string | null>(() =>
+    readInitialJoiner()
+  );
   const [feedback, setFeedback] = useState("");
   const [povPickerOpen, setPovPickerOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+
+  const switchTab = React.useCallback((nextTab: AdminTab) => {
+    setActiveTab(nextTab);
+    setMenuOpen(false);
+    setPovPickerOpen(false);
+    try {
+      window.sessionStorage.setItem(TAB_STORAGE_KEY, nextTab);
+      if (nextTab !== "joiners") {
+        window.sessionStorage.removeItem(JOINER_STORAGE_KEY);
+      }
+    } catch {}
+    if (nextTab !== "joiners") {
+      setSelectedJoinerId(null);
+    }
+  }, []);
+
+  const selectJoiner = React.useCallback((uid: string | null) => {
+    setSelectedJoinerId(uid);
+    try {
+      if (uid) {
+        window.sessionStorage.setItem(JOINER_STORAGE_KEY, uid);
+      } else {
+        window.sessionStorage.removeItem(JOINER_STORAGE_KEY);
+      }
+    } catch {}
+  }, []);
 
   const refreshAllData = React.useCallback(async () => {
     const currentUser = firebaseAuth.currentUser;
@@ -79,24 +140,29 @@ export default function AdminDashboardPage() {
     if (!res.ok) return;
     const data = await res.json();
 
-    setGos(data.gos || []);
-    setShopItems(data.shopItems || []);
+    setGos(Array.isArray(data.gos) ? data.gos : []);
+    setShopItems(Array.isArray(data.shopItems) ? data.shopItems : []);
     setClaims(
-      (data.claims || []).sort((a: ClaimRecord, b: ClaimRecord) =>
-        String(a.createdAt || "").localeCompare(String(b.createdAt || ""))
+      (Array.isArray(data.claims) ? data.claims : []).sort(
+        (a: ClaimRecord, b: ClaimRecord) =>
+          String(a.createdAt || "").localeCompare(String(b.createdAt || ""))
       )
     );
     setPayments(
-      (data.payments || []).sort((a: PaymentRecord, b: PaymentRecord) =>
-        String(b.createdAt || "").localeCompare(String(a.createdAt || ""))
+      (Array.isArray(data.payments) ? data.payments : []).sort(
+        (a: PaymentRecord, b: PaymentRecord) =>
+          String(b.createdAt || "").localeCompare(String(a.createdAt || ""))
       )
     );
-    setShipments(data.shipments || []);
-    setUsers(data.users || []);
+    setShipments(Array.isArray(data.shipments) ? data.shipments : []);
+    setUsers(Array.isArray(data.users) ? data.users : []);
   }, []);
 
   useEffect(() => {
+    let active = true;
     const unsub = onAuthStateChanged(firebaseAuth, async (user) => {
+      if (!active) return;
+      setLoading(true);
       setAuthUser(user);
       if (user && user.email?.toLowerCase() === "liahwang1852@gmail.com") {
         setIsAdmin(true);
@@ -104,9 +170,14 @@ export default function AdminDashboardPage() {
       } else {
         setIsAdmin(false);
       }
-      setLoading(false);
+      if (active) {
+        setLoading(false);
+      }
     });
-    return () => unsub();
+    return () => {
+      active = false;
+      unsub();
+    };
   }, [refreshAllData]);
 
   const applyClientFallbackDecision = async (
@@ -307,8 +378,8 @@ export default function AdminDashboardPage() {
         String(u.uid || "").trim() === limpio ||
         String(u.email || "").trim().toLowerCase() === limpio.toLowerCase()
     );
-    setSelectedJoinerId(match?.uid || limpio);
-    setActiveTab("joiners");
+    selectJoiner(match?.uid || limpio);
+    switchTab("joiners");
   };
 
   if (loading) {
@@ -352,50 +423,56 @@ export default function AdminDashboardPage() {
     year: "numeric",
   });
 
-  const navTabs = [
+  const navTabs: {
+    id: AdminTab;
+    label: string;
+    fullLabel: string;
+    badge?: number;
+    icon: React.ComponentType<{ className?: string }>;
+  }[] = [
     {
-      id: "overview" as AdminTab,
+      id: "overview",
       label: "Inicio",
       fullLabel: "Resumen & Métricas",
       icon: ShieldCheck,
     },
     {
-      id: "joiners" as AdminTab,
+      id: "joiners",
       label: "Joiners",
       fullLabel: `Joiners (${users.length})`,
       badge: users.length,
       icon: Users,
     },
     {
-      id: "gos" as AdminTab,
+      id: "gos",
       label: "GOs",
       fullLabel: "Group Orders (GOs)",
       badge: gos.length,
       icon: Package,
     },
     {
-      id: "shop" as AdminTab,
+      id: "shop",
       label: "Shop",
       fullLabel: "Tienda (Stock)",
       badge: shopItems.length,
       icon: Store,
     },
     {
-      id: "shipments" as AdminTab,
+      id: "shipments",
       label: "Envíos",
       fullLabel: `Bodega & Envíos (${pendingShipmentsCount})`,
       badge: pendingShipmentsCount,
       icon: Truck,
     },
     {
-      id: "payments" as AdminTab,
+      id: "payments",
       label: "Pagos",
       fullLabel: `Comprobantes (${pendingPaymentsCount})`,
       badge: pendingPaymentsCount,
       icon: Receipt,
     },
     {
-      id: "site" as AdminTab,
+      id: "site",
       label: "Ajustes",
       fullLabel: "Editar Sitio / Banco",
       icon: Sliders,
@@ -422,7 +499,7 @@ export default function AdminDashboardPage() {
                 <button
                   type="button"
                   onClick={() => {
-                    setPovPickerOpen(!povPickerOpen);
+                    setPovPickerOpen((prev) => !prev);
                     setMenuOpen(false);
                   }}
                   className="bg-white border border-[#eaeaea] hover:border-[#141414] rounded-full px-3 py-1.5 text-[11px] font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
@@ -455,7 +532,7 @@ export default function AdminDashboardPage() {
               <button
                 type="button"
                 onClick={() => {
-                  setMenuOpen(!menuOpen);
+                  setMenuOpen((prev) => !prev);
                   setPovPickerOpen(false);
                 }}
                 className="bg-[#141414] text-white rounded-full px-3.5 py-1.5 text-[11px] font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap"
@@ -488,10 +565,7 @@ export default function AdminDashboardPage() {
                   <button
                     key={tab.id}
                     type="button"
-                    onClick={() => {
-                      setActiveTab(tab.id);
-                      setMenuOpen(false);
-                    }}
+                    onClick={() => switchTab(tab.id)}
                     className={`flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-extrabold text-left transition-colors ${
                       active
                         ? "bg-[#f9d8e6]/75 text-[#7a2648]"
@@ -516,7 +590,7 @@ export default function AdminDashboardPage() {
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() => setActiveTab(tab.id)}
+                  onClick={() => switchTab(tab.id)}
                   className={`flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-extrabold flex-shrink-0 border transition-colors ${
                     active
                       ? "bg-[#141414] text-white border-[#141414]"
@@ -542,13 +616,17 @@ export default function AdminDashboardPage() {
               <CheckCircle2 className="w-4 h-4" />
               <span>{feedback}</span>
             </span>
-            <button onClick={() => setFeedback("")} className="underline">
+            <button
+              type="button"
+              onClick={() => setFeedback("")}
+              className="underline"
+            >
               Cerrar
             </button>
           </div>
         )}
 
-        <main className="min-w-0">
+        <main key={activeTab} className="min-w-0">
           {activeTab === "overview" && (
             <AdminOverview
               gos={gos}
@@ -557,7 +635,7 @@ export default function AdminDashboardPage() {
               payments={payments}
               shipments={shipments}
               users={users}
-              onGoToTab={(t) => setActiveTab(t as AdminTab)}
+              onGoToTab={(t) => switchTab(t as AdminTab)}
               onOpenJoiner={openJoinerCard}
               onPaymentDecision={handlePaymentDecision}
             />
@@ -605,7 +683,7 @@ export default function AdminDashboardPage() {
               shipments={shipments}
               gos={gos}
               selectedUserId={selectedJoinerId}
-              onSelectUser={setSelectedJoinerId}
+              onSelectUser={selectJoiner}
               onAddLateFee={handleAddLateFee}
               onRefreshData={refreshAllData}
             />
