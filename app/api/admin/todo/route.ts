@@ -355,6 +355,7 @@ export async function GET(request: Request) {
           joinerCode: matchedUser?.joinerCode || email,
           joinerName: matchedUser?.name || email,
           source: 'go',
+          goId: sc.go_id ? String(sc.go_id) : undefined,
           itemId: prodId,
           itemTitle: `${sc.go_title || ''} — ${sc.integrante || ''} (${sc.producto_nombre || ''})`,
           itemImage: resolvedImg,
@@ -364,6 +365,73 @@ export async function GET(request: Request) {
           createdAt: String(sc.created_at || '2026-11-19'),
         };
       });
+
+    const existingClaimKeys = new Set<string>();
+    [...newClaims, ...segClaims].forEach((c: any) => {
+      const k = `${cleanStr(c.goId)}|${cleanLower(c.userEmail || c.joinerCode)}|${cleanLower(
+        c.member || c.itemTitle
+      )}`;
+      existingClaimKeys.add(k);
+    });
+
+    const legacyProductClaims: any[] = [];
+    prodSnap.docs.forEach((d) => {
+      const p = d.data();
+      const claimsIntegrantes = p.claims_integrantes;
+      if (!claimsIntegrantes || typeof claimsIntegrantes !== 'object') return;
+
+      const prodId = String(p.id || d.id);
+      const goId = p.go_id ? String(p.go_id) : undefined;
+      const matchedGo = goId ? goById.get(goId) : undefined;
+      const goTitle = matchedGo?.title || '';
+      const prodName = cleanStr(p.nombre_producto || 'Ítem');
+      const unitPrice = Number(p.precio || 0);
+      const prodImg = isValidImageUrl(p.imagen_producto)
+        ? cleanStr(p.imagen_producto)
+        : matchedGo?.coverImage || '';
+
+      Object.entries(claimsIntegrantes).forEach(([memberKey, emailsMap]) => {
+        if (!emailsMap || typeof emailsMap !== 'object') return;
+        const memberName = cleanStr(memberKey);
+
+        Object.entries(emailsMap as Record<string, any>).forEach(([rawEmail, qtyVal]) => {
+          const email = cleanLower(rawEmail);
+          if (!email) return;
+
+          const dedupeKey = `${cleanStr(goId)}|${email}|${cleanLower(memberName)}`;
+          if (existingClaimKeys.has(dedupeKey)) return;
+          existingClaimKeys.add(dedupeKey);
+
+          const matchedUser = userByEmail.get(email);
+          const qty = Math.max(1, Number(qtyVal || 1));
+          const total = Number((unitPrice * qty).toFixed(2));
+          const claimId = `${prodId}-${memberName}`;
+
+          legacyProductClaims.push({
+            id: claimId,
+            userId: matchedUser?.uid || email,
+            userEmail: email,
+            joinerCode: matchedUser?.joinerCode || email,
+            joinerName: matchedUser?.name || email,
+            source: 'go',
+            goId,
+            goTitle,
+            itemId: prodId,
+            member: memberName,
+            option: memberName,
+            itemTitle: goTitle
+              ? `${goTitle} — ${memberName} (${prodName})`
+              : `${memberName} (${prodName})`,
+            itemImage: prodImg,
+            quantity: qty,
+            totalPrice: total,
+            amountPaid: 0,
+            status: 'Pendiente',
+            createdAt: cleanStr(p.created_at || '2026-11-19'),
+          });
+        });
+      });
+    });
 
     const realProofs = comprobantesPagoSnap.docs.map((d) => {
       const c = d.data();
@@ -411,7 +479,7 @@ export async function GET(request: Request) {
     return NextResponse.json({
       gos: allGos,
       shopItems: [...newShopSnap.docs.map((d) => ({ id: d.id, ...d.data() })), ...oldShop],
-      claims: [...newClaims, ...oldClaims, ...segClaims],
+      claims: [...newClaims, ...oldClaims, ...segClaims, ...legacyProductClaims],
       payments: [
         ...paymentsSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
         ...realProofs,
