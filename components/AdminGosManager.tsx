@@ -42,6 +42,7 @@ interface Props {
 
 interface VariantDraft {
   id: string;
+  originalLabel?: string;
   label: string;
   price: string;
   stock: string;
@@ -57,6 +58,24 @@ const GO_STAGES = [
   { key: "Cancelado", label: "Cancelado" },
   { key: "Guardado", label: "Guardado" },
 ];
+
+function stripUndefinedDeep<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value
+      .filter((item) => item !== undefined)
+      .map((item) => stripUndefinedDeep(item)) as unknown as T;
+  }
+  if (value && typeof value === "object") {
+    const out: Record<string, any> = {};
+    for (const [k, v] of Object.entries(value as Record<string, any>)) {
+      if (v !== undefined) {
+        out[k] = stripUndefinedDeep(v);
+      }
+    }
+    return out as T;
+  }
+  return value;
+}
 
 function normalizeGoStatus(rawStatus: any): string {
   const st = String(rawStatus || "Abierto").trim();
@@ -94,9 +113,13 @@ function buildDefaultStages(raw?: any, fallbackDeadline = ""): GoPaymentStages {
     stage1: {
       enabled: true,
       label: String(s1.label || "P1 - Inicial").trim() || "P1 - Inicial",
+      amountPerItem:
+        s1.amountPerItem !== undefined && s1.amountPerItem !== null
+          ? Number(s1.amountPerItem)
+          : 0,
       deadline: String(s1.deadline || fallbackDeadline || ""),
       notes: String(s1.notes || ""),
-    },
+    } as any,
     stage2: {
       enabled: Boolean(s2.enabled),
       label:
@@ -261,7 +284,6 @@ export default function AdminGosManager({
   const [proofImg, setProofImg] = useState("");
   const [postingProof, setPostingProof] = useState(false);
 
-  // Estados para CREAR nuevo GO
   const [goGroup, setGoGroup] = useState("Stray Kids");
   const [goTitle, setGoTitle] = useState("");
   const [goCover, setGoCover] = useState("");
@@ -276,7 +298,6 @@ export default function AdminGosManager({
   ]);
   const [saving, setSaving] = useState(false);
 
-  // Estados para EDITAR GO, sus opciones, regalitos y etapas de pago
   const [editGroup, setEditGroup] = useState("");
   const [editTitle, setEditTitle] = useState("");
   const [editCover, setEditCover] = useState("");
@@ -370,6 +391,21 @@ export default function AdminGosManager({
       )
     : [];
 
+  const getClaimsCountForVariant = (v: VariantDraft): number => {
+    const candidates = new Set(
+      [v.label, v.originalLabel]
+        .map((s) => String(s || "").trim().toLowerCase())
+        .filter(Boolean)
+    );
+    if (candidates.size === 0) return 0;
+    return currentGoClaims.filter((c: any) => {
+      const lbl = extractOptionFromClaim(c, currentGo?.title || "")
+        .trim()
+        .toLowerCase();
+      return candidates.has(lbl) || (v.id && String(c.itemId || "") === v.id);
+    }).length;
+  };
+
   useEffect(() => {
     if (!currentGo) return;
 
@@ -412,6 +448,7 @@ export default function AdminGosManager({
       if (!lbl) return;
       optionsMap.set(lbl.toLowerCase(), {
         id: String(it.id || `opt_${idx}`),
+        originalLabel: lbl,
         label: lbl,
         price:
           it.price !== undefined && it.price !== null
@@ -434,6 +471,7 @@ export default function AdminGosManager({
       if (!optionsMap.has(key)) {
         optionsMap.set(key, {
           id: String(c.itemId || `claim_opt_${idx}`),
+          originalLabel: optLabel,
           label: optLabel,
           price: String(c.totalPrice || ""),
           stock: "1",
@@ -556,48 +594,51 @@ export default function AdminGosManager({
       const token = await user.getIdToken();
       const cleanCover = editCover.trim();
       const cleanTitle = editTitle.trim();
-      const formattedItems = editVariants
-        .filter((v) => v.label.trim())
-        .map((v, i) => ({
-          id: v.id || `${Date.now()}_${i}`,
-          label: v.label.trim(),
-          price: Number(v.price || 0),
-          stock: Math.max(0, Number(v.stock || 0)),
-          image: v.image.trim() || cleanCover,
-        }));
 
-      const normalizedStages: GoPaymentStages = {
+      const validVariants = editVariants.filter((v) => v.label.trim());
+      const formattedItems = validVariants.map((v, i) => ({
+        id: v.id || `${Date.now()}_${i}`,
+        label: v.label.trim(),
+        price: Math.max(0, Number(v.price || 0)),
+        stock: Math.max(0, Number(v.stock || 0)),
+        image: v.image.trim() || cleanCover || "",
+      }));
+
+      const normalizedStages: any = {
         stage1: {
           enabled: true,
-          label: editStages.stage1.label.trim() || "P1 - Inicial",
-          deadline: editStages.stage1.deadline || "",
-          notes: editStages.stage1.notes?.trim() || "",
+          label: String(editStages.stage1.label || "P1 - Inicial").trim(),
+          amountPerItem: 0,
+          deadline: String(editStages.stage1.deadline || ""),
+          notes: String(editStages.stage1.notes || "").trim(),
         },
         stage2: {
           enabled: Boolean(editStages.stage2.enabled),
-          label:
-            editStages.stage2.label.trim() || "P2 - Traída y Fees/Impuestos",
+          label: String(
+            editStages.stage2.label || "P2 - Traída y Fees/Impuestos"
+          ).trim(),
           amountPerItem: Math.max(
             0,
             Number(editStages.stage2.amountPerItem || 0)
           ),
-          deadline: editStages.stage2.deadline || "",
-          notes: editStages.stage2.notes?.trim() || "",
+          deadline: String(editStages.stage2.deadline || ""),
+          notes: String(editStages.stage2.notes || "").trim(),
         },
         stage3: {
           enabled: Boolean(editStages.stage3.enabled),
-          label:
-            editStages.stage3.label.trim() || "P3 - Ruta EE. UU. -> Ecuador",
+          label: String(
+            editStages.stage3.label || "P3 - Ruta EE. UU. -> Ecuador"
+          ).trim(),
           amountPerItem: Math.max(
             0,
             Number(editStages.stage3.amountPerItem || 0)
           ),
-          deadline: editStages.stage3.deadline || "",
-          notes: editStages.stage3.notes?.trim() || "",
+          deadline: String(editStages.stage3.deadline || ""),
+          notes: String(editStages.stage3.notes || "").trim(),
         },
       };
 
-      const payload: Record<string, any> = {
+      const payload: Record<string, any> = stripUndefinedDeep({
         group: editGroup.trim() || "OTROS GRUPOS",
         title: cleanTitle,
         coverImage: cleanCover,
@@ -607,7 +648,7 @@ export default function AdminGosManager({
         items: formattedItems,
         paymentStages: normalizedStages,
         syncClaims: true,
-      };
+      });
 
       if (editDeadline) {
         const parsedDate = new Date(editDeadline);
@@ -628,6 +669,47 @@ export default function AdminGosManager({
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(data?.error || `Error ${res.status} al guardar.`);
+      }
+
+      // Sincronizar en claims cualquier cambio de nombre, precio o foto de opción
+      for (const v of validVariants) {
+        const newLbl = v.label.trim();
+        const oldLbl = String(v.originalLabel || newLbl).trim();
+        const newImg = v.image.trim() || cleanCover || "";
+        const newUnitPrice = Math.max(0, Number(v.price || 0));
+
+        const matchingClaims = currentGoClaims.filter((c: any) => {
+          const currentOpt = extractOptionFromClaim(c, currentGo.title || "")
+            .trim()
+            .toLowerCase();
+          return (
+            currentOpt === oldLbl.toLowerCase() ||
+            currentOpt === newLbl.toLowerCase() ||
+            (v.id && String(c.itemId || "") === v.id)
+          );
+        });
+
+        for (const c of matchingClaims) {
+          const qty = Math.max(1, Number((c as any).quantity || 1));
+          const updatedItemTitle = `${cleanTitle} — ${newLbl}`;
+          const claimUpdates: Record<string, any> = stripUndefinedDeep({
+            goTitle: cleanTitle,
+            itemTitle: updatedItemTitle,
+            member: newLbl,
+            option: newLbl,
+            variant: newLbl,
+            itemImage: newImg,
+            unitPrice: newUnitPrice,
+            totalPrice:
+              newUnitPrice > 0
+                ? Number((newUnitPrice * qty).toFixed(2))
+                : Number((c as any).totalPrice || 0),
+          });
+          await updateDoc(
+            doc(firebaseDb, "claims", String((c as any).id)),
+            claimUpdates
+          ).catch(() => {});
+        }
       }
 
       await onRefresh();
@@ -688,10 +770,11 @@ export default function AdminGosManager({
           image: v.image.trim() || goCover.trim(),
         }));
 
-      const defaultStages: GoPaymentStages = {
+      const defaultStages: any = {
         stage1: {
           enabled: true,
           label: "P1 - Inicial",
+          amountPerItem: 0,
           deadline: new Date(goDeadline).toISOString(),
           notes: "Pago inicial del ítem al abrir el GO.",
         },
@@ -711,20 +794,23 @@ export default function AdminGosManager({
         },
       };
 
-      await addDoc(collection(firebaseDb, "group_orders"), {
-        group: goGroup.trim(),
-        title: goTitle.trim(),
-        coverImage: goCover.trim(),
-        description: goDesc.trim(),
-        bonusEventText: goBonusText.trim(),
-        bonusImages: goBonusImages.map((u) => u.trim()).filter(Boolean),
-        status: goStatus,
-        deadline: new Date(goDeadline).toISOString(),
-        items: formattedItems,
-        paymentStages: defaultStages,
-        updates: [],
-        createdAt: new Date().toISOString(),
-      });
+      await addDoc(
+        collection(firebaseDb, "group_orders"),
+        stripUndefinedDeep({
+          group: goGroup.trim(),
+          title: goTitle.trim(),
+          coverImage: goCover.trim(),
+          description: goDesc.trim(),
+          bonusEventText: goBonusText.trim(),
+          bonusImages: goBonusImages.map((u) => u.trim()).filter(Boolean),
+          status: goStatus,
+          deadline: new Date(goDeadline).toISOString(),
+          items: formattedItems,
+          paymentStages: defaultStages,
+          updates: [],
+          createdAt: new Date().toISOString(),
+        })
+      );
 
       setGoTitle("");
       setGoCover("");
@@ -954,7 +1040,6 @@ export default function AdminGosManager({
               />
             </div>
 
-            {/* Bonus Event / Regalitos por compra general (Crear) */}
             <div className="rounded-2xl border border-[#f3dce6] bg-[#fff9fb] p-4 space-y-3">
               <div className="flex items-center gap-1.5 font-extrabold text-[#b84c78]">
                 <Gift className="w-4 h-4" />
@@ -1651,7 +1736,6 @@ export default function AdminGosManager({
                       />
                     </div>
 
-                    {/* Bonus Event / Regalitos por compra general (Editar) */}
                     <div className="rounded-2xl border border-[#f3dce6] bg-[#fff9fb] p-3.5 space-y-2.5">
                       <div className="flex items-center justify-between gap-2">
                         <span className="flex items-center gap-1.5 font-extrabold text-[#b84c78]">
@@ -1733,7 +1817,6 @@ export default function AdminGosManager({
                       )}
                     </div>
 
-                    {/* Etapas de cobro del GO */}
                     <div className="space-y-3 border-t border-[#eaeaea] pt-4">
                       <div>
                         <p className="font-extrabold uppercase">
@@ -1746,7 +1829,6 @@ export default function AdminGosManager({
                       </div>
 
                       <div className="grid grid-cols-1 gap-3">
-                        {/* Etapa 1: Inicial */}
                         <div className="rounded-2xl border border-[#f0c6d8] bg-[#f9d8e6]/30 p-3.5 space-y-2">
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-extrabold text-[#7a2648]">
@@ -1799,7 +1881,6 @@ export default function AdminGosManager({
                           </div>
                         </div>
 
-                        {/* Etapa 2: Traída, fees e impuestos */}
                         <div className="rounded-2xl border border-[#c6dff3] bg-[#d8ecfa]/30 p-3.5 space-y-2.5">
                           <div className="flex items-center justify-between gap-2">
                             <div>
@@ -1896,7 +1977,6 @@ export default function AdminGosManager({
                           )}
                         </div>
 
-                        {/* Etapa 3: Opcional ruta EE. UU. -> Ecuador */}
                         <div className="rounded-2xl border border-[#bfe8da] bg-[#d7f3ea]/35 p-3.5 space-y-2.5">
                           <div className="flex items-center justify-between gap-2">
                             <div>
@@ -2002,8 +2082,8 @@ export default function AdminGosManager({
                             Opciones / Integrantes del GO ({editVariants.length})
                           </p>
                           <p className="text-[10px] text-[#777777]">
-                            Al guardar, cada opción actualiza su foto en todos los
-                            claims de ese integrante.
+                            Las opciones con claims tienen etiqueta verde. Puedes
+                            borrar con seguridad las que dicen «0 claims».
                           </p>
                         </div>
                         <button
@@ -2029,6 +2109,7 @@ export default function AdminGosManager({
                       <div className="space-y-2">
                         {editVariants.map((v, idx) => {
                           const previewImg = v.image || editCover;
+                          const claimsCount = getClaimsCountForVariant(v);
                           return (
                             <div
                               key={v.id}
@@ -2048,9 +2129,21 @@ export default function AdminGosManager({
 
                               <div className="flex-1 grid grid-cols-12 gap-2">
                                 <div className="col-span-6">
-                                  <label className="block text-[9px] font-bold text-[#777777] mb-0.5">
-                                    Integrante / Opción
-                                  </label>
+                                  <div className="flex items-center justify-between gap-1 mb-0.5">
+                                    <label className="text-[9px] font-bold text-[#777777]">
+                                      Integrante / Opción
+                                    </label>
+                                    <span
+                                      className={`text-[9px] font-extrabold px-1.5 py-0.2 rounded-full ${
+                                        claimsCount > 0
+                                          ? "bg-[#d7f3ea] text-[#1c5946]"
+                                          : "bg-[#eaeaea] text-[#666666]"
+                                      }`}
+                                    >
+                                      {claimsCount}{" "}
+                                      {claimsCount === 1 ? "claim" : "claims"}
+                                    </span>
+                                  </div>
                                   <input
                                     type="text"
                                     required
@@ -2126,11 +2219,19 @@ export default function AdminGosManager({
                                 )}
                                 <button
                                   type="button"
-                                  onClick={() =>
+                                  onClick={() => {
+                                    if (
+                                      claimsCount > 0 &&
+                                      !window.confirm(
+                                        `Esta opción tiene ${claimsCount} claim(s) de joiners asignados. Si solo quieres cambiarle el nombre, edita el texto sin borrarla. ¿Seguro que deseas eliminarla de la lista?`
+                                      )
+                                    ) {
+                                      return;
+                                    }
                                     setEditVariants(
                                       editVariants.filter((_, i) => i !== idx)
-                                    )
-                                  }
+                                    );
+                                  }}
                                   className="text-red-500 p-1.5"
                                   title="Eliminar opción"
                                 >
