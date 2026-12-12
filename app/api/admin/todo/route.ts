@@ -307,6 +307,7 @@ export async function GET(request: Request) {
       return {
         id: d.id,
         ...data,
+        goId: cleanStr(data.goId || data.go_id || '') || undefined,
         itemImage: resolvedImg,
       };
     });
@@ -382,19 +383,21 @@ export async function GET(request: Request) {
         };
       });
 
-    // Deduplicar contra claims ya cargados para no repetir los pedidos que ya existen
-    const existingClaimKeys = new Set<string>();
+    // Solo deduplicar contra claims que pertenezcan al mismo goId
+    const existingClaimKeysByGo = new Set<string>();
     [...newClaims, ...oldClaims, ...segClaims].forEach((c: any) => {
+      const goKey = cleanStr(c.goId || c.go_id || '');
+      if (!goKey) return;
       const uidLower = cleanLower(c.userId || '');
       const email = cleanLower(c.userEmail || emailByUid.get(uidLower) || '');
       const memberNorm = normalizeMemberKey(
         c.member || c.integrante || c.option || c.variant || c.itemTitle || ''
       );
       if (email && memberNorm) {
-        existingClaimKeys.add(`${email}|${memberNorm}`);
+        existingClaimKeysByGo.add(`${goKey}|${email}|${memberNorm}`);
       }
       if (uidLower && memberNorm) {
-        existingClaimKeys.add(`${uidLower}|${memberNorm}`);
+        existingClaimKeysByGo.add(`${goKey}|${uidLower}|${memberNorm}`);
       }
     });
 
@@ -426,13 +429,15 @@ export async function GET(request: Request) {
           const matchedUser = userByEmail.get(email);
           const uidLower = cleanLower(matchedUser?.uid || '');
 
-          const keysToCheck = [
-            `${email}|${memberNorm}`,
-            uidLower ? `${uidLower}|${memberNorm}` : '',
-          ].filter(Boolean);
+          if (goId) {
+            const keysToCheck = [
+              `${goId}|${email}|${memberNorm}`,
+              uidLower ? `${goId}|${uidLower}|${memberNorm}` : '',
+            ].filter(Boolean);
 
-          if (keysToCheck.some((k) => existingClaimKeys.has(k))) return;
-          keysToCheck.forEach((k) => existingClaimKeys.add(k));
+            if (keysToCheck.some((k) => existingClaimKeysByGo.has(k))) return;
+            keysToCheck.forEach((k) => existingClaimKeysByGo.add(k));
+          }
 
           const qty = Math.max(1, Number(qtyVal || 1));
           const total = Number((unitPrice * qty).toFixed(2));
