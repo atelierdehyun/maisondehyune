@@ -144,7 +144,7 @@ function formatClaimPaymentStatus(c: any, total: number, paid: number): string {
 function extractGoAndItemParts(
   c: any,
   fallbackTitles: Record<string, string> = {}
-): { goTitle: string; itemTitle: string; memberName: string } {
+): { goTitle: string; itemTitle: string; memberName: string; optionLabel: string } {
   const explicitGoTitle = cleanDisplayText(
     c.goTitle || c.groupOrderTitle || c.titulo_go || ""
   );
@@ -160,18 +160,33 @@ function extractGoAndItemParts(
     c.memberName || c.member || c.integrante || c.idol || c.slot || ""
   );
 
+  const detallesClean = cleanDisplayText(c.detalles || "");
+  const esDatosEnvio = /nombre:|ig:|@|en bodega|quito|provincia|selva|tel:|wa\.me/i.test(detallesClean);
+
+  const bracketMatch = rawFull.match(/\[([^\]]+)\]/);
+
   const explicitOption = cleanDisplayText(
-    c.variantLabel || c.variant || c.option || ""
+    c.variantLabel ||
+      c.variant ||
+      c.option ||
+      c.opcion ||
+      c.variante ||
+      c.opcion_seleccionada ||
+      c.claim_opcion ||
+      (bracketMatch ? bracketMatch[1] : "") ||
+      (!esDatosEnvio ? detallesClean : "")
   );
 
-  if (rawFull.includes("—")) {
-    const [left, ...rest] = rawFull.split("—");
+  const rawSinCorchetes = rawFull.replace(/\[[^\]]+\]/g, "").trim();
+
+  if (rawSinCorchetes.includes("—")) {
+    const [left, ...rest] = rawSinCorchetes.split("—");
     const leftClean = left.trim();
     const rightClean = rest.join("—").trim();
     if (!derivedGoTitle && leftClean) derivedGoTitle = leftClean;
     if (rightClean) derivedItemTitle = rightClean;
-  } else if (rawFull.includes(" - ")) {
-    const [left, ...rest] = rawFull.split(" - ");
+  } else if (rawSinCorchetes.includes(" - ")) {
+    const [left, ...rest] = rawSinCorchetes.split(" - ");
     const leftClean = left.trim();
     const rightClean = rest.join(" - ").trim();
     if (!derivedGoTitle && leftClean) derivedGoTitle = leftClean;
@@ -181,18 +196,19 @@ function extractGoAndItemParts(
   if (!derivedItemTitle) {
     if (
       explicitOption &&
-      (!derivedGoTitle || explicitOption.toLowerCase() !== derivedGoTitle.toLowerCase())
+      (!derivedGoTitle || explicitOption.toLowerCase() !== derivedGoTitle.toLowerCase()) &&
+      !rawSinCorchetes
     ) {
       derivedItemTitle = explicitOption;
-    } else if (rawFull) {
-      if (derivedGoTitle && rawFull.toLowerCase().startsWith(derivedGoTitle.toLowerCase())) {
-        const stripped = rawFull
+    } else if (rawSinCorchetes) {
+      if (derivedGoTitle && rawSinCorchetes.toLowerCase().startsWith(derivedGoTitle.toLowerCase())) {
+        const stripped = rawSinCorchetes
           .slice(derivedGoTitle.length)
           .replace(/^\s*[—–:|·-]\s*/, "")
           .trim();
-        derivedItemTitle = stripped || rawFull;
+        derivedItemTitle = stripped || rawSinCorchetes;
       } else {
-        derivedItemTitle = rawFull;
+        derivedItemTitle = rawSinCorchetes;
       }
     }
   }
@@ -237,17 +253,29 @@ function extractGoAndItemParts(
     }
   }
 
+  // Si memberName trae una lista de varios integrantes (ej. "Sunghoon, Jay, Heeseung..."),
+  // no lo pegamos como si fuera un solo miembro elegido.
+  const esListaVariosIdols = memberName.includes(",");
   if (
     memberName &&
+    !esListaVariosIdols &&
     !derivedItemTitle.toLowerCase().includes(memberName.toLowerCase())
   ) {
     derivedItemTitle = `${derivedItemTitle} — ${memberName}`;
   }
 
+  const optionLabel =
+    explicitOption && explicitOption.toLowerCase() !== derivedItemTitle.toLowerCase()
+      ? explicitOption
+      : esListaVariosIdols && !isGoClaim(c)
+      ? "Set / opción por confirmar con Admin"
+      : "";
+
   return {
     goTitle: derivedGoTitle || "GROUP ORDERS",
     itemTitle: derivedItemTitle,
-    memberName,
+    memberName: esListaVariosIdols ? "" : memberName,
+    optionLabel,
   };
 }
 
@@ -583,8 +611,11 @@ export default function JoinerClaimsGrouped({
                         ? Math.min(100, Math.round((paid / total) * 100))
                         : 100;
 
-                    const { itemTitle: exactItemTitle, memberName } =
-                      extractGoAndItemParts(c, fallbackTitles);
+                    const {
+                      itemTitle: exactItemTitle,
+                      memberName,
+                      optionLabel,
+                    } = extractGoAndItemParts(c, fallbackTitles);
 
                     const normItem = normalizeKey(exactItemTitle);
 
@@ -699,6 +730,12 @@ export default function JoinerClaimsGrouped({
                               <p className="text-xs sm:text-sm font-extrabold text-[#141414] truncate">
                                 {exactItemTitle}
                               </p>
+
+                              {optionLabel && (
+                                <p className="text-[11px] font-bold text-[#7a2648] truncate">
+                                  Opción / variante: {optionLabel}
+                                </p>
+                              )}
 
                               <div className="flex flex-wrap items-center gap-1.5">
                                 <span
