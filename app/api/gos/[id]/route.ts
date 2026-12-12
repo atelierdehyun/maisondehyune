@@ -26,6 +26,11 @@ function roundMoney(v: unknown): number {
   return Math.round(Math.max(0, toNum(v)) * 100) / 100;
 }
 
+function isPlaceholderLabel(v: unknown): boolean {
+  const s = cleanStr(v);
+  return !s || s === '0' || s === '-' || s === '—' || s === '— 0' || s === '0 — 0';
+}
+
 function parseObject(value: unknown): Record<string, any> {
   if (value && typeof value === 'object' && !Array.isArray(value)) return value as Record<string, any>;
   if (typeof value === 'string' && value.trim()) {
@@ -64,10 +69,10 @@ function normalizeGoPaymentStages(raw: unknown, fallbackDeadline = ''): GoPaymen
     stage1: {
       enabled: true,
       label: cleanStr(s1.label) || '1er Pago (Inicial)',
-      amountPerItem: s1.amountPerItem !== undefined ? roundMoney(s1.amountPerItem) : undefined,
+      amountPerItem: roundMoney(s1.amountPerItem ?? s1.amount ?? 0),
       deadline: cleanStr(s1.deadline || fallbackDeadline),
       notes: cleanStr(s1.notes || ''),
-    },
+    } as any,
     stage2: {
       enabled: Boolean(s2.enabled),
       label: cleanStr(s2.label) || '2do Pago (Traída y Fees/Impuestos)',
@@ -193,12 +198,15 @@ export async function GET(
       const allClaims = Array.from(claimDocs.values()).map((doc: any) => {
         const claim = doc.data() || {};
         const variant = itemById.get(String(claim.itemId || ''));
+        const safeItemTitle = !isPlaceholderLabel(claim.itemTitle)
+          ? cleanStr(claim.itemTitle)
+          : `${goTitle} — ${variant?.label || variant?.name || cleanStr(claim.member) || 'Artículo'}`;
         return {
           ...claim,
           id: doc.id,
           goId: id,
-          goTitle: claim.goTitle || goTitle,
-          itemTitle: claim.itemTitle || `${goTitle} — ${variant?.label || variant?.name || 'Artículo'}`,
+          goTitle: !isPlaceholderLabel(claim.goTitle) ? cleanStr(claim.goTitle) : goTitle,
+          itemTitle: safeItemTitle,
           itemImage: claim.itemImage || variant?.image || goCover,
           paymentStages: buildClaimPaymentStages(claim, paymentStages),
         };
@@ -265,6 +273,7 @@ export async function GET(
       return NextResponse.json({ error: 'Group Order no encontrado' }, { status: 404 });
     }
 
+    const goTitle = String(goDoc.title || goDoc.titulo || goDoc.nombre || 'Group Order');
     const goDeadline = String(goDoc.due_date || goDoc.deadline || goDoc.fecha_cierre || new Date().toISOString());
     const paymentStages = normalizeGoPaymentStages(goDoc.paymentStages, goDeadline);
 
@@ -275,11 +284,13 @@ export async function GET(
 
     const variants: any[] = [];
     const prodPriceById = new Map<string, number>();
+    const prodNameById = new Map<string, string>();
 
     prodSnap.docs.forEach((d) => {
       const p = d.data();
       const stableProductId = String(p.id ?? d.id);
       prodPriceById.set(stableProductId, Number(p.precio || 0));
+      prodNameById.set(stableProductId, cleanStr(p.nombre_producto));
       const stockSlots = parseObject(p.stock_slots);
       const claimsBySlot = parseObject(p.claims_integrantes);
 
@@ -348,6 +359,12 @@ export async function GET(
         ? totalPrice
         : Number(sc.monto_abonado || 0);
 
+      const safeMember = !isPlaceholderLabel(sc.integrante) ? cleanStr(sc.integrante) : '';
+      const safeProdName = !isPlaceholderLabel(sc.producto_nombre)
+        ? cleanStr(sc.producto_nombre)
+        : (prodNameById.get(claimProdId) || '');
+      const optionLabel = [safeMember, safeProdName].filter(Boolean).join(' — ') || 'Artículo';
+
       const baseMigrated = {
         id: d.id,
         userId: String(prof?.uid || email),
@@ -357,7 +374,9 @@ export async function GET(
         joinerName: String(prof?.name || prof?.nombre_completo || prof?.nombre || email || 'Joiner'),
         source: 'go',
         goId: id,
-        itemTitle: `${sc.integrante || ''} — ${sc.producto_nombre || ''}`.trim(),
+        goTitle,
+        member: safeMember || optionLabel,
+        itemTitle: `${goTitle} — ${optionLabel}`,
         quantity,
         totalPrice,
         amountPaid: paid,
@@ -374,7 +393,7 @@ export async function GET(
     const formattedGo = {
       id,
       group: String(goDoc.group_name || goDoc.group || goDoc.grupo || 'K-POP'),
-      title: String(goDoc.title || goDoc.titulo || goDoc.nombre || 'Group Order'),
+      title: goTitle,
       coverImage: String(
         goDoc.imagen_general || goDoc.coverImage || goDoc.cover_image || goDoc.image || goDoc.image_url || ''
       ),
@@ -394,8 +413,16 @@ export async function GET(
 
     const allClaims = [
       ...newClaimsSnap.docs.map((d) => {
-        const raw = { id: d.id, ...d.data() };
-        return { ...raw, paymentStages: buildClaimPaymentStages(raw, paymentStages) };
+        const raw: any = { id: d.id, ...d.data() };
+        const safeTitle = !isPlaceholderLabel(raw.itemTitle)
+          ? cleanStr(raw.itemTitle)
+          : `${goTitle} — ${!isPlaceholderLabel(raw.member) ? cleanStr(raw.member) : 'Artículo'}`;
+        return {
+          ...raw,
+          goTitle: !isPlaceholderLabel(raw.goTitle) ? cleanStr(raw.goTitle) : goTitle,
+          itemTitle: safeTitle,
+          paymentStages: buildClaimPaymentStages(raw, paymentStages),
+        };
       }),
       ...migratedClaims,
     ];
@@ -634,18 +661,23 @@ export async function PATCH(
         ).toLowerCase();
         const rawItemTitle = cleanStr(c.itemTitle || '').toLowerCase();
 
-        const matchedOpt = itemsList.find((it) => {
-          const lbl = cleanStr(it.label).toLowerCase();
-          if (!lbl) return false;
-          return (
-            lbl === rawMember ||
-            (rawMember && (lbl.includes(rawMember) || rawMember.includes(lbl))) ||
-            rawItemTitle.includes(lbl)
-          );
-        });
+        const matchedOpt =
+          itemsList.find((it) => cleanStr(it.id) && cleanStr(it.id) === cleanStr(c.itemId)) ||
+          itemsList.find((it) => {
+            const lbl = cleanStr(it.label).toLowerCase();
+            if (!lbl) return false;
+            return (
+              lbl === rawMember ||
+              (rawMember && !isPlaceholderLabel(rawMember) && (lbl.includes(rawMember) || rawMember.includes(lbl))) ||
+              (!isPlaceholderLabel(rawItemTitle) && rawItemTitle.includes(lbl))
+            );
+          }) ||
+          (itemsList.length === 1 ? itemsList[0] : undefined);
 
         const resolvedImg = cleanStr(matchedOpt?.image || nextCover);
-        const resolvedMember = cleanStr(matchedOpt?.label || c.member || '');
+        const resolvedMember = cleanStr(
+          matchedOpt?.label || (!isPlaceholderLabel(c.member) ? c.member : '')
+        );
         const stages = buildClaimPaymentStages(c, nextPaymentStages);
 
         const claimPatch: Record<string, any> = {
@@ -661,6 +693,11 @@ export async function PATCH(
         if (resolvedMember) {
           claimPatch.member = resolvedMember;
           claimPatch.integrante = resolvedMember;
+          if (isPlaceholderLabel(c.itemTitle) || updates.title !== undefined) {
+            claimPatch.itemTitle = `${nextTitle} — ${resolvedMember}`;
+          }
+        } else if (isPlaceholderLabel(c.itemTitle)) {
+          claimPatch.itemTitle = `${nextTitle} — Artículo`;
         }
 
         batch.update(docSnap.ref, claimPatch);
