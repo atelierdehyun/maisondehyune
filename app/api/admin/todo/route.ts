@@ -87,6 +87,15 @@ function signR2Url(storagePath: string): string {
   }
 }
 
+function normalizeMemberKey(raw: string): string {
+  return cleanLower(raw)
+    .replace(/\(solo\s*pob\)/gi, '')
+    .replace(/\(solo\s*photocard\)/gi, '')
+    .replace(/\bolive\s*young\b/gi, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
 export async function GET(request: Request) {
   try {
     await requireAdmin(request);
@@ -143,8 +152,12 @@ export async function GET(request: Request) {
 
     const allUsers = [...newUsers, ...oldUsers];
     const userByEmail = new Map<string, any>();
+    const emailByUid = new Map<string, string>();
     allUsers.forEach((u: any) => {
-      if (u.email) userByEmail.set(cleanLower(u.email), u);
+      const em = cleanLower(u.email);
+      const uid = cleanLower(u.uid);
+      if (em) userByEmail.set(em, u);
+      if (uid && em) emailByUid.set(uid, em);
     });
 
     const newGos = newGosSnap.docs.map((d) => {
@@ -369,6 +382,22 @@ export async function GET(request: Request) {
         };
       });
 
+    // Deduplicar contra claims ya cargados para no repetir los pedidos que ya existen
+    const existingClaimKeys = new Set<string>();
+    [...newClaims, ...oldClaims, ...segClaims].forEach((c: any) => {
+      const uidLower = cleanLower(c.userId || '');
+      const email = cleanLower(c.userEmail || emailByUid.get(uidLower) || '');
+      const memberNorm = normalizeMemberKey(
+        c.member || c.integrante || c.option || c.variant || c.itemTitle || ''
+      );
+      if (email && memberNorm) {
+        existingClaimKeys.add(`${email}|${memberNorm}`);
+      }
+      if (uidLower && memberNorm) {
+        existingClaimKeys.add(`${uidLower}|${memberNorm}`);
+      }
+    });
+
     const legacyProductClaims: any[] = [];
     prodSnap.docs.forEach((d) => {
       const p = d.data();
@@ -388,12 +417,23 @@ export async function GET(request: Request) {
       Object.entries(claimsIntegrantes).forEach(([memberKey, emailsMap]) => {
         if (!emailsMap || typeof emailsMap !== 'object') return;
         const memberName = cleanStr(memberKey);
+        const memberNorm = normalizeMemberKey(memberName);
 
         Object.entries(emailsMap as Record<string, any>).forEach(([rawEmail, qtyVal]) => {
           const email = cleanLower(rawEmail);
           if (!email) return;
 
           const matchedUser = userByEmail.get(email);
+          const uidLower = cleanLower(matchedUser?.uid || '');
+
+          const keysToCheck = [
+            `${email}|${memberNorm}`,
+            uidLower ? `${uidLower}|${memberNorm}` : '',
+          ].filter(Boolean);
+
+          if (keysToCheck.some((k) => existingClaimKeys.has(k))) return;
+          keysToCheck.forEach((k) => existingClaimKeys.add(k));
+
           const qty = Math.max(1, Number(qtyVal || 1));
           const total = Number((unitPrice * qty).toFixed(2));
           const claimId = `${prodId}-${memberName}-${email}`;
