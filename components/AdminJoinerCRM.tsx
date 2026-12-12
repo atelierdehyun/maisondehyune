@@ -265,24 +265,24 @@ export default function AdminJoinerCRM({
     return goCover;
   };
 
+  // Coincidencia estricta únicamente por UID o correo exacto (sin cruzar por nombre ni código HYU repetido)
   const claimBelongsToUser = (c: ClaimRecord, u: JoinerProfile): boolean => {
     const anyClaim = (c || {}) as any;
     const uid = safeStr(u?.uid).trim();
     const email = safeStr(u?.email).trim().toLowerCase();
-    const code = safeStr(u?.joinerCode).trim().toLowerCase();
-    const name = safeStr(u?.name).trim().toLowerCase();
 
     const cUid = safeStr(anyClaim.userId || anyClaim.uid).trim();
-    const cEmail = safeStr(anyClaim.userEmail || anyClaim.email || anyClaim.user_email || anyClaim.correo_joiner)
+    const cEmail = safeStr(
+      anyClaim.userEmail ||
+        anyClaim.email ||
+        anyClaim.user_email ||
+        anyClaim.correo_joiner
+    )
       .trim()
       .toLowerCase();
-    const cCode = safeStr(anyClaim.joinerCode || anyClaim.codigo_joiner).trim().toLowerCase();
-    const cName = safeStr(anyClaim.joinerName || anyClaim.nombre_joiner).trim().toLowerCase();
 
     if (uid && cUid && cUid === uid) return true;
     if (email && cEmail && cEmail === email) return true;
-    if (code && cCode && cCode === code) return true;
-    if (name && cName && cName === name) return true;
     return false;
   };
 
@@ -290,79 +290,94 @@ export default function AdminJoinerCRM({
     if (!p) return false;
     const uid = safeStr(u?.uid).trim();
     const email = safeStr(u?.email).trim().toLowerCase();
-    const code = safeStr(u?.joinerCode).trim().toLowerCase();
 
     const pUid = safeStr(p.userId || p.uid).trim();
-    const pEmail = safeStr(p.userEmail || p.email || p.user_email || p.correo_joiner)
+    const pEmail = safeStr(
+      p.userEmail ||
+        p.email ||
+        p.user_email ||
+        p.owner_email ||
+        p.correo_joiner
+    )
       .trim()
       .toLowerCase();
-    const pCode = safeStr(p.joinerCode || p.codigo_joiner).trim().toLowerCase();
 
-    return (
-      (uid && pUid && pUid === uid) ||
-      (email && pEmail && pEmail === email) ||
-      (code && pCode && pCode === code)
-    );
+    if (uid && pUid && pUid === uid) return true;
+    if (email && pEmail && pEmail === email) return true;
+    return false;
   };
 
   const enrichedUsers = safeUsers.filter(Boolean).map((u) => {
-    const matchedPayments = safePayments.filter((p) => paymentBelongsToUser(p, u));
+    const matchedPayments = safePayments.filter((p) =>
+      paymentBelongsToUser(p, u)
+    );
     const approvedPaymentsSum = matchedPayments
       .filter((p) => isApprovedPayment(p))
-      .reduce((sum, p) => sum + safeNum((p as any).amount ?? (p as any).monto ?? (p as any).total), 0);
+      .reduce(
+        (sum, p) =>
+          sum +
+          safeNum(
+            (p as any).principal_amount ??
+              (p as any).amount ??
+              (p as any).monto ??
+              (p as any).total
+          ),
+        0
+      );
 
     const rawUserClaims = safeClaims
-      .filter((c) => c && claimBelongsToUser(c, u))
-      .map((c: any) => ({
-        ...c,
-        source: getClaimSource(c),
-        totalPrice: safeNum(c.totalPrice ?? c.total_pagar ?? c.precio_total),
-        amountPaid: safeNum(c.amountPaid ?? c.monto_abonado ?? c.abonado),
-      }));
+      .filter((c) => {
+        if (!c || !claimBelongsToUser(c, u)) return false;
+        const st = safeStr((c as any).status || (c as any).estado_confirmacion)
+          .trim()
+          .toLowerCase();
+        return st !== "cancelado" && st !== "cancelled";
+      })
+      .map((c: any) => {
+        const total = safeNum(c.totalPrice ?? c.total_pagar ?? c.precio_total);
+        const rawPaid = safeNum(c.amountPaid ?? c.monto_abonado ?? c.abonado);
+        const stPago = safeStr(c.status || c.estado_pago)
+          .trim()
+          .toLowerCase();
+        const paid =
+          stPago === "pagado" ? Math.max(total, rawPaid) : Math.min(total, rawPaid);
+        return {
+          ...c,
+          source: getClaimSource(c),
+          totalPrice: total,
+          amountPaid: paid,
+        };
+      });
 
-    const rawPaidSum = rawUserClaims.reduce((acc, c) => acc + safeNum(c.amountPaid), 0);
-    let extraApprovedCredit = Math.max(0, approvedPaymentsSum - rawPaidSum);
-
-    const reconciledClaims = rawUserClaims.map((c) => {
-      const total = safeNum(c.totalPrice);
-      let paid = safeNum(c.amountPaid);
-      if (extraApprovedCredit > 0 && paid < total) {
-        const needed = Math.max(0, total - paid);
-        const applied = Math.min(needed, extraApprovedCredit);
-        paid += applied;
-        extraApprovedCredit -= applied;
-      }
-      return {
-        ...c,
-        amountPaid: paid,
-      };
-    });
-
-    const goClaims = reconciledClaims.filter((c) => c.source === "go");
-    const shopClaims = reconciledClaims.filter((c) => c.source === "shop");
+    const goClaims = rawUserClaims.filter((c) => c.source === "go");
+    const shopClaims = rawUserClaims.filter((c) => c.source === "shop");
 
     const pendingGo = goClaims.reduce(
-      (acc, c) => acc + Math.max(0, safeNum(c.totalPrice) - safeNum(c.amountPaid)),
+      (acc, c) =>
+        acc + Math.max(0, safeNum(c.totalPrice) - safeNum(c.amountPaid)),
       0
     );
     const pendingShop = shopClaims.reduce(
-      (acc, c) => acc + Math.max(0, safeNum(c.totalPrice) - safeNum(c.amountPaid)),
+      (acc, c) =>
+        acc + Math.max(0, safeNum(c.totalPrice) - safeNum(c.amountPaid)),
       0
     );
-    const totalPaid = Math.max(
-      reconciledClaims.reduce((acc, c) => acc + safeNum(c.amountPaid), 0),
-      approvedPaymentsSum
+    const claimsPaidSum = rawUserClaims.reduce(
+      (acc, c) => acc + safeNum(c.amountPaid),
+      0
     );
+    const totalPaid =
+      claimsPaidSum > 0 ? claimsPaidSum : approvedPaymentsSum;
     const lateFees = safeNum((u as any).lateFees);
     const totalCharges =
-      reconciledClaims.reduce((acc, c) => acc + safeNum(c.totalPrice), 0) +
+      rawUserClaims.reduce((acc, c) => acc + safeNum(c.totalPrice), 0) +
       lateFees;
     const totalDebt = pendingGo + pendingShop + lateFees;
 
     return {
       ...u,
       lateFees,
-      userClaims: reconciledClaims,
+      userClaims: rawUserClaims,
       goClaims,
       shopClaims,
       pendingGo,
@@ -528,21 +543,19 @@ export default function AdminJoinerCRM({
     );
   }
 
-  const userPayments = safePayments.filter((p: any) => paymentBelongsToUser(p, activeUser));
+  const userPayments = safePayments.filter((p: any) =>
+    paymentBelongsToUser(p, activeUser)
+  );
 
   const userShipments = safeShipments.filter((s: any) => {
     if (!s) return false;
     const sUid = safeStr(s.userId || s.uid).trim();
     const sEmail = safeStr(s.userEmail || s.email).trim().toLowerCase();
-    const sCode = safeStr(s.joinerCode || s.codigo_joiner).trim().toLowerCase();
     return (
       (activeUser.uid && sUid && sUid === safeStr(activeUser.uid).trim()) ||
       (activeUser.email &&
         sEmail &&
-        sEmail === safeStr(activeUser.email).trim().toLowerCase()) ||
-      (activeUser.joinerCode &&
-        sCode &&
-        sCode === safeStr(activeUser.joinerCode).trim().toLowerCase())
+        sEmail === safeStr(activeUser.email).trim().toLowerCase())
     );
   });
 
