@@ -29,6 +29,8 @@ import {
   CheckCircle2,
   Clock,
   Edit3,
+  ArrowRightLeft,
+  RotateCcw,
 } from "lucide-react";
 
 interface Props {
@@ -40,6 +42,7 @@ interface Props {
   selectedUserId: string | null;
   onSelectUser: (uid: string | null) => void;
   onAddLateFee: (uid: string, amount: number) => Promise<void>;
+  onRefreshData?: () => Promise<void> | void;
 }
 
 function safeStr(val: unknown, fallback = ""): string {
@@ -50,6 +53,10 @@ function safeStr(val: unknown, fallback = ""): string {
 function safeNum(val: unknown, fallback = 0): number {
   const n = Number(val);
   return Number.isFinite(n) ? n : fallback;
+}
+
+function round2(val: number): number {
+  return Math.round(val * 100) / 100;
 }
 
 function safeFormatDate(val: unknown, fallback = "Reciente"): string {
@@ -156,6 +163,7 @@ export default function AdminJoinerCRM({
   selectedUserId,
   onSelectUser,
   onAddLateFee,
+  onRefreshData,
 }: Props) {
   const safeUsers = Array.isArray(users) ? users : [];
   const safeClaims = Array.isArray(claims) ? claims : [];
@@ -177,6 +185,12 @@ export default function AdminJoinerCRM({
   const [feeInput, setFeeInput] = useState("");
   const [fetchedGos, setFetchedGos] = useState<any[]>([]);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
+
+  const [paidOverrides, setPaidOverrides] = useState<Record<string, number>>({});
+  const [savingPaymentAction, setSavingPaymentAction] = useState<string | null>(null);
+  const [transferSourceClaim, setTransferSourceClaim] = useState<any | null>(null);
+  const [transferTargetId, setTransferTargetId] = useState<string>("");
+  const [actionMessage, setActionMessage] = useState<string>("");
 
   useEffect(() => {
     if (gosProp && gosProp.length > 0) return;
@@ -265,7 +279,6 @@ export default function AdminJoinerCRM({
     return goCover;
   };
 
-  // Coincidencia estricta únicamente por UID o correo exacto (sin cruzar por nombre ni código HYU repetido)
   const claimBelongsToUser = (c: ClaimRecord, u: JoinerProfile): boolean => {
     const anyClaim = (c || {}) as any;
     const uid = safeStr(u?.uid).trim();
@@ -334,13 +347,21 @@ export default function AdminJoinerCRM({
         return st !== "cancelado" && st !== "cancelled";
       })
       .map((c: any) => {
+        const cid = safeStr(c.id);
         const total = safeNum(c.totalPrice ?? c.total_pagar ?? c.precio_total);
-        const rawPaid = safeNum(c.amountPaid ?? c.monto_abonado ?? c.abonado);
+        const rawPaid =
+          cid && paidOverrides[cid] !== undefined
+            ? paidOverrides[cid]
+            : safeNum(c.amountPaid ?? c.monto_abonado ?? c.abonado);
         const stPago = safeStr(c.status || c.estado_pago)
           .trim()
           .toLowerCase();
         const paid =
-          stPago === "pagado" ? Math.max(total, rawPaid) : Math.min(total, rawPaid);
+          cid && paidOverrides[cid] !== undefined
+            ? Math.max(0, round2(rawPaid))
+            : stPago === "pagado"
+            ? Math.max(total, rawPaid)
+            : Math.min(total, rawPaid);
         return {
           ...c,
           source: getClaimSource(c),
@@ -366,8 +387,13 @@ export default function AdminJoinerCRM({
       (acc, c) => acc + safeNum(c.amountPaid),
       0
     );
+    const hasManualOverride = rawUserClaims.some(
+      (c: any) => paidOverrides[safeStr(c.id)] !== undefined
+    );
     const totalPaid =
-      claimsPaidSum > 0 ? claimsPaidSum : approvedPaymentsSum;
+      claimsPaidSum > 0 || hasManualOverride
+        ? claimsPaidSum
+        : approvedPaymentsSum;
     const lateFees = safeNum((u as any).lateFees);
     const totalCharges =
       rawUserClaims.reduce((acc, c) => acc + safeNum(c.totalPrice), 0) +
@@ -411,6 +437,91 @@ export default function AdminJoinerCRM({
     ? enrichedUsers.find((u) => safeStr(u.uid) === safeStr(selectedUserId)) ||
       null
     : null;
+
+  const persistClaimPaid = async (
+    claimId: string,
+    newPaid: number,
+    totalPrice: number
+  ) => {
+    const cleanId = safeStr(claimId).trim();
+    if (!cleanId) return;
+    const paidRounded = Math.max(0, round2(newPaid));
+    const nextStatus =
+      paidRounded >= totalPrice - 0.01 && totalPrice > 0
+        ? "Pagado"
+        : paidRounded > 0
+        ? "Abonado"
+        : "Pendiente";
+
+    setPaidOverrides((prev) => ({ ...prev, [cleanId]: paidRounded }));
+    await updateDoc(doc(firebaseDb, "claims", cleanId), {
+      amountPaid: paidRounded,
+      status: nextStatus,
+    });
+  };
+
+  const handleQuitarPagado = async (claim: any) => {
+    const cid = safeStr(claim?.id).trim();
+    if (!cid) return;
+    setSavingPaymentAction(cid);
+    setActionMessage("");
+    try {
+      await persistClaimPaid(cid, 0, safeNum(claim.totalPrice));
+      if (onRefreshData) await onRefreshData();
+      setActionMessage("Listo: se quitó el pagado de este ítem.");
+    } catch {
+      setActionMessage("No se pudo actualizar en la base, pero se reflejó en pantalla.");
+    } finally {
+      setSavingPaymentAction(null);
+    }
+  };
+
+  const abrirModalPasarPagado = (claim: any) => {
+    const candidates = (activeUser?.userClaims || []).filter(
+      (c: any) => safeStr(c.id) !== safeStr(claim.id)
+    );
+    setTransferSourceClaim(claim);
+    setTransferTargetId(candidates[0] ? safeStr(candidates[0].id) : "");
+  };
+
+  const handleConfirmarPasarPagado = async () => {
+    if (!transferSourceClaim || !transferTargetId || !activeUser) return;
+    const sourceId = safeStr(transferSourceClaim.id).trim();
+    const targetClaim = (activeUser.userClaims || []).find(
+      (c: any) => safeStr(c.id).trim() === transferTargetId
+    );
+    if (!sourceId || !targetClaim) return;
+
+    const sourcePaid = safeNum(transferSourceClaim.amountPaid);
+    if (sourcePaid <= 0) {
+      setActionMessage("Este ítem no tiene monto pagado para pasar.");
+      return;
+    }
+
+    setSavingPaymentAction(sourceId);
+    setActionMessage("");
+    try {
+      const targetCurrentPaid = safeNum(targetClaim.amountPaid);
+      const targetTotal = safeNum(targetClaim.totalPrice);
+      const targetNextPaid = round2(targetCurrentPaid + sourcePaid);
+
+      await persistClaimPaid(sourceId, 0, safeNum(transferSourceClaim.totalPrice));
+      await persistClaimPaid(transferTargetId, targetNextPaid, targetTotal);
+
+      if (onRefreshData) await onRefreshData();
+      setActionMessage(
+        `Listo: se pasaron $${sourcePaid.toFixed(2)} a ${safeStr(
+          targetClaim.itemTitle || targetClaim.title || "la otra PC"
+        )}.`
+      );
+      setTransferSourceClaim(null);
+      setTransferTargetId("");
+    } catch {
+      setActionMessage("No se pudo guardar el cambio de pago.");
+    } finally {
+      setSavingPaymentAction(null);
+    }
+  };
 
   if (!activeUser) {
     return (
@@ -500,6 +611,7 @@ export default function AdminJoinerCRM({
                 onClick={() => {
                   setProfileTab("gos");
                   setNoteText(safeStr((u as any).adminNotes));
+                  setActionMessage("");
                   onSelectUser(safeStr(u.uid));
                 }}
                 className="w-full p-4 flex items-center justify-between gap-4 hover:bg-[#fafafa] transition-colors text-left"
@@ -611,6 +723,9 @@ export default function AdminJoinerCRM({
   };
 
   const activeName = safeStr(activeUser.name || activeUser.email || "Joiner");
+  const transferCandidates = (activeUser.userClaims || []).filter(
+    (c: any) => safeStr(c.id) !== safeStr(transferSourceClaim?.id)
+  );
 
   return (
     <div className="space-y-5">
@@ -626,6 +741,64 @@ export default function AdminJoinerCRM({
         <span>/</span>
         <span className="font-extrabold text-[#141414]">{activeName}</span>
       </div>
+
+      {actionMessage && (
+        <div className="border border-[#68b89e] bg-[#d7f3ea] text-[#1c5946] px-4 py-2.5 text-xs font-bold flex items-center justify-between">
+          <span>{actionMessage}</span>
+          <button
+            type="button"
+            onClick={() => setActionMessage("")}
+            className="underline ml-3"
+          >
+            Cerrar
+          </button>
+        </div>
+      )}
+
+      {transferSourceClaim && (
+        <div className="border border-[#e89bb9] bg-[#fff7fb] p-4 space-y-3 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <p className="font-extrabold text-[#7a2648]">
+              Pasar pagado de: {safeStr(transferSourceClaim.itemTitle || transferSourceClaim.title)} ($
+              {safeNum(transferSourceClaim.amountPaid).toFixed(2)} USD)
+            </p>
+            <button
+              type="button"
+              onClick={() => setTransferSourceClaim(null)}
+              className="text-[11px] font-bold text-[#666666] underline"
+            >
+              Cancelar
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={transferTargetId}
+              onChange={(e) => setTransferTargetId(e.target.value)}
+              className="flex-1 min-w-[220px] border border-[#dcdcdc] bg-white px-3 py-2 text-xs font-bold"
+            >
+              {transferCandidates.length === 0 ? (
+                <option value="">No hay otra PC o ítem disponible</option>
+              ) : (
+                transferCandidates.map((cand: any) => (
+                  <option key={safeStr(cand.id)} value={safeStr(cand.id)}>
+                    {safeStr(cand.itemTitle || cand.title)} — Pagado: $
+                    {safeNum(cand.amountPaid).toFixed(2)} / Total: $
+                    {safeNum(cand.totalPrice).toFixed(2)}
+                  </option>
+                ))
+              )}
+            </select>
+            <button
+              type="button"
+              disabled={!transferTargetId || Boolean(savingPaymentAction)}
+              onClick={handleConfirmarPasarPagado}
+              className="bg-[#141414] text-white font-extrabold px-4 py-2 text-xs disabled:opacity-50"
+            >
+              Confirmar pase
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <div className="lg:col-span-8 space-y-5">
@@ -817,11 +990,13 @@ export default function AdminJoinerCRM({
                           );
                           const rowImgKey = `row-img-${safeStr((it as any).id)}`;
                           const isRowImgBroken = Boolean(brokenImages[rowImgKey]);
+                          const cid = safeStr((it as any).id);
+                          const busy = savingPaymentAction === cid;
 
                           return (
                             <div
-                              key={safeStr((it as any).id)}
-                              className="p-3.5 flex items-center justify-between gap-3 text-xs"
+                              key={cid}
+                              className="p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs"
                             >
                               <div className="flex items-center gap-3 min-w-0">
                                 {displayImg && !isRowImgBroken ? (
@@ -831,8 +1006,7 @@ export default function AdminJoinerCRM({
                                     onError={() =>
                                       setBrokenImages((prev) => ({
                                         ...prev,
-                                        [`personal-${safeStr((it as any).id)}`]:
-                                          true,
+                                        [`personal-${cid}`]: true,
                                         [rowImgKey]: true,
                                       }))
                                     }
@@ -874,8 +1048,8 @@ export default function AdminJoinerCRM({
                                 </div>
                               </div>
 
-                              <div className="flex items-center gap-3 flex-shrink-0">
-                                <div className="text-right">
+                              <div className="flex flex-wrap items-center gap-2 flex-shrink-0">
+                                <div className="text-right mr-1">
                                   <p className="font-extrabold">
                                     ${total.toFixed(2)} USD
                                   </p>
@@ -898,6 +1072,29 @@ export default function AdminJoinerCRM({
                                     ? "Parcial"
                                     : "Sin pagar"}
                                 </span>
+
+                                {paid > 0 && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() => abrirModalPasarPagado(it)}
+                                      className="border border-[#dcdcdc] bg-[#fafafa] hover:bg-[#f9d8e6]/40 px-2.5 py-1 rounded-lg text-[10px] font-extrabold text-[#7a2648] inline-flex items-center gap-1 disabled:opacity-50"
+                                    >
+                                      <ArrowRightLeft className="w-3 h-3" />
+                                      <span>Pasar pagado</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() => handleQuitarPagado(it)}
+                                      className="border border-[#dcdcdc] bg-white hover:bg-rose-50 px-2.5 py-1 rounded-lg text-[10px] font-extrabold text-rose-700 inline-flex items-center gap-1 disabled:opacity-50"
+                                    >
+                                      <RotateCcw className="w-3 h-3" />
+                                      <span>Quitar pagado</span>
+                                    </button>
+                                  </>
+                                )}
                               </div>
                             </div>
                           );
@@ -998,10 +1195,12 @@ export default function AdminJoinerCRM({
                   const total = safeNum((it as any).totalPrice);
                   const paid = safeNum((it as any).amountPaid);
                   const pending = Math.max(0, total - paid);
+                  const cid = safeStr((it as any).id);
+                  const busy = savingPaymentAction === cid;
                   return (
                     <div
-                      key={safeStr((it as any).id)}
-                      className="p-4 flex items-center justify-between gap-3"
+                      key={cid}
+                      className="p-4 flex flex-wrap items-center justify-between gap-3"
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         {(it as any).itemImage ? (
@@ -1024,7 +1223,7 @@ export default function AdminJoinerCRM({
                           </p>
                         </div>
                       </div>
-                      <div className="flex items-center gap-2.5 flex-shrink-0">
+                      <div className="flex flex-wrap items-center gap-2 flex-shrink-0">
                         <span className="font-extrabold">
                           ${total.toFixed(2)} USD
                         </span>
@@ -1043,6 +1242,28 @@ export default function AdminJoinerCRM({
                             ? "Parcial"
                             : "Sin pagar"}
                         </span>
+                        {paid > 0 && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => abrirModalPasarPagado(it)}
+                              className="border border-[#dcdcdc] bg-[#fafafa] hover:bg-[#f9d8e6]/40 px-2.5 py-1 rounded-lg text-[10px] font-extrabold text-[#7a2648] inline-flex items-center gap-1 disabled:opacity-50"
+                            >
+                              <ArrowRightLeft className="w-3 h-3" />
+                              <span>Pasar pagado</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => handleQuitarPagado(it)}
+                              className="border border-[#dcdcdc] bg-white hover:bg-rose-50 px-2.5 py-1 rounded-lg text-[10px] font-extrabold text-rose-700 inline-flex items-center gap-1 disabled:opacity-50"
+                            >
+                              <RotateCcw className="w-3 h-3" />
+                              <span>Quitar pagado</span>
+                            </button>
+                          </>
+                        )}
                       </div>
                     </div>
                   );
