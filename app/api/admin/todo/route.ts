@@ -88,12 +88,19 @@ function signR2Url(storagePath: string): string {
 }
 
 function normalizeMemberKey(raw: string): string {
-  return cleanLower(raw)
+  const s = cleanLower(raw)
     .replace(/\(solo\s*pob\)/gi, '')
     .replace(/\(solo\s*photocard\)/gi, '')
     .replace(/\bolive\s*young\b/gi, '')
     .replace(/[^a-z0-9]+/g, ' ')
     .trim();
+
+  for (const m of ['jungwon', 'jay', 'jake', 'sunghoon', 'sunoo', 'riki', 'ni-ki', 'niki']) {
+    if (s.split(/\s+/).includes(m)) {
+      return m === 'ni-ki' || m === 'niki' ? 'riki' : m;
+    }
+  }
+  return s;
 }
 
 export async function GET(request: Request) {
@@ -153,11 +160,14 @@ export async function GET(request: Request) {
     const allUsers = [...newUsers, ...oldUsers];
     const userByEmail = new Map<string, any>();
     const emailByUid = new Map<string, string>();
+    const emailByCode = new Map<string, string>();
     allUsers.forEach((u: any) => {
       const em = cleanLower(u.email);
       const uid = cleanLower(u.uid);
+      const code = cleanLower(u.joinerCode);
       if (em) userByEmail.set(em, u);
       if (uid && em) emailByUid.set(uid, em);
+      if (code && em) emailByCode.set(code, em);
     });
 
     const newGos = newGosSnap.docs.map((d) => {
@@ -383,21 +393,21 @@ export async function GET(request: Request) {
         };
       });
 
-    // Solo deduplicar contra claims que pertenezcan al mismo goId
-    const existingClaimKeysByGo = new Set<string>();
+    // Deduplicar por joiner + integrante normalizado para no repetir claims existentes
+    const existingKeys = new Set<string>();
     [...newClaims, ...oldClaims, ...segClaims].forEach((c: any) => {
-      const goKey = cleanStr(c.goId || c.go_id || '');
-      if (!goKey) return;
       const uidLower = cleanLower(c.userId || '');
-      const email = cleanLower(c.userEmail || emailByUid.get(uidLower) || '');
+      const codeLower = cleanLower(c.joinerCode || '');
+      const email = cleanLower(
+        c.userEmail || emailByUid.get(uidLower) || emailByCode.get(codeLower) || ''
+      );
       const memberNorm = normalizeMemberKey(
         c.member || c.integrante || c.option || c.variant || c.itemTitle || ''
       );
-      if (email && memberNorm) {
-        existingClaimKeysByGo.add(`${goKey}|${email}|${memberNorm}`);
-      }
-      if (uidLower && memberNorm) {
-        existingClaimKeysByGo.add(`${goKey}|${uidLower}|${memberNorm}`);
+      if (memberNorm) {
+        if (email) existingKeys.add(`${email}|${memberNorm}`);
+        if (uidLower) existingKeys.add(`${uidLower}|${memberNorm}`);
+        if (codeLower) existingKeys.add(`${codeLower}|${memberNorm}`);
       }
     });
 
@@ -428,16 +438,16 @@ export async function GET(request: Request) {
 
           const matchedUser = userByEmail.get(email);
           const uidLower = cleanLower(matchedUser?.uid || '');
+          const codeLower = cleanLower(matchedUser?.joinerCode || '');
 
-          if (goId) {
-            const keysToCheck = [
-              `${goId}|${email}|${memberNorm}`,
-              uidLower ? `${goId}|${uidLower}|${memberNorm}` : '',
-            ].filter(Boolean);
+          const keysToCheck = [
+            `${email}|${memberNorm}`,
+            uidLower ? `${uidLower}|${memberNorm}` : '',
+            codeLower ? `${codeLower}|${memberNorm}` : '',
+          ].filter(Boolean);
 
-            if (keysToCheck.some((k) => existingClaimKeysByGo.has(k))) return;
-            keysToCheck.forEach((k) => existingClaimKeysByGo.add(k));
-          }
+          if (keysToCheck.some((k) => existingKeys.has(k))) return;
+          keysToCheck.forEach((k) => existingKeys.add(k));
 
           const qty = Math.max(1, Number(qtyVal || 1));
           const total = Number((unitPrice * qty).toFixed(2));
