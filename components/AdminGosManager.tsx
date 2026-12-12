@@ -514,7 +514,6 @@ export default function AdminGosManager({
       ? currentGo.productos
       : [];
 
-    // Cargar únicamente las opciones propias del GO (sin mezclar ni sobrescribir por texto repetido)
     const loadedOptions: VariantDraft[] = rawItems
       .map((it: any, idx: number) => {
         const lbl = String(
@@ -950,23 +949,34 @@ export default function AdminGosManager({
         throw new Error(data?.error || `Error ${res.status} al guardar.`);
       }
 
-      // Sincronizar ÚNICAMENTE los claims vinculados por itemId exacto (nunca por texto genérico repetido)
+      // Sincronizar claims vinculados por itemId O por el nombre exacto anterior de esa opción
       for (const v of validVariants) {
         const itemId = String(v.originalItemId || v.id || "").trim();
-        if (!itemId) continue;
-
+        const oldLbl = String(v.originalLabel || "").trim();
         const newLbl = v.label.trim();
         const newImg = v.image.trim() || cleanCover || "";
 
-        const matchingClaimsById = currentGoClaims.filter(
-          (c: any) => String(c.itemId || "").trim() === itemId
-        );
+        if (!newLbl) continue;
 
-        for (const c of matchingClaimsById) {
+        const matchingClaims = currentGoClaims.filter((c: any) => {
+          const cItemId = String(c.itemId || "").trim();
+          if (itemId && cItemId && cItemId === itemId) return true;
+
+          if (oldLbl && oldLbl.toLowerCase() !== newLbl.toLowerCase()) {
+            const currentOpt = extractOptionFromClaim(c, currentGo.title || "")
+              .trim()
+              .toLowerCase();
+            return currentOpt === oldLbl.toLowerCase();
+          }
+          return false;
+        });
+
+        for (const c of matchingClaims) {
           const updatedItemTitle = `${cleanTitle} — ${newLbl}`;
           const claimUpdates: Record<string, any> = stripUndefinedDeep({
             goId: String(currentGo.id),
             goTitle: cleanTitle,
+            itemId: itemId || String(c.itemId || ""),
             itemTitle: updatedItemTitle,
             member: newLbl,
             option: newLbl,
@@ -981,7 +991,7 @@ export default function AdminGosManager({
       }
 
       await onRefresh();
-      setFeedback("¡Cambios del GO guardados correctamente sin mezclar claims ♡!");
+      setFeedback("¡Cambios del GO guardados y sincronizados correctamente ♡!");
     } catch (err: any) {
       setFeedback(
         `No se pudo guardar: ${err?.message || "error inesperado"}`
@@ -2377,7 +2387,8 @@ export default function AdminGosManager({
                             Opciones / Integrantes del GO ({editVariants.length})
                           </p>
                           <p className="text-[10px] text-[#777777]">
-                            Cada opción tiene su propio ID y ya no pisa los nombres de otros claims.
+                            Al cambiar el nombre de una opción y guardar, sus
+                            claims vinculados se actualizan automáticamente.
                           </p>
                         </div>
                         <button
