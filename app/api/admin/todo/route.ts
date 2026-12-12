@@ -108,6 +108,37 @@ function normalizeMemberKey(raw: string): string {
   return s;
 }
 
+const KNOWN_MEMBERS = ['Jungwon', 'Jay', 'Jake', 'Sunghoon', 'Sunoo', 'Riki'];
+
+function resolveMemberLabel(claim: any): string {
+  const direct = cleanStr(
+    claim.member ?? claim.integrante ?? claim.option ?? claim.variant ?? ''
+  );
+  if (direct && direct !== '()' && direct !== '( )') {
+    const matchedKnown = KNOWN_MEMBERS.find(
+      (m) => normalizeMemberKey(direct) === m.toLowerCase()
+    );
+    return matchedKnown || direct;
+  }
+
+  const title = cleanStr(claim.itemTitle ?? '');
+  for (const m of KNOWN_MEMBERS) {
+    const regex = new RegExp(`\\b${m}\\b`, 'i');
+    if (regex.test(title)) return m;
+  }
+
+  const parts = cleanStr(claim.id ?? claim.claim_key ?? '').split('-');
+  if (parts.length >= 2) {
+    const seg = cleanStr(parts[1]);
+    const matchedKnown = KNOWN_MEMBERS.find(
+      (m) => normalizeMemberKey(seg) === m.toLowerCase()
+    );
+    if (matchedKnown) return matchedKnown;
+  }
+
+  return '';
+}
+
 export async function GET(request: Request) {
   try {
     await requireAdmin(request);
@@ -326,10 +357,13 @@ export async function GET(request: Request) {
       const data = d.data();
       const resolvedGoId = findMatchingGoId(data);
       const resolvedImg = resolveClaimImageFromGo({ ...data, goId: resolvedGoId });
+      const resolvedMember = resolveMemberLabel({ id: d.id, ...data });
       return {
         id: d.id,
         ...data,
         goId: resolvedGoId || undefined,
+        member: resolvedMember || data.member || '',
+        option: resolvedMember || data.option || '',
         itemImage: resolvedImg,
       };
     });
@@ -396,6 +430,13 @@ export async function GET(request: Request) {
           itemImage: sc.imagen_producto || prodInfo?.image || '',
         });
 
+        const titleText = `${sc.go_title || ''} — ${sc.integrante || ''} (${sc.producto_nombre || ''})`;
+        const resolvedMember = resolveMemberLabel({
+          ...sc,
+          id: String(sc.claim_key || d.id),
+          itemTitle: titleText,
+        });
+
         return {
           id: String(sc.claim_key || d.id),
           userId: matchedUser?.uid || email,
@@ -405,9 +446,9 @@ export async function GET(request: Request) {
           source: 'go',
           goId: resolvedGoId || undefined,
           itemId: prodId,
-          member: cleanStr(sc.integrante || ''),
-          option: cleanStr(sc.integrante || ''),
-          itemTitle: `${sc.go_title || ''} — ${sc.integrante || ''} (${sc.producto_nombre || ''})`,
+          member: resolvedMember || cleanStr(sc.integrante || ''),
+          option: resolvedMember || cleanStr(sc.integrante || ''),
+          itemTitle: titleText,
           itemImage: resolvedImg,
           totalPrice: total,
           amountPaid: paid,
