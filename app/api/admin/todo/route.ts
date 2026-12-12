@@ -240,21 +240,26 @@ export async function GET(request: Request) {
     const goById = new Map<string, any>();
     allGos.forEach((g) => goById.set(cleanStr(g.id), g));
 
+    const findMatchingGoId = (claim: any): string => {
+      const directGoId = cleanStr(claim.goId || claim.go_id || '');
+      if (directGoId && goById.has(directGoId)) return directGoId;
+
+      const claimTitleUpper = cleanStr(claim.goTitle || claim.itemTitle || '').toUpperCase();
+      if (claimTitleUpper) {
+        const matched = allGos.find(
+          (g) => g.title && claimTitleUpper.includes(cleanStr(g.title).toUpperCase())
+        );
+        if (matched) return cleanStr(matched.id);
+      }
+      return directGoId;
+    };
+
     const resolveClaimImageFromGo = (claim: any): string => {
       const existingImg = cleanStr(claim.itemImage || claim.image || '');
       if (isValidImageUrl(existingImg)) return existingImg;
 
-      const goId = cleanStr(claim.goId || claim.go_id || '');
-      let matchedGo = goId ? goById.get(goId) : undefined;
-
-      if (!matchedGo) {
-        const claimTitleUpper = cleanStr(claim.goTitle || claim.itemTitle || '').toUpperCase();
-        if (claimTitleUpper) {
-          matchedGo = allGos.find(
-            (g) => g.title && claimTitleUpper.includes(cleanStr(g.title).toUpperCase())
-          );
-        }
-      }
+      const goId = findMatchingGoId(claim);
+      const matchedGo = goId ? goById.get(goId) : undefined;
 
       const memberLower = cleanLower(
         claim.member || claim.integrante || claim.variant || claim.option || ''
@@ -301,23 +306,25 @@ export async function GET(request: Request) {
       createdAt: String(p.created_at || new Date().toISOString()),
     }));
 
-    const prodPriceById = new Map<string, { price: number; image: string }>();
+    const prodPriceById = new Map<string, { price: number; image: string; goId: string }>();
     prodSnap.docs.forEach((d) => {
       const p = d.data();
       const pImg = cleanStr(p.imagen_producto || '');
       prodPriceById.set(String(p.id || d.id), {
         price: Number(p.precio || 0),
         image: isValidImageUrl(pImg) ? pImg : '',
+        goId: p.go_id !== undefined && p.go_id !== null ? String(p.go_id) : '',
       });
     });
 
     const newClaims = newClaimsSnap.docs.map((d) => {
       const data = d.data();
-      const resolvedImg = resolveClaimImageFromGo(data);
+      const resolvedGoId = findMatchingGoId(data);
+      const resolvedImg = resolveClaimImageFromGo({ ...data, goId: resolvedGoId });
       return {
         id: d.id,
         ...data,
-        goId: cleanStr(data.goId || data.go_id || '') || undefined,
+        goId: resolvedGoId || undefined,
         itemImage: resolvedImg,
       };
     });
@@ -368,8 +375,14 @@ export async function GET(request: Request) {
         const st = String(sc.estado_pago || 'Sin pagar');
         const paid = st.toLowerCase() === 'pagado' ? total : Number(sc.monto_abonado || 0);
 
+        const resolvedGoId =
+          cleanStr(sc.go_id || '') ||
+          prodInfo?.goId ||
+          findMatchingGoId({ goTitle: sc.go_title });
+
         const resolvedImg = resolveClaimImageFromGo({
           ...sc,
+          goId: resolvedGoId,
           itemImage: sc.imagen_producto || prodInfo?.image || '',
         });
 
@@ -380,7 +393,7 @@ export async function GET(request: Request) {
           joinerCode: matchedUser?.joinerCode || email,
           joinerName: matchedUser?.name || email,
           source: 'go',
-          goId: sc.go_id ? String(sc.go_id) : undefined,
+          goId: resolvedGoId || undefined,
           itemId: prodId,
           member: cleanStr(sc.integrante || ''),
           option: cleanStr(sc.integrante || ''),
@@ -393,9 +406,11 @@ export async function GET(request: Request) {
         };
       });
 
-    // Deduplicar por joiner + integrante normalizado para no repetir claims existentes
-    const existingKeys = new Set<string>();
+    // Deduplicar estrictamente dentro del mismo goId (no cruzar otros GOs)
+    const existingKeysByGo = new Set<string>();
     [...newClaims, ...oldClaims, ...segClaims].forEach((c: any) => {
+      const goKey = findMatchingGoId(c);
+      if (!goKey) return;
       const uidLower = cleanLower(c.userId || '');
       const codeLower = cleanLower(c.joinerCode || '');
       const email = cleanLower(
@@ -405,9 +420,9 @@ export async function GET(request: Request) {
         c.member || c.integrante || c.option || c.variant || c.itemTitle || ''
       );
       if (memberNorm) {
-        if (email) existingKeys.add(`${email}|${memberNorm}`);
-        if (uidLower) existingKeys.add(`${uidLower}|${memberNorm}`);
-        if (codeLower) existingKeys.add(`${codeLower}|${memberNorm}`);
+        if (email) existingKeysByGo.add(`${goKey}|${email}|${memberNorm}`);
+        if (uidLower) existingKeysByGo.add(`${goKey}|${uidLower}|${memberNorm}`);
+        if (codeLower) existingKeysByGo.add(`${goKey}|${codeLower}|${memberNorm}`);
       }
     });
 
@@ -440,14 +455,16 @@ export async function GET(request: Request) {
           const uidLower = cleanLower(matchedUser?.uid || '');
           const codeLower = cleanLower(matchedUser?.joinerCode || '');
 
-          const keysToCheck = [
-            `${email}|${memberNorm}`,
-            uidLower ? `${uidLower}|${memberNorm}` : '',
-            codeLower ? `${codeLower}|${memberNorm}` : '',
-          ].filter(Boolean);
+          if (goId) {
+            const keysToCheck = [
+              `${goId}|${email}|${memberNorm}`,
+              uidLower ? `${goId}|${uidLower}|${memberNorm}` : '',
+              codeLower ? `${goId}|${codeLower}|${memberNorm}` : '',
+            ].filter(Boolean);
 
-          if (keysToCheck.some((k) => existingKeys.has(k))) return;
-          keysToCheck.forEach((k) => existingKeys.add(k));
+            if (keysToCheck.some((k) => existingKeysByGo.has(k))) return;
+            keysToCheck.forEach((k) => existingKeysByGo.add(k));
+          }
 
           const qty = Math.max(1, Number(qtyVal || 1));
           const total = Number((unitPrice * qty).toFixed(2));
@@ -460,84 +477,3 @@ export async function GET(request: Request) {
             joinerCode: matchedUser?.joinerCode || email,
             joinerName: matchedUser?.name || email,
             source: 'go',
-            goId,
-            goTitle,
-            itemId: prodId,
-            member: memberName,
-            option: memberName,
-            itemTitle: goTitle
-              ? `${goTitle} — ${memberName} (${prodName})`
-              : `${memberName} (${prodName})`,
-            itemImage: prodImg,
-            quantity: qty,
-            totalPrice: total,
-            amountPaid: 0,
-            status: 'Pendiente',
-            createdAt: cleanStr(p.created_at || '2026-11-19'),
-          });
-        });
-      });
-    });
-
-    const realProofs = comprobantesPagoSnap.docs.map((d) => {
-      const c = d.data();
-      const email = cleanLower(c.owner_email || '');
-      const matched = userByEmail.get(email);
-      const itemsDetalle = Array.isArray(c.items_detalle) ? c.items_detalle : [];
-
-      const signedUrl =
-        c.storage_provider === 'r2' && c.storage_path
-          ? signR2Url(String(c.storage_path))
-          : String(c.receipt_url || c.url || '');
-
-      const rawStatus = String(c.status || 'Pendiente de revisión');
-      const normalizedStatus =
-        rawStatus === 'Verificado' || rawStatus === 'Aprobado'
-          ? 'Aprobado'
-          : rawStatus === 'Rechazado'
-          ? 'Rechazado'
-          : 'Pendiente';
-
-      return {
-        id: d.id,
-        sourceCollection: 'comprobantes_pago',
-        receiptNumber: String(c.reference || d.id.slice(0, 8).toUpperCase()),
-        userId: matched?.uid || email,
-        joinerCode: matched?.joinerCode || email,
-        joinerName: matched?.name || c.payer_name || email,
-        claimIds: itemsDetalle.map((it: any) => String(it.claimKey || it.idUnico || '')),
-        allocations: itemsDetalle.map((it: any) => ({
-          claimId: String(it.claimKey || it.idUnico || ''),
-          amount: Number(it.monto || 0),
-          title: String(it.productoNombre || it.slot || 'Ítem'),
-          source: String(it.origen || 'GO').toLowerCase(),
-        })),
-        amount: Number(c.amount || 0),
-        isInstallment: true,
-        payerName: String(c.payer_name || matched?.name || email),
-        receiptImage: signedUrl,
-        notes: String(c.go_title || ''),
-        status: normalizedStatus,
-        createdAt: String(c.created_at || c.payment_date || new Date().toISOString()),
-      };
-    });
-
-    return NextResponse.json({
-      gos: allGos,
-      shopItems: [...newShopSnap.docs.map((d) => ({ id: d.id, ...d.data() })), ...oldShop],
-      claims: [...newClaims, ...oldClaims, ...segClaims, ...legacyProductClaims],
-      payments: [
-        ...paymentsSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
-        ...realProofs,
-      ],
-      shipments: [
-        ...newShipSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
-        ...oldShipSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
-      ],
-      users: allUsers,
-    });
-  } catch (err: any) {
-    const status = err?.message === 'FORBIDDEN' ? 403 : 401;
-    return NextResponse.json({ error: err?.message || 'No autorizado' }, { status });
-  }
-}
