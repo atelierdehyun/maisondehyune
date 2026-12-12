@@ -167,50 +167,63 @@ function pedidoCoincideConProducto(ped: any, item: ShopProduct): boolean {
   const prodNorm = normalizarTexto(item.nombre_producto);
   if (!prodNorm) return false;
 
-  const rawProd = String(
-    ped?.producto_nombre || ped?.opcion || ped?.variante || ''
-  ).replace(/^\d+x\s*/i, '');
+  const rawProd = String(ped?.producto_nombre || '').replace(/^\d+x\s*/i, '');
   const baseSinCorchetes = rawProd.split('[')[0]?.trim() || rawProd;
   const baseNorm = normalizarTexto(baseSinCorchetes);
   const fullNorm = normalizarTexto(rawProd);
 
-  if (!baseNorm && !fullNorm) return false;
+  const { opcion } = extraerOpcionYCantidad(ped);
+  const opNorm = normalizarTexto(opcion);
 
-  if (baseNorm === prodNorm || fullNorm === prodNorm) return true;
-  if (prodNorm.length >= 4 && (baseNorm.includes(prodNorm) || fullNorm.includes(prodNorm))) {
+  if (
+    (baseNorm && baseNorm === prodNorm) ||
+    (fullNorm && fullNorm === prodNorm) ||
+    (opNorm && opNorm === prodNorm)
+  ) {
     return true;
   }
-  if (baseNorm.length >= 4 && prodNorm.includes(baseNorm)) {
+
+  if (
+    prodNorm.length >= 6 &&
+    ((baseNorm && baseNorm.includes(prodNorm)) || (fullNorm && fullNorm.includes(prodNorm)))
+  ) {
     return true;
   }
 
-  // Coincidencia segura para sets donde se omitió una palabra intermedia (ej. "Sunghoon set" vs "Sunghoon season set")
+  // Caso específico del set de Sunghoon ("Sunghoon season set" vs "Sunghoon set", incluyendo typo "sunghoo")
   const tokensProd = prodNorm.split(' ').filter(Boolean);
-  const tokensPed = `${baseNorm} ${fullNorm}`.split(' ').filter(Boolean);
-  const tieneSetProd = tokensProd.includes('set');
-  const tieneSetPed = tokensPed.includes('set');
-  const idolsConocidos = [
-    'sunghoon',
-    'jake',
-    'jay',
-    'heeseung',
-    'sunoo',
-    'niki',
-    'jungwon',
-    'bangchan',
-    'leeknow',
-    'changbin',
-    'hyunjin',
-    'han',
-    'felix',
-    'seungmin',
-    'in',
-  ];
-  const idolsProd = idolsConocidos.filter((id) => tokensProd.includes(id));
-  const idolsPed = idolsConocidos.filter((id) => tokensPed.includes(id));
+  const esSetSunghoonProducto =
+    tokensProd.includes('sunghoon') && tokensProd.includes('set');
 
-  if (tieneSetProd && tieneSetPed && idolsProd.length === 1 && idolsPed.length === 1) {
-    return idolsProd[0] === idolsPed[0];
+  if (esSetSunghoonProducto) {
+    const combinadoPedido = `${baseNorm} ${fullNorm} ${opNorm}`.trim();
+    const tokensPedido = combinadoPedido.split(' ').filter(Boolean);
+    const palabrasExcluidas = [
+      'polaroid',
+      'weverse',
+      'vanish',
+      'bliss',
+      'collection',
+      'event',
+      'gguggu',
+      'jake',
+      'jay',
+      'heeseung',
+      'sunoo',
+      'niki',
+      'jungwon',
+    ];
+    const tieneExcluida = palabrasExcluidas.some((p) => tokensPedido.includes(p));
+    const tieneCodigoAlbum = /\b(d|u|id)\b/.test(combinadoPedido) || combinadoPedido.includes('d u');
+
+    if (
+      !tieneExcluida &&
+      !tieneCodigoAlbum &&
+      tokensPedido.includes('sunghoon') &&
+      tokensPedido.includes('set')
+    ) {
+      return true;
+    }
   }
 
   return false;
@@ -374,7 +387,7 @@ export default function ShopAdmin() {
         items.find((it) => pedidoCoincideConProducto(ped, it)) ||
         items.find((it) => {
           const n = normalizarTexto(it.nombre_producto);
-          return n && baseNom && (n.includes(baseNom) || baseNom.includes(n));
+          return n && baseNom && n === baseNom;
         });
 
       const varCat = prodCat?.variantes?.find(
