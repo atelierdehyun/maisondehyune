@@ -172,55 +172,19 @@ function pedidoCoincideConProducto(ped: any, item: ShopProduct): boolean {
   const baseNorm = normalizarTexto(baseSinCorchetes);
   const fullNorm = normalizarTexto(rawProd);
 
-  const { opcion } = extraerOpcionYCantidad(ped);
-  const opNorm = normalizarTexto(opcion);
-
   if (
     (baseNorm && baseNorm === prodNorm) ||
-    (fullNorm && fullNorm === prodNorm) ||
-    (opNorm && opNorm === prodNorm)
+    (fullNorm && fullNorm === prodNorm)
   ) {
     return true;
   }
 
-  if (
-    prodNorm.length >= 6 &&
-    ((baseNorm && baseNorm.includes(prodNorm)) || (fullNorm && fullNorm.includes(prodNorm)))
-  ) {
-    return true;
-  }
-
-  // Caso específico del set de Sunghoon ("Sunghoon season set" vs "Sunghoon set", incluyendo typo "sunghoo")
-  const tokensProd = prodNorm.split(' ').filter(Boolean);
-  const esSetSunghoonProducto =
-    tokensProd.includes('sunghoon') && tokensProd.includes('set');
-
-  if (esSetSunghoonProducto) {
-    const combinadoPedido = `${baseNorm} ${fullNorm} ${opNorm}`.trim();
-    const tokensPedido = combinadoPedido.split(' ').filter(Boolean);
-    const palabrasExcluidas = [
-      'polaroid',
-      'weverse',
-      'vanish',
-      'bliss',
-      'collection',
-      'event',
-      'gguggu',
-      'jake',
-      'jay',
-      'heeseung',
-      'sunoo',
-      'niki',
-      'jungwon',
-    ];
-    const tieneExcluida = palabrasExcluidas.some((p) => tokensPedido.includes(p));
-    const tieneCodigoAlbum = /\b(d|u|id)\b/.test(combinadoPedido) || combinadoPedido.includes('d u');
-
+  // Coincidencia exacta para "Sunghoon set" <-> "Sunghoon season set" (incluyendo typo "sunghoo")
+  if (prodNorm === 'sunghoon season set' || prodNorm === 'sunghoon set') {
+    const nombresValidos = new Set(['sunghoon set', 'sunghoon season set']);
     if (
-      !tieneExcluida &&
-      !tieneCodigoAlbum &&
-      tokensPedido.includes('sunghoon') &&
-      tokensPedido.includes('set')
+      (baseNorm && nombresValidos.has(baseNorm)) ||
+      (fullNorm && nombresValidos.has(fullNorm))
     ) {
       return true;
     }
