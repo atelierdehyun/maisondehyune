@@ -59,6 +59,20 @@ function round2(val: number): number {
   return Math.round(val * 100) / 100;
 }
 
+function isPlaceholderText(val: unknown): boolean {
+  const s = safeStr(val).trim();
+  return (
+    !s ||
+    s === "0" ||
+    s === "-" ||
+    s === "—" ||
+    s === "–" ||
+    s === "— 0" ||
+    s === "0 — 0" ||
+    s === "GROUP ORDER"
+  );
+}
+
 function safeFormatDate(val: unknown, fallback = "Reciente"): string {
   if (!val) return fallback;
   const d = new Date(String(val));
@@ -91,13 +105,65 @@ function getClaimSource(c: any): "go" | "shop" {
   return c?.goId || c?.go_id ? "go" : "shop";
 }
 
-function parseClaimDetails(c: ClaimRecord): {
+function parseClaimDetails(
+  c: ClaimRecord,
+  allGos: any[] = []
+): {
   goDisplayTitle: string;
   memberName: string;
   claimOption: string;
 } {
   const anyClaim = (c || {}) as any;
   const rawTitle = safeStr(anyClaim.itemTitle || anyClaim.title).trim();
+  const explicitGoTitle = safeStr(
+    anyClaim.goTitle || anyClaim.go_title || anyClaim.nombre_go || ""
+  ).trim();
+
+  const claimGoId = safeStr(anyClaim.goId || anyClaim.go_id || "").trim();
+  const claimItemId = safeStr(anyClaim.itemId || anyClaim.item_id || "").trim();
+  const unitPrice = safeNum(
+    anyClaim.unitPrice ?? anyClaim.precio_unitario ?? anyClaim.totalPrice
+  );
+
+  let matchedGo: any = null;
+  if (claimGoId) {
+    matchedGo = allGos.find(
+      (g: any) => safeStr(g?.id || g?.goId || "").trim() === claimGoId
+    );
+  }
+  if (!matchedGo && !isPlaceholderText(explicitGoTitle)) {
+    const cleanExp = explicitGoTitle.toLowerCase();
+    matchedGo = allGos.find((g: any) => {
+      const gt = safeStr(g?.title || g?.titulo || g?.name || "")
+        .trim()
+        .toLowerCase();
+      return gt && (gt === cleanExp || gt.includes(cleanExp) || cleanExp.includes(gt));
+    });
+  }
+  if (!matchedGo && claimItemId) {
+    matchedGo = allGos.find((g: any) =>
+      Array.isArray(g?.items)
+        ? g.items.some((it: any) => safeStr(it?.id).trim() === claimItemId)
+        : false
+    );
+  }
+
+  const catalogGoTitle = safeStr(
+    matchedGo?.title || matchedGo?.titulo || matchedGo?.name || ""
+  ).trim();
+
+  const matchedItem =
+    matchedGo && Array.isArray(matchedGo.items)
+      ? matchedGo.items.find(
+          (it: any) => claimItemId && safeStr(it?.id).trim() === claimItemId
+        ) ||
+        (unitPrice > 0
+          ? matchedGo.items.find(
+              (it: any) =>
+                Math.abs(safeNum(it?.price ?? it?.precio) - unitPrice) < 0.01
+            )
+          : null)
+      : null;
 
   let memberName = safeStr(
     anyClaim.member ||
@@ -107,6 +173,7 @@ function parseClaimDetails(c: ClaimRecord): {
       anyClaim.memberName ||
       ""
   ).trim();
+  if (isPlaceholderText(memberName)) memberName = "";
 
   let claimOption = safeStr(
     anyClaim.option ||
@@ -115,42 +182,69 @@ function parseClaimDetails(c: ClaimRecord): {
       anyClaim.tipo ||
       ""
   ).trim();
+  if (isPlaceholderText(claimOption)) claimOption = "";
 
   const dashParts = rawTitle
     .split(/\s+[—–-]\s+/)
     .map((p) => p.trim())
-    .filter(Boolean);
-  const goPart = dashParts[0] || rawTitle;
+    .filter((p) => !isPlaceholderText(p));
+  const goPart = dashParts[0] || (!isPlaceholderText(rawTitle) ? rawTitle : "");
   const rightSide = dashParts.slice(1).join(" — ");
 
   if (rightSide) {
     const parenMatch = rightSide.match(/^([^(]+?)\s*\(([^)]+)\)\s*$/);
     if (parenMatch) {
-      if (!memberName) memberName = parenMatch[1].trim();
-      if (!claimOption) claimOption = parenMatch[2].trim();
-    } else if (!memberName) {
+      if (!memberName && !isPlaceholderText(parenMatch[1])) {
+        memberName = parenMatch[1].trim();
+      }
+      if (!claimOption && !isPlaceholderText(parenMatch[2])) {
+        claimOption = parenMatch[2].trim();
+      }
+    } else if (!memberName && !isPlaceholderText(rightSide)) {
       memberName = rightSide;
     }
   }
 
-  if (!memberName) {
+  if (!memberName && !isPlaceholderText(rawTitle)) {
     const fallbackParen = rawTitle.match(/\(([^)]+)\)/);
     if (
       fallbackParen &&
+      !isPlaceholderText(fallbackParen[1]) &&
       fallbackParen[1].toUpperCase() !== claimOption.toUpperCase()
     ) {
       memberName = fallbackParen[1].trim();
     }
   }
 
-  if (!claimOption && rightSide) {
+  if (!claimOption && rightSide && !isPlaceholderText(rightSide)) {
     claimOption = rightSide;
   }
 
+  const catalogItemLabel = safeStr(
+    matchedItem?.label || matchedItem?.name || ""
+  ).trim();
+  if (!memberName && !isPlaceholderText(catalogItemLabel)) {
+    memberName = catalogItemLabel;
+  }
+  if (!claimOption && !isPlaceholderText(catalogItemLabel)) {
+    claimOption = catalogItemLabel;
+  }
+
+  const resolvedGoTitle =
+    (!isPlaceholderText(explicitGoTitle) && explicitGoTitle) ||
+    (!isPlaceholderText(catalogGoTitle) && catalogGoTitle) ||
+    (!isPlaceholderText(goPart) && goPart) ||
+    (claimGoId ? `GO #${claimGoId.slice(0, 8)}` : "GROUP ORDER");
+
+  const resolvedOption =
+    claimOption ||
+    memberName ||
+    (!isPlaceholderText(rawTitle) ? rawTitle : "Ítem de GO");
+
   return {
-    goDisplayTitle: goPart || rawTitle || "GROUP ORDER",
+    goDisplayTitle: resolvedGoTitle,
     memberName,
-    claimOption: claimOption || rawTitle || "Ítem",
+    claimOption: resolvedOption,
   };
 }
 
@@ -242,6 +336,7 @@ export default function AdminJoinerCRM({
         (anyClaim.goId && gId && gId === safeStr(anyClaim.goId).trim()) ||
         (gTitle &&
           cleanTitle &&
+          !isPlaceholderText(cleanTitle) &&
           (gTitle === cleanTitle ||
             gTitle.includes(cleanTitle) ||
             cleanTitle.includes(gTitle)))
@@ -509,10 +604,9 @@ export default function AdminJoinerCRM({
       await persistClaimPaid(transferTargetId, targetNextPaid, targetTotal);
 
       if (onRefreshData) await onRefreshData();
+      const targetParsed = parseClaimDetails(targetClaim, allGos);
       setActionMessage(
-        `Listo: se pasaron $${sourcePaid.toFixed(2)} a ${safeStr(
-          targetClaim.itemTitle || targetClaim.title || "la otra PC"
-        )}.`
+        `Listo: se pasaron $${sourcePaid.toFixed(2)} a ${targetParsed.claimOption}.`
       );
       setTransferSourceClaim(null);
       setTransferTargetId("");
@@ -682,12 +776,11 @@ export default function AdminJoinerCRM({
       if (statusPill === "paid" && pending > 0) return false;
       if (goSearch.trim()) {
         const q = goSearch.toLowerCase();
-        const parsed = parseClaimDetails(c);
-        const matchesTitle = safeStr((c as any).itemTitle)
-          .toLowerCase()
-          .includes(q);
+        const parsed = parseClaimDetails(c, allGos);
+        const matchesTitle = parsed.goDisplayTitle.toLowerCase().includes(q);
+        const matchesOption = parsed.claimOption.toLowerCase().includes(q);
         const matchesMember = parsed.memberName.toLowerCase().includes(q);
-        if (!matchesTitle && !matchesMember) return false;
+        if (!matchesTitle && !matchesOption && !matchesMember) return false;
       }
       return true;
     }
@@ -698,7 +791,7 @@ export default function AdminJoinerCRM({
     { title: string; coverImage: string; items: ClaimRecord[] }
   >();
   filteredGoClaims.forEach((c: ClaimRecord) => {
-    const parsed = parseClaimDetails(c);
+    const parsed = parseClaimDetails(c, allGos);
     const title = `GO: ${parsed.goDisplayTitle}`;
     const key = safeStr((c as any).goId) || title;
     const coverImage = resolveGoCoverImage(c, parsed.goDisplayTitle);
@@ -726,6 +819,9 @@ export default function AdminJoinerCRM({
   const transferCandidates = (activeUser.userClaims || []).filter(
     (c: any) => safeStr(c.id) !== safeStr(transferSourceClaim?.id)
   );
+  const transferSourceParsed = transferSourceClaim
+    ? parseClaimDetails(transferSourceClaim, allGos)
+    : null;
 
   return (
     <div className="space-y-5">
@@ -759,7 +855,7 @@ export default function AdminJoinerCRM({
         <div className="border border-[#e89bb9] bg-[#fff7fb] p-4 space-y-3 text-xs">
           <div className="flex items-center justify-between gap-2">
             <p className="font-extrabold text-[#7a2648]">
-              Pasar pagado de: {safeStr(transferSourceClaim.itemTitle || transferSourceClaim.title)} ($
+              Pasar pagado de: {transferSourceParsed?.claimOption} ($
               {safeNum(transferSourceClaim.amountPaid).toFixed(2)} USD)
             </p>
             <button
@@ -779,13 +875,16 @@ export default function AdminJoinerCRM({
               {transferCandidates.length === 0 ? (
                 <option value="">No hay otra PC o ítem disponible</option>
               ) : (
-                transferCandidates.map((cand: any) => (
-                  <option key={safeStr(cand.id)} value={safeStr(cand.id)}>
-                    {safeStr(cand.itemTitle || cand.title)} — Pagado: $
-                    {safeNum(cand.amountPaid).toFixed(2)} / Total: $
-                    {safeNum(cand.totalPrice).toFixed(2)}
-                  </option>
-                ))
+                transferCandidates.map((cand: any) => {
+                  const candParsed = parseClaimDetails(cand, allGos);
+                  return (
+                    <option key={safeStr(cand.id)} value={safeStr(cand.id)}>
+                      {candParsed.goDisplayTitle} — {candParsed.claimOption} — Pagado: $
+                      {safeNum(cand.amountPaid).toFixed(2)} / Total: $
+                      {safeNum(cand.totalPrice).toFixed(2)}
+                    </option>
+                  );
+                })
               )}
             </select>
             <button
@@ -983,7 +1082,7 @@ export default function AdminJoinerCRM({
                           const total = safeNum((it as any).totalPrice);
                           const paid = safeNum((it as any).amountPaid);
                           const pending = Math.max(0, total - paid);
-                          const parsed = parseClaimDetails(it);
+                          const parsed = parseClaimDetails(it, allGos);
                           const displayImg = resolveClaimDisplayImage(
                             it,
                             parsed.goDisplayTitle
@@ -1023,18 +1122,13 @@ export default function AdminJoinerCRM({
                                     <p className="font-extrabold text-[#141414] truncate">
                                       {parsed.claimOption}
                                     </p>
-                                    {parsed.memberName && (
-                                      <span className="bg-[#f9d8e6] text-[#7a2648] text-[10px] font-black px-2.5 py-0.5 rounded-full">
-                                        {parsed.memberName}
-                                      </span>
-                                    )}
+                                    {parsed.memberName &&
+                                      parsed.memberName !== parsed.claimOption && (
+                                        <span className="bg-[#f9d8e6] text-[#7a2648] text-[10px] font-black px-2.5 py-0.5 rounded-full">
+                                          {parsed.memberName}
+                                        </span>
+                                      )}
                                   </div>
-
-                                  {!parsed.memberName && (
-                                    <p className="text-[11px] font-bold text-[#7a2648] truncate mt-0.5">
-                                      {safeStr((it as any).itemTitle)}
-                                    </p>
-                                  )}
 
                                   <div className="flex flex-wrap items-center gap-1.5 mt-1">
                                     <span className="badge-pink text-[9px] font-bold px-2 py-0.5 rounded-full">
