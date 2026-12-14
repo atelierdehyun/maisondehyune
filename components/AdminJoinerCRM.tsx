@@ -384,6 +384,34 @@ export default function AdminJoinerCRM({
       ? fetchedGos
       : [];
 
+  const getTargetCollections = (claim: any): string[] => {
+    const src = getClaimSource(claim);
+    if (src === "shop") return ["pedidos", "claims", "seguimiento_claims"];
+    return ["claims", "seguimiento_claims", "pedidos"];
+  };
+
+  const updateInFirstMatchingCollection = async (
+    claim: any,
+    payload: Record<string, any>
+  ) => {
+    const cleanId = safeStr(claim?.id).trim();
+    if (!cleanId) throw new Error("ID inválido");
+    const collections = getTargetCollections(claim);
+    let lastErr: unknown = null;
+
+    for (const colName of collections) {
+      try {
+        await updateDoc(doc(firebaseDb, colName, cleanId), payload);
+        return;
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+    throw (
+      lastErr || new Error("No se encontró el documento en ninguna colección.")
+    );
+  };
+
   const resolveGoCoverImage = (
     c: ClaimRecord,
     goDisplayTitle: string,
@@ -637,12 +665,20 @@ export default function AdminJoinerCRM({
     : [];
 
   const persistClaimPaid = async (
-    claimId: string,
+    claimOrId: any,
     newPaid: number,
     totalPrice: number
   ) => {
-    const cleanId = safeStr(claimId).trim();
+    const claimObj =
+      typeof claimOrId === "string"
+        ? (activeUser?.userClaims || []).find(
+            (c: any) => safeStr(c.id).trim() === claimOrId.trim()
+          ) || { id: claimOrId }
+        : claimOrId;
+
+    const cleanId = safeStr(claimObj?.id).trim();
     if (!cleanId) return;
+
     const paidRounded = Math.max(0, round2(newPaid));
     const nextStatus =
       paidRounded >= totalPrice - 0.01 && totalPrice > 0
@@ -650,11 +686,19 @@ export default function AdminJoinerCRM({
         : paidRounded > 0
         ? "Abonado"
         : "Pendiente";
+    const nextEstadoPago =
+      paidRounded >= totalPrice - 0.01 && totalPrice > 0
+        ? "Pagado"
+        : paidRounded > 0
+        ? "Abonado"
+        : "Sin pagar";
 
     setPaidOverrides((prev) => ({ ...prev, [cleanId]: paidRounded }));
-    await updateDoc(doc(firebaseDb, "claims", cleanId), {
+    await updateInFirstMatchingCollection(claimObj, {
       amountPaid: paidRounded,
+      monto_abonado: paidRounded,
       status: nextStatus,
+      estado_pago: nextEstadoPago,
     });
   };
 
@@ -664,7 +708,7 @@ export default function AdminJoinerCRM({
     setSavingPaymentAction(cid);
     setActionMessage("");
     try {
-      await persistClaimPaid(cid, 0, safeNum(claim.totalPrice));
+      await persistClaimPaid(claim, 0, safeNum(claim.totalPrice));
       if (onRefreshData) await onRefreshData();
       setActionMessage("Listo: se quitó el pagado de este ítem.");
     } catch {
@@ -696,7 +740,11 @@ export default function AdminJoinerCRM({
     setActionMessage("");
     try {
       setDeletedClaimIds((prev) => ({ ...prev, [cid]: true }));
-      await deleteDoc(doc(firebaseDb, "claims", cid));
+      for (const colName of getTargetCollections(claim)) {
+        try {
+          await deleteDoc(doc(firebaseDb, colName, cid));
+        } catch {}
+      }
       if (onRefreshData) await onRefreshData();
       setActionMessage("Ítem eliminado de la ficha.");
     } catch {
@@ -771,13 +819,22 @@ export default function AdminJoinerCRM({
           : paidVal > 0
           ? "Abonado"
           : "Pendiente";
+      const nextEstadoPago =
+        totalVal > 0 && paidVal >= totalVal - 0.01
+          ? "Pagado"
+          : paidVal > 0
+          ? "Abonado"
+          : "Sin pagar";
 
-      await updateDoc(doc(firebaseDb, "claims", cid), {
+      const isGoItem = Boolean(selectedGo) || getClaimSource(editingClaimObj) === "go";
+
+      await updateInFirstMatchingCollection(editingClaimObj, {
         goId: selectedGo
           ? safeStr(selectedGo.id)
           : safeStr(editingClaimObj.goId || ""),
-        goTitle: goTitle || "Group Order",
+        goTitle: goTitle || (isGoItem ? "Group Order" : ""),
         itemTitle: goTitle ? `${goTitle} — ${optText}` : optText,
+        producto_nombre: goTitle ? `${goTitle} — ${optText}` : optText,
         member: optText,
         option: optText,
         variant: optText,
@@ -785,16 +842,19 @@ export default function AdminJoinerCRM({
         goImage: safeStr(
           selectedGo?.coverImage || selectedGo?.image || ""
         ).trim(),
-        source: "go",
+        source: isGoItem ? "go" : "shop",
         totalPrice: totalVal,
+        total_pagar: totalVal,
         amountPaid: paidVal,
+        monto_abonado: paidVal,
         status: nextStatus,
+        estado_pago: nextEstadoPago,
       });
 
       setPaidOverrides((prev) => ({ ...prev, [cid]: paidVal }));
       if (onRefreshData) await onRefreshData();
       setEditingClaimObj(null);
-      setActionMessage("Ítem actualizado y vinculado al GO.");
+      setActionMessage("Ítem actualizado correctamente.");
     } catch {
       setActionMessage("No se pudo guardar el cambio del ítem.");
     } finally {
@@ -832,11 +892,11 @@ export default function AdminJoinerCRM({
       const targetNextPaid = round2(targetCurrentPaid + sourcePaid);
 
       await persistClaimPaid(
-        sourceId,
+        transferSourceClaim,
         0,
         safeNum(transferSourceClaim.totalPrice)
       );
-      await persistClaimPaid(transferTargetId, targetNextPaid, targetTotal);
+      await persistClaimPaid(targetClaim, targetNextPaid, targetTotal);
 
       if (onRefreshData) await onRefreshData();
       const targetParsed = parseClaimDetails(
