@@ -139,6 +139,20 @@ function resolveMemberLabel(claim: any): string {
   return '';
 }
 
+function isConfirmedPaymentStatus(rawStatus: unknown): boolean {
+  const s = cleanLower(rawStatus);
+  return (
+    s === 'aprobado' ||
+    s === 'approved' ||
+    s === 'verificado' ||
+    s === 'verified' ||
+    s === 'confirmado' ||
+    s === 'confirmed' ||
+    s === 'pagado' ||
+    s === 'paid'
+  );
+}
+
 export async function GET(request: Request) {
   try {
     await requireAdmin(request);
@@ -358,9 +372,17 @@ export async function GET(request: Request) {
       const resolvedGoId = findMatchingGoId(data);
       const resolvedImg = resolveClaimImageFromGo({ ...data, goId: resolvedGoId });
       const resolvedMember = resolveMemberLabel({ id: d.id, ...data });
+      const email = cleanLower(
+        data.userEmail ||
+          data.email ||
+          emailByUid.get(cleanLower(data.userId || '')) ||
+          emailByCode.get(cleanLower(data.joinerCode || '')) ||
+          ''
+      );
       return {
         id: d.id,
         ...data,
+        userEmail: email || undefined,
         goId: resolvedGoId || undefined,
         member: resolvedMember || data.member || '',
         option: resolvedMember || data.option || '',
@@ -548,7 +570,7 @@ export async function GET(request: Request) {
 
     const realProofs = comprobantesPagoSnap.docs.map((d) => {
       const c = d.data();
-      const email = cleanLower(c.owner_email || '');
+      const email = cleanLower(c.owner_email || c.user_email || c.email || '');
       const matched = userByEmail.get(email);
       const itemsDetalle = Array.isArray(c.items_detalle) ? c.items_detalle : [];
 
@@ -558,18 +580,19 @@ export async function GET(request: Request) {
           : String(c.receipt_url || c.url || '');
 
       const rawStatus = String(c.status || 'Pendiente de revisión');
-      const normalizedStatus =
-        rawStatus === 'Verificado' || rawStatus === 'Aprobado'
-          ? 'Aprobado'
-          : rawStatus === 'Rechazado'
-          ? 'Rechazado'
-          : 'Pendiente';
+      const normalizedStatus = isConfirmedPaymentStatus(rawStatus)
+        ? 'Aprobado'
+        : cleanLower(rawStatus).includes('rechaz')
+        ? 'Rechazado'
+        : 'Pendiente';
 
       return {
         id: d.id,
         sourceCollection: 'comprobantes_pago',
+        rawStatus,
         receiptNumber: String(c.reference || d.id.slice(0, 8).toUpperCase()),
         userId: matched?.uid || email,
+        userEmail: email,
         joinerCode: matched?.joinerCode || email,
         joinerName: matched?.name || c.payer_name || email,
         claimIds: itemsDetalle.map((it: any) => String(it.claimKey || it.idUnico || '')),
@@ -589,14 +612,130 @@ export async function GET(request: Request) {
       };
     });
 
+    const rawPayments = paymentsSnap.docs.map((d) => {
+      const data = d.data();
+      const email = cleanLower(data.userEmail || data.email || data.owner_email || '');
+      const matched = userByEmail.get(email);
+      return {
+        id: d.id,
+        ...data,
+        userEmail: email || undefined,
+        userId: data.userId || matched?.uid || email,
+      };
+    });
+
+    const allPayments = [...rawPayments, ...realProofs];
+    const allClaims = [...newClaims, ...oldClaims, ...segClaims, ...legacyProductClaims];
+
+    // Vincular comprobantes confirmados con el amountPaid de cada claim
+    const claimMapById = new Map<string, any>();
+    allClaims.forEach((c: any) => {
+      if (c.id) claimMapById.set(cleanStr(c.id), c);
+    });
+
+    const directAllocatedByClaim = new Map<string, number>();
+    const totalConfirmedByUser = new Map<string, number>();
+
+    const resolveUserKey = (obj: any): string => {
+      const uid = cleanLower(obj.userId || '');
+      const code = cleanLower(obj.joinerCode || '');
+      const email = cleanLower(
+        obj.userEmail || emailByUid.get(uid) || emailByCode.get(code) || ''
+      );
+      if (email) return `email:${email}`;
+      if (uid) return `uid:${uid}`;
+      if (code) return `code:${code}`;
+      return '';
+    };
+
+    allPayments.forEach((p: any) => {
+      const confirmed =
+        p.status === 'Aprobado' ||
+        isConfirmedPaymentStatus(p.rawStatus || p.status);
+      if (!confirmed) return;
+
+      const uKey = resolveUserKey(p);
+      const payAmount = Number(p.amount ?? p.monto ?? 0);
+      if (uKey && payAmount > 0) {
+        totalConfirmedByUser.set(
+          uKey,
+          Number(((totalConfirmedByUser.get(uKey) || 0) + payAmount).toFixed(2))
+        );
+      }
+
+      if (Array.isArray(p.allocations)) {
+        p.allocations.forEach((al: any) => {
+          const cid = cleanStr(al?.claimId || '');
+          const amt = Number(al?.amount || 0);
+          if (cid && amt > 0 && claimMapById.has(cid)) {
+            directAllocatedByClaim.set(
+              cid,
+              Number(((directAllocatedByClaim.get(cid) || 0) + amt).toFixed(2))
+            );
+          }
+        });
+      }
+    });
+
+    // Primero aplicar asignaciones directas por claimId
+    directAllocatedByClaim.forEach((allocAmt, cid) => {
+      const c = claimMapById.get(cid);
+      if (!c) return;
+      const basePaid = Number(c.amountPaid || 0);
+      const nextPaid = Math.max(basePaid, allocAmt);
+      c.amountPaid = Number(nextPaid.toFixed(2));
+      const total = Number(c.totalPrice || 0);
+      if (total > 0 && c.amountPaid >= total - 0.001) {
+        c.status = 'Pagado';
+      } else if (c.amountPaid > 0.001) {
+        c.status = 'Parcial';
+      }
+    });
+
+    // Luego distribuir cualquier excedente confirmado del usuario en sus claims pendientes
+    const claimsByUser = new Map<string, any[]>();
+    allClaims.forEach((c: any) => {
+      const uKey = resolveUserKey(c);
+      if (!uKey) return;
+      if (!claimsByUser.has(uKey)) claimsByUser.set(uKey, []);
+      claimsByUser.get(uKey)!.push(c);
+    });
+
+    totalConfirmedByUser.forEach((confirmedTotal, uKey) => {
+      const userClaims = claimsByUser.get(uKey);
+      if (!userClaims || userClaims.length === 0) return;
+
+      const currentPaidSum = userClaims.reduce(
+        (sum, c) => sum + Number(c.amountPaid || 0),
+        0
+      );
+      let remainingCredit = Number((confirmedTotal - currentPaidSum).toFixed(2));
+      if (remainingCredit <= 0.001) return;
+
+      for (const c of userClaims) {
+        if (remainingCredit <= 0.001) break;
+        const total = Number(c.totalPrice || 0);
+        const paid = Number(c.amountPaid || 0);
+        const pendingOnClaim = Math.max(0, Number((total - paid).toFixed(2)));
+        if (pendingOnClaim <= 0.001) continue;
+
+        const addAmt = Math.min(pendingOnClaim, remainingCredit);
+        c.amountPaid = Number((paid + addAmt).toFixed(2));
+        remainingCredit = Number((remainingCredit - addAmt).toFixed(2));
+
+        if (total > 0 && c.amountPaid >= total - 0.001) {
+          c.status = 'Pagado';
+        } else if (c.amountPaid > 0.001) {
+          c.status = 'Parcial';
+        }
+      }
+    });
+
     return NextResponse.json({
       gos: allGos,
       shopItems: [...newShopSnap.docs.map((d) => ({ id: d.id, ...d.data() })), ...oldShop],
-      claims: [...newClaims, ...oldClaims, ...segClaims, ...legacyProductClaims],
-      payments: [
-        ...paymentsSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
-        ...realProofs,
-      ],
+      claims: allClaims,
+      payments: allPayments,
       shipments: [
         ...newShipSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
         ...oldShipSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
