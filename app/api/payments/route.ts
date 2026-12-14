@@ -81,7 +81,8 @@ async function applyAllocationsToClaims(
   allocations: Array<{ claimId: string; stage?: PaymentStageKey; amount: number }>,
   claimIds: string[],
   fallbackAmount: number,
-  fallbackStage: PaymentStageKey
+  fallbackStage: PaymentStageKey,
+  payMeta: { userId?: string; userEmail?: string; joinerName?: string }
 ) {
   const targetIds =
     allocations.length > 0
@@ -95,6 +96,7 @@ async function applyAllocationsToClaims(
     const stageKey: PaymentStageKey = normalizeStageKey(
       specific?.stage || fallbackStage
     );
+
     const claimRef = db.collection('claims').doc(rawId);
     const claimSnap = await tx.get(claimRef);
 
@@ -106,7 +108,10 @@ async function applyAllocationsToClaims(
       const stageCap =
         targetStage.amount > 0
           ? Math.max(0, round2(targetStage.amount - targetStage.paid))
-          : Math.max(0, round2(toNum(cData.totalPrice || 0) - toNum(cData.amountPaid || 0)));
+          : Math.max(
+              0,
+              round2(toNum(cData.totalPrice || 0) - toNum(cData.amountPaid || 0))
+            );
 
       const requested = specific ? toNum(specific.amount || 0) : remainingFallback;
       const applied =
@@ -119,16 +124,14 @@ async function applyAllocationsToClaims(
       }
 
       const nextStagePaid = round2(targetStage.paid + applied);
-      const nextStageAmount =
-        targetStage.amount > 0 ? targetStage.amount : nextStagePaid;
-      const nextStageEnabled = stageKey === 'stage1' ? true : true;
+      const nextStageAmount = targetStage.amount > 0 ? targetStage.amount : nextStagePaid;
 
       stages[stageKey] = {
         ...targetStage,
-        enabled: nextStageEnabled,
+        enabled: true,
         amount: nextStageAmount,
         paid: nextStagePaid,
-        status: stageStatusFromAmounts(nextStageEnabled, nextStageAmount, nextStagePaid),
+        status: stageStatusFromAmounts(true, nextStageAmount, nextStagePaid),
       };
 
       const totalPaidAcrossStages = round2(
@@ -159,36 +162,74 @@ async function applyAllocationsToClaims(
       continue;
     }
 
-    if (rawId.startsWith('shop-')) {
-      const pedidoId = rawId.replace(/^shop-/, '');
-      const pedidoRef = db.collection('pedidos').doc(pedidoId);
-      const pedidoSnap = await tx.get(pedidoRef);
+    // Soporte para ítems de Tienda (pedidos) con o sin prefijo "shop-"
+    const pedidoId = rawId.startsWith('shop-') ? rawId.replace(/^shop-/, '') : rawId;
+    const pedidoRef = db.collection('pedidos').doc(pedidoId);
+    const pedidoSnap = await tx.get(pedidoRef);
 
-      if (pedidoSnap.exists) {
-        const pData = pedidoSnap.data()!;
-        const total = toNum(pData.totalPrice ?? pData.total ?? pData.precio ?? 0);
-        const currentPaid = toNum(pData.amountPaid ?? pData.abonado ?? 0);
-        const pending = Math.max(0, total - currentPaid);
+    if (pedidoSnap.exists) {
+      const pData = pedidoSnap.data()!;
+      const total = toNum(
+        pData.totalPrice ?? pData.total ?? pData.total_pagar ?? pData.precio ?? 0
+      );
+      const currentPaid = toNum(pData.amountPaid ?? pData.abonado ?? pData.monto_abonado ?? 0);
+      const pending = Math.max(0, round2(total - currentPaid));
 
-        const applied = specific
-          ? Math.min(toNum(specific.amount || 0), pending)
-          : Math.min(remainingFallback, pending);
+      const applied = specific
+        ? Math.min(round2(toNum(specific.amount || 0)), pending)
+        : Math.min(round2(remainingFallback), pending);
 
-        if (!specific) {
-          remainingFallback = Math.max(0, remainingFallback - applied);
-        }
+      if (!specific) {
+        remainingFallback = Math.max(0, round2(remainingFallback - applied));
+      }
 
-        const newPaid = round2(currentPaid + applied);
-        const newStatus =
-          newPaid >= total - 0.001 ? 'Pagado' : newPaid > 0 ? 'Abonado' : pData.status;
+      const newPaid = round2(currentPaid + applied);
+      const isFullyPaid = total > 0 && newPaid >= total - 0.001;
+      const newStatus = isFullyPaid ? 'Pagado' : newPaid > 0 ? 'Abonado' : pData.status;
 
-        tx.update(pedidoRef, {
+      tx.set(
+        pedidoRef,
+        {
           amountPaid: newPaid,
           abonado: newPaid,
+          monto_abonado: newPaid,
           status: newStatus,
-        });
-      }
+          estado_pago: isFullyPaid ? 'Pagado' : newPaid > 0 ? 'Abonado parcial' : pData.estado_pago,
+        },
+        { merge: true }
+      );
+      continue;
     }
+
+    // Respaldo para claims heredados en seguimiento_claims / claims_integrantes
+    const segRef = db.collection('seguimiento_claims').doc(rawId);
+    const segSnap = await tx.get(segRef);
+    const prevPaid = segSnap.exists
+      ? toNum(segSnap.data()?.monto_abonado ?? segSnap.data()?.amountPaid ?? 0)
+      : 0;
+    const applied = specific
+      ? round2(toNum(specific.amount || 0))
+      : round2(remainingFallback);
+
+    if (!specific) {
+      remainingFallback = Math.max(0, round2(remainingFallback - applied));
+    }
+
+    const nextPaid = round2(prevPaid + applied);
+    tx.set(
+      segRef,
+      {
+        claim_key: rawId,
+        user_email: payMeta.userEmail || '',
+        userId: payMeta.userId || '',
+        joinerName: payMeta.joinerName || '',
+        monto_abonado: nextPaid,
+        amountPaid: nextPaid,
+        estado_pago: nextPaid > 0 ? 'Abonado' : 'Sin pagar',
+        updatedAt: new Date().toISOString(),
+      },
+      { merge: true }
+    );
   }
 }
 
@@ -313,6 +354,7 @@ export async function POST(request: Request) {
         id: paymentRef.id,
         receiptNumber,
         userId: decoded.uid,
+        userEmail: decoded.email || userData?.email || '',
         joinerCode: userData?.joinerCode || 'JOINER',
         joinerName: userData?.name || decoded.email || 'Joiner',
         claimIds,
@@ -352,14 +394,22 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: 'Falta paymentId' }, { status: 400 });
     }
 
-    const paymentRef = db.collection('payments').doc(paymentId);
-
     await db.runTransaction(async (tx) => {
-      const paySnap = await tx.get(paymentRef);
-      if (!paySnap.exists) throw new Error('Pago no encontrado');
-      const payData = paySnap.data() as any;
+      let payRef = db.collection('payments').doc(paymentId);
+      let paySnap = await tx.get(payRef);
 
-      if (payData.status !== 'Pendiente') {
+      if (!paySnap.exists) {
+        const compRef = db.collection('comprobantes_pago').doc(paymentId);
+        const compSnap = await tx.get(compRef);
+        if (!compSnap.exists) throw new Error('Pago no encontrado');
+        payRef = compRef;
+        paySnap = compSnap;
+      }
+
+      const payData = paySnap.data() as any;
+      const currentStatus = String(payData.status || '').toLowerCase();
+
+      if (currentStatus === 'aprobado' || currentStatus === 'verificado' || currentStatus === 'rechazado') {
         throw new Error('Este comprobante ya fue procesado.');
       }
 
@@ -393,7 +443,7 @@ export async function PATCH(request: Request) {
           }
         }
 
-        tx.update(paymentRef, {
+        tx.update(payRef, {
           status: 'Rechazado',
           rejectedAt: new Date().toISOString(),
         });
@@ -404,25 +454,46 @@ export async function PATCH(request: Request) {
         return;
       }
 
+      const itemsDetalle = Array.isArray(payData.items_detalle) ? payData.items_detalle : [];
       const allocations: Array<{
         claimId: string;
         stage?: PaymentStageKey;
         amount: number;
-      }> = Array.isArray(payData.allocations) ? payData.allocations : [];
-      const claimIds: string[] = Array.isArray(payData.claimIds)
-        ? payData.claimIds.map((id: any) => String(id))
-        : [];
+      }> = Array.isArray(payData.allocations) && payData.allocations.length > 0
+        ? payData.allocations
+        : itemsDetalle
+            .map((it: any) => ({
+              claimId: String(it?.claimKey || it?.idUnico || ''),
+              stage: normalizeStageKey(it?.stage || payData.stage),
+              amount: toNum(it?.monto ?? it?.amount ?? 0),
+            }))
+            .filter((a: any) => a.claimId && a.amount > 0);
+
+      const claimIds: string[] =
+        allocations.length > 0
+          ? allocations.map((a) => String(a.claimId))
+          : Array.isArray(payData.claimIds)
+          ? payData.claimIds.map((id: any) => String(id))
+          : itemsDetalle
+              .map((it: any) => String(it?.claimKey || it?.idUnico || ''))
+              .filter(Boolean);
+
       const fallbackStage = normalizeStageKey(payData.stage);
 
       await applyAllocationsToClaims(
         tx,
         allocations,
         claimIds,
-        toNum(payData.amount || 0),
-        fallbackStage
+        toNum(payData.amount || payData.monto || 0),
+        fallbackStage,
+        {
+          userId: String(payData.userId || ''),
+          userEmail: String(payData.userEmail || payData.owner_email || payData.email || ''),
+          joinerName: String(payData.joinerName || payData.payer_name || ''),
+        }
       );
 
-      tx.update(paymentRef, {
+      tx.update(payRef, {
         status: 'Aprobado',
         approvedAt: new Date().toISOString(),
       });
