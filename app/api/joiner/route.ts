@@ -34,6 +34,11 @@ function isPaidWord(value: unknown): boolean {
   );
 }
 
+function isCancelledStatusWord(value: unknown): boolean {
+  const s = String(value || '').trim().toLowerCase();
+  return s === 'cancelado' || s === 'cancelled' || s === 'anulado';
+}
+
 function isApprovedPayment(pay: any): boolean {
   const st = String(pay?.status || pay?.estado || '').trim().toLowerCase();
   return (
@@ -50,6 +55,7 @@ function isApprovedPayment(pay: any): boolean {
 function normalizePaymentStatus(value: unknown): string {
   const status = String(value || 'Pendiente de pago').trim();
   const normalized = status.toLowerCase();
+  if (normalized === 'cancelado' || normalized === 'cancelled') return 'Cancelado';
   if (normalized === 'pagado' || normalized === 'pagado completo') return 'Pagado completo';
   if (
     normalized === 'abonado' ||
@@ -118,6 +124,8 @@ export async function GET(request: Request) {
     const knownUids = new Set<string>([targetUid].filter(Boolean));
     if (userDocData?.uid) knownUids.add(cleanStr(userDocData.uid));
 
+    let mergedUserDocData: Record<string, any> = { ...userDocData };
+
     if (email) {
       const byEmailUsers = await db
         .collection('users')
@@ -125,7 +133,8 @@ export async function GET(request: Request) {
         .get();
       byEmailUsers.docs.forEach((doc) => {
         knownUids.add(doc.id);
-        const u = doc.data();
+        const u = doc.data() || {};
+        mergedUserDocData = { ...u, ...mergedUserDocData };
         if (u?.uid) knownUids.add(cleanStr(u.uid));
         if (!joinerCode) {
           joinerCode = cleanStr(u.joinerCode || u.codigo_joiner || u.codigo);
@@ -140,7 +149,8 @@ export async function GET(request: Request) {
         .limit(1)
         .get();
       if (!byCodeUsers.empty) {
-        const u = byCodeUsers.docs[0].data();
+        const u = byCodeUsers.docs[0].data() || {};
+        mergedUserDocData = { ...u, ...mergedUserDocData };
         rawEmail = cleanStr(u.email);
         email = cleanLower(rawEmail);
         knownUids.add(byCodeUsers.docs[0].id);
@@ -150,12 +160,24 @@ export async function GET(request: Request) {
       }
     }
 
+    const walletBalance = round2(
+      Math.max(
+        0,
+        toNum(
+          mergedUserDocData?.walletBalance ??
+            mergedUserDocData?.saldo_billetera ??
+            mergedUserDocData?.wallet ??
+            mergedUserDocData?.saldoFavor ??
+            0
+        )
+      )
+    );
+
     const codeUpper = joinerCode.toUpperCase();
     const isValidSpecificCode =
       Boolean(codeUpper) && codeUpper !== 'HYU' && codeUpper !== 'HYU-000';
     const emailVariants = Array.from(new Set([email, rawEmail].filter(Boolean)));
 
-    // Verifica por UID (actual o migrado), correo o joinerCode sin descartar por UID viejo
     const belongsToTargetUser = (record: Record<string, any>): boolean => {
       const recUid = cleanStr(record.userId || record.uid);
       if (recUid && knownUids.has(recUid)) {
@@ -252,18 +274,87 @@ export async function GET(request: Request) {
       queryByEmailFields('comprobantes_pago', ['owner_email', 'user_email', 'email']),
     ]);
 
-    const goMap = new Map<string, { title: string; image: string }>();
+    const cancelledGoIds = new Set<string>();
+    const cancelledGoTitles = new Set<string>();
+
+    const registerGoCancellation = (goObj: any, docId: string) => {
+      if (
+        isCancelledStatusWord(goObj?.status) ||
+        isCancelledStatusWord(goObj?.estado) ||
+        isCancelledStatusWord(goObj?.estado_go)
+      ) {
+        if (docId) cancelledGoIds.add(cleanLower(docId));
+        if (goObj?.id !== undefined && goObj?.id !== null) {
+          cancelledGoIds.add(cleanLower(goObj.id));
+        }
+        const titleVal = cleanLower(
+          goObj?.title || goObj?.titulo || goObj?.nombre || goObj?.group_name || ''
+        );
+        if (titleVal) cancelledGoTitles.add(titleVal);
+      }
+    };
+
+    const goMap = new Map<string, { title: string; image: string; cancelled: boolean }>();
     gosSnap.docs.forEach((d) => {
-      const go = d.data();
+      const go = d.data() || {};
+      registerGoCancellation(go, String(d.id));
+      const isCanc =
+        isCancelledStatusWord(go.status) ||
+        isCancelledStatusWord(go.estado) ||
+        isCancelledStatusWord(go.estado_go);
       const entry = {
         title: cleanStr(go.title || go.titulo || go.nombre || go.group_name || 'Group Order'),
         image: cleanStr(
           go.imagen_general || go.coverImage || go.cover_image || go.image || go.image_url || ''
         ),
+        cancelled: isCanc,
       };
       goMap.set(String(d.id), entry);
       if (go.id !== undefined && go.id !== null) goMap.set(String(go.id), entry);
     });
+
+    const newGoMap = new Map<
+      string,
+      { title: string; image: string; items: any[]; cancelled: boolean }
+    >();
+    newGosSnap.docs.forEach((d) => {
+      const go = d.data() || {};
+      registerGoCancellation(go, String(d.id));
+      const isCanc =
+        isCancelledStatusWord(go.status) ||
+        isCancelledStatusWord(go.estado) ||
+        isCancelledStatusWord(go.estado_go);
+      newGoMap.set(d.id, {
+        title: cleanStr(go.title || go.titulo || 'Group Order'),
+        image: cleanStr(go.coverImage || go.cover_image || go.imagen_general || ''),
+        items: Array.isArray(go.items) ? go.items : [],
+        cancelled: isCanc,
+      });
+    });
+
+    const isItemCancelled = (item: any): boolean => {
+      if (!item) return false;
+      if (
+        isCancelledStatusWord(item.estado_confirmacion) ||
+        isCancelledStatusWord(item.status) ||
+        isCancelledStatusWord(item.estado_go)
+      ) {
+        return true;
+      }
+      const goId = cleanLower(item.goId || item.go_id || '');
+      if (goId && cancelledGoIds.has(goId)) return true;
+
+      const goTitle = cleanLower(item.goTitle || item.go_title || item.nombre_go || '');
+      if (goTitle && cancelledGoTitles.has(goTitle)) return true;
+
+      const fullTitle = cleanLower(
+        item.itemTitle || item.producto_nombre || item.title || ''
+      );
+      for (const cTitle of cancelledGoTitles) {
+        if (cTitle && fullTitle.includes(cTitle)) return true;
+      }
+      return false;
+    };
 
     const prodMap = new Map<
       string,
@@ -344,16 +435,6 @@ export async function GET(request: Request) {
       return { id: fallbackId, info: prodMap.get(fallbackId) };
     };
 
-    const newGoMap = new Map<string, { title: string; image: string; items: any[] }>();
-    newGosSnap.docs.forEach((d) => {
-      const go = d.data();
-      newGoMap.set(d.id, {
-        title: cleanStr(go.title || go.titulo || 'Group Order'),
-        image: cleanStr(go.coverImage || go.cover_image || go.imagen_general || ''),
-        items: Array.isArray(go.items) ? go.items : [],
-      });
-    });
-
     const resolveProductForItem = (itemId: string) => {
       if (!itemId) return undefined;
       if (prodMap.has(itemId)) return prodMap.get(itemId);
@@ -376,11 +457,7 @@ export async function GET(request: Request) {
       ...newClaimsEmailDocs,
     ].forEach((d: any) => {
       const data = d.data();
-      if (
-        belongsToTargetUser(data) &&
-        cleanLower(data?.estado_confirmacion) !== 'cancelado' &&
-        cleanLower(data?.status) !== 'cancelado'
-      ) {
+      if (belongsToTargetUser(data)) {
         newClaimsMap.set(d.id, { id: d.id, ...data });
       }
     });
@@ -432,9 +509,14 @@ export async function GET(request: Request) {
               ''
           );
 
+      const cancelled =
+        isItemCancelled(claim) ||
+        Boolean(newGoInfo?.cancelled) ||
+        Boolean(legacyGoInfo?.cancelled);
+
       const totalPrice = round2(toNum(claim.totalPrice ?? claim.precio_total ?? claim.total ?? 0));
       const rawSt = cleanStr(claim.status || claim.estado_pago || 'Pendiente de pago');
-      const normalizedSt = normalizePaymentStatus(rawSt);
+      const normalizedSt = cancelled ? 'Cancelado' : normalizePaymentStatus(rawSt);
       const amountPaid = isPaidWord(rawSt)
         ? totalPrice
         : round2(
@@ -456,6 +538,7 @@ export async function GET(request: Request) {
         totalPrice,
         amountPaid,
         status: normalizedSt,
+        isCancelled: cancelled,
       };
     });
 
@@ -468,21 +551,18 @@ export async function GET(request: Request) {
       ...oldPedidosEmailDocs,
     ].forEach((d: any) => {
       const data = d.data();
-      if (
-        belongsToTargetUser(data) &&
-        cleanLower(data?.estado_confirmacion) !== 'cancelado' &&
-        cleanLower(data?.status) !== 'cancelado'
-      ) {
+      if (belongsToTargetUser(data)) {
         oldPedidosMap.set(d.id, data);
       }
     });
 
     const oldClaims = Array.from(oldPedidosMap.entries()).map(([docId, p]) => {
+      const cancelled = isItemCancelled(p);
       const total = round2(
         toNum(p.total_pagar ?? p.precio_total ?? p.totalPrice ?? p.total ?? p.precio ?? 0)
       );
       const rawPaymentStatus = cleanStr(p.estado_pago || p.status || 'Pendiente de pago');
-      const estadoPago = normalizePaymentStatus(rawPaymentStatus);
+      const estadoPago = cancelled ? 'Cancelado' : normalizePaymentStatus(rawPaymentStatus);
       const paid = isPaidWord(rawPaymentStatus)
         ? total
         : round2(
@@ -504,6 +584,7 @@ export async function GET(request: Request) {
         totalPrice: total,
         amountPaid: paid,
         status: estadoPago,
+        isCancelled: cancelled,
         createdAt: cleanStr(p.fecha_pago || p.created_at || p.createdAt || '2026-11-01'),
       };
     });
@@ -513,10 +594,7 @@ export async function GET(request: Request) {
     [...segClaimsCodeSnap.docs, ...segClaimsUidSnap.docs, ...segClaimsEmailDocs].forEach(
       (d: any) => {
         const data = d.data();
-        if (
-          belongsToTargetUser(data) &&
-          cleanLower(data?.estado_confirmacion) !== 'cancelado'
-        ) {
+        if (belongsToTargetUser(data)) {
           segMap.set(d.id, data);
         }
       }
@@ -529,6 +607,11 @@ export async function GET(request: Request) {
       const resolved = resolveLegacyProduct(claimKey);
       const prodId = resolved.id;
       const prodInfo = resolved.info;
+      const resolvedGoId = cleanStr(sc.go_id || prodInfo?.goId || '');
+      const cancelled =
+        isItemCancelled(sc) ||
+        Boolean(goMap.get(resolvedGoId)?.cancelled) ||
+        Boolean(newGoMap.get(resolvedGoId)?.cancelled);
 
       const goName = cleanStr(sc.go_title || sc.go_nombre || prodInfo?.goTitle || 'Group Order');
       const memberName = cleanStr(sc.integrante || sc.slot || '');
@@ -545,7 +628,7 @@ export async function GET(request: Request) {
         toNum(sc.precio_total || unitPrice * quantity || sc.monto_abonado || 0)
       );
       const rawPaymentStatus = cleanStr(sc.estado_pago || 'Sin pagar');
-      const st = normalizePaymentStatus(rawPaymentStatus);
+      const st = cancelled ? 'Cancelado' : normalizePaymentStatus(rawPaymentStatus);
       const paid = isPaidWord(rawPaymentStatus)
         ? total
         : round2(Math.min(total, toNum(sc.monto_abonado ?? sc.amountPaid ?? 0)));
@@ -556,7 +639,7 @@ export async function GET(request: Request) {
         joinerCode: cleanStr(sc.codigo_joiner || codeUpper || email),
         joinerName: cleanStr(sc.nombre_joiner || userDocData?.name || email),
         source: 'go' as const,
-        goId: cleanStr(sc.go_id || prodInfo?.goId || '') || undefined,
+        goId: resolvedGoId || undefined,
         goTitle: goName,
         itemId: prodId,
         itemTitle: fullTitle,
@@ -566,6 +649,7 @@ export async function GET(request: Request) {
         totalPrice: total,
         amountPaid: paid,
         status: st,
+        isCancelled: cancelled,
         createdAt: cleanStr(sc.created_at || '2026-11-19'),
       };
     });
@@ -578,6 +662,7 @@ export async function GET(request: Request) {
         const prodId = String(p.id ?? d.id);
         const goId = cleanStr(p.go_id || '');
         const goInfo = goMap.get(goId);
+        if (goInfo?.cancelled) return;
         const goName = cleanStr(goInfo?.title || 'Group Order');
         const itemName = cleanStr(p.nombre_producto || p.title || 'Artículo GO');
         const unitPrice = toNum(p.precio || p.price || 0);
@@ -635,6 +720,7 @@ export async function GET(request: Request) {
             totalPrice: round2(unitPrice * qty),
             amountPaid: 0,
             status: 'Pendiente de pago',
+            isCancelled: false,
             createdAt: cleanStr(p.created_at || '2026-11-19'),
           });
         });
@@ -661,6 +747,7 @@ export async function GET(request: Request) {
       if (!existing) {
         dedupedClaimsMap.set(dedupKey, c);
       } else {
+        const mergedCancelled = Boolean(existing.isCancelled || c.isCancelled);
         const mergedImage = cleanStr(c.itemImage || existing.itemImage || '');
         const mergedPaid = round2(
           Math.max(toNum(existing.amountPaid || 0), toNum(c.amountPaid || 0))
@@ -675,17 +762,19 @@ export async function GET(request: Request) {
           itemImage: mergedImage,
           totalPrice: mergedTotal,
           amountPaid: mergedPaid,
-          status:
-            mergedTotal > 0 && mergedPaid >= mergedTotal - 0.001
-              ? 'Pagado completo'
-              : mergedPaid > 0
-              ? 'Pagado parcial'
-              : existing.status || c.status,
+          isCancelled: mergedCancelled,
+          status: mergedCancelled
+            ? 'Cancelado'
+            : mergedTotal > 0 && mergedPaid >= mergedTotal - 0.001
+            ? 'Pagado completo'
+            : mergedPaid > 0
+            ? 'Pagado parcial'
+            : existing.status || c.status,
         });
       }
     });
 
-    const claims = Array.from(dedupedClaimsMap.values());
+    const allDedupedClaims = Array.from(dedupedClaimsMap.values());
 
     // Unir comprobantes de `payments` y `comprobantes_pago` sin perder ninguno
     const paymentsMap = new Map<string, any>();
@@ -724,9 +813,9 @@ export async function GET(request: Request) {
 
     const payments = Array.from(paymentsMap.values());
 
-    // 1. Aplicar primero asignaciones específicas (allocations / items_detalle) de comprobantes APROBADOS
+    // 1. Aplicar asignaciones específicas (allocations / items_detalle) de comprobantes APROBADOS
     const claimByNormId = new Map<string, any>();
-    claims.forEach((c: any) => {
+    allDedupedClaims.forEach((c: any) => {
       const fullNorm = cleanLower(c.id);
       const strippedNorm = fullNorm.replace(/^shop-/, '');
       if (fullNorm) claimByNormId.set(fullNorm, c);
@@ -734,12 +823,9 @@ export async function GET(request: Request) {
     });
 
     const directAllocatedByClaim = new Map<string, number>();
-    let totalApprovedSum = 0;
 
     payments.forEach((pay: any) => {
       if (!isApprovedPayment(pay)) return;
-      const payAmt = round2(toNum(pay.amount ?? pay.monto ?? pay.total ?? pay.amountPaid ?? 0));
-      totalApprovedSum = round2(totalApprovedSum + payAmt);
 
       const allocs =
         Array.isArray(pay.allocations) && pay.allocations.length > 0
@@ -756,7 +842,7 @@ export async function GET(request: Request) {
         const normCid = rawCid.replace(/^shop-/, '');
         const amt = round2(toNum(al?.amount || 0));
         const targetClaim = claimByNormId.get(rawCid) || claimByNormId.get(normCid);
-        if (targetClaim && amt > 0) {
+        if (targetClaim && amt > 0 && !targetClaim.isCancelled) {
           const key = cleanLower(targetClaim.id);
           directAllocatedByClaim.set(
             key,
@@ -768,7 +854,7 @@ export async function GET(request: Request) {
 
     directAllocatedByClaim.forEach((allocAmt, key) => {
       const c = claimByNormId.get(key);
-      if (!c) return;
+      if (!c || c.isCancelled) return;
       const total = round2(toNum(c.totalPrice || 0));
       const nextPaid = round2(Math.min(total, Math.max(toNum(c.amountPaid || 0), allocAmt)));
       c.amountPaid = nextPaid;
@@ -780,32 +866,17 @@ export async function GET(request: Request) {
           : c.status;
     });
 
-    // 2. Repartir cualquier saldo aprobado restante sobre ítems pendientes (GOs y Tienda)
-    const currentPaidSum = round2(
-      claims.reduce((sum: number, c: any) => sum + toNum(c.amountPaid || 0), 0)
-    );
-    const totalPriceSum = round2(
-      claims.reduce((sum: number, c: any) => sum + toNum(c.totalPrice || 0), 0)
-    );
+    const cancelledClaims = allDedupedClaims.filter((c: any) => Boolean(c.isCancelled));
+    const claims = allDedupedClaims.filter((c: any) => !c.isCancelled);
 
-    if (totalApprovedSum > currentPaidSum + 0.001 && totalPriceSum > 0) {
-      let remainingCredit = round2(totalApprovedSum - currentPaidSum);
-      for (const c of claims) {
-        if (remainingCredit <= 0.001) break;
-        const total = round2(toNum(c.totalPrice || 0));
-        const paid = round2(toNum(c.amountPaid || 0));
-        const pending = Math.max(0, round2(total - paid));
-        if (pending > 0.001) {
-          const applyNow = round2(Math.min(pending, remainingCredit));
-          const nextPaid = round2(paid + applyNow);
-          c.amountPaid = nextPaid;
-          remainingCredit = round2(remainingCredit - applyNow);
-          c.status = nextPaid >= total - 0.001 ? 'Pagado completo' : 'Pagado parcial';
-        }
-      }
-    }
+    let profile: JoinerProfile | null = snap.exists
+      ? ({
+          ...(snap.data() as JoinerProfile),
+          walletBalance,
+          saldo_billetera: walletBalance,
+        } as any)
+      : null;
 
-    let profile: JoinerProfile | null = snap.exists ? (snap.data() as JoinerProfile) : null;
     if (!profile && email) {
       const oldProfSnap = await db
         .collection('perfiles_joiners')
@@ -823,13 +894,24 @@ export async function GET(request: Request) {
           role: 'joiner',
           totalSpent: 0,
           lateFees: 0,
+          walletBalance,
+          saldo_billetera: walletBalance,
           wishlist: [],
           createdAt: new Date().toISOString(),
-        };
+        } as any;
       }
     }
 
-    return NextResponse.json({ profile, claims, payments }, { status: 200 });
+    return NextResponse.json(
+      {
+        profile,
+        walletBalance,
+        claims,
+        cancelledClaims,
+        payments,
+      },
+      { status: 200 }
+    );
   } catch (err: any) {
     const status = err?.message === 'UNAUTHORIZED' ? 401 : 500;
     return NextResponse.json({ error: err?.message || 'Error interno' }, { status });
