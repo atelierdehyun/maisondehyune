@@ -25,7 +25,25 @@ function isPaidWord(value: unknown): boolean {
     s === 'pagado' ||
     s === 'pagado completo' ||
     s === 'aprobado' ||
-    s === 'confirmado'
+    s === 'approved' ||
+    s === 'verificado' ||
+    s === 'verified' ||
+    s === 'confirmado' ||
+    s === 'confirmed' ||
+    s === 'paid'
+  );
+}
+
+function isApprovedPayment(pay: any): boolean {
+  const st = String(pay?.status || pay?.estado || '').trim().toLowerCase();
+  return (
+    st.includes('verific') ||
+    st === 'aprobado' ||
+    st === 'approved' ||
+    st === 'confirmado' ||
+    st === 'confirmed' ||
+    st === 'pagado' ||
+    st === 'paid'
   );
 }
 
@@ -55,6 +73,10 @@ function cleanLower(v: unknown): string {
 function toNum(v: unknown): number {
   const n = Number(v);
   return Number.isFinite(n) ? n : 0;
+}
+
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
 }
 
 export async function GET(request: Request) {
@@ -93,18 +115,22 @@ export async function GET(request: Request) {
       userDocData?.joinerCode || userDocData?.codigo_joiner || userDocData?.codigo
     );
 
-    if ((!email || !joinerCode) && email) {
+    const knownUids = new Set<string>([targetUid].filter(Boolean));
+    if (userDocData?.uid) knownUids.add(cleanStr(userDocData.uid));
+
+    if (email) {
       const byEmailUsers = await db
         .collection('users')
         .where('email', '==', email)
-        .limit(1)
         .get();
-      if (!byEmailUsers.empty) {
-        const u = byEmailUsers.docs[0].data();
+      byEmailUsers.docs.forEach((doc) => {
+        knownUids.add(doc.id);
+        const u = doc.data();
+        if (u?.uid) knownUids.add(cleanStr(u.uid));
         if (!joinerCode) {
           joinerCode = cleanStr(u.joinerCode || u.codigo_joiner || u.codigo);
         }
-      }
+      });
     }
 
     if (!email && joinerCode) {
@@ -117,6 +143,7 @@ export async function GET(request: Request) {
         const u = byCodeUsers.docs[0].data();
         rawEmail = cleanStr(u.email);
         email = cleanLower(rawEmail);
+        knownUids.add(byCodeUsers.docs[0].id);
         if (!targetUid || targetUid === decoded.uid) {
           targetUid = byCodeUsers.docs[0].id;
         }
@@ -128,27 +155,31 @@ export async function GET(request: Request) {
       Boolean(codeUpper) && codeUpper !== 'HYU' && codeUpper !== 'HYU-000';
     const emailVariants = Array.from(new Set([email, rawEmail].filter(Boolean)));
 
+    // Verifica por UID (actual o migrado), correo o joinerCode sin descartar por UID viejo
     const belongsToTargetUser = (record: Record<string, any>): boolean => {
       const recUid = cleanStr(record.userId || record.uid);
+      if (recUid && knownUids.has(recUid)) {
+        return true;
+      }
+
       const recEmails = [
         cleanLower(record.email),
         cleanLower(record.userEmail),
         cleanLower(record.user_email),
         cleanLower(record.correo_joiner),
+        cleanLower(record.owner_email),
       ].filter(Boolean);
+      if (email && recEmails.includes(email)) {
+        return true;
+      }
 
-      if (recUid && targetUid) {
-        return recUid === targetUid;
-      }
-      if (recEmails.length > 0 && email) {
-        return recEmails.includes(email);
-      }
       const recCode = cleanStr(
         record.joinerCode || record.codigo_joiner || record.codigo
       ).toUpperCase();
-      if (isValidSpecificCode && recCode) {
-        return recCode === codeUpper;
+      if (isValidSpecificCode && recCode && recCode === codeUpper) {
+        return true;
       }
+
       return false;
     };
 
@@ -401,14 +432,16 @@ export async function GET(request: Request) {
               ''
           );
 
-      const totalPrice = toNum(claim.totalPrice ?? claim.precio_total ?? claim.total ?? 0);
+      const totalPrice = round2(toNum(claim.totalPrice ?? claim.precio_total ?? claim.total ?? 0));
       const rawSt = cleanStr(claim.status || claim.estado_pago || 'Pendiente de pago');
       const normalizedSt = normalizePaymentStatus(rawSt);
       const amountPaid = isPaidWord(rawSt)
         ? totalPrice
-        : Math.min(
-            totalPrice,
-            toNum(claim.amountPaid ?? claim.monto_abonado ?? claim.abonado ?? 0)
+        : round2(
+            Math.min(
+              totalPrice,
+              toNum(claim.amountPaid ?? claim.monto_abonado ?? claim.abonado ?? 0)
+            )
           );
 
       return {
@@ -445,12 +478,16 @@ export async function GET(request: Request) {
     });
 
     const oldClaims = Array.from(oldPedidosMap.entries()).map(([docId, p]) => {
-      const total = toNum(p.total_pagar ?? p.precio_total ?? p.totalPrice ?? 0);
+      const total = round2(
+        toNum(p.total_pagar ?? p.precio_total ?? p.totalPrice ?? p.total ?? p.precio ?? 0)
+      );
       const rawPaymentStatus = cleanStr(p.estado_pago || p.status || 'Pendiente de pago');
       const estadoPago = normalizePaymentStatus(rawPaymentStatus);
       const paid = isPaidWord(rawPaymentStatus)
         ? total
-        : Math.min(total, toNum(p.monto_abonado ?? p.abonado ?? p.amountPaid ?? 0));
+        : round2(
+            Math.min(total, toNum(p.monto_abonado ?? p.abonado ?? p.amountPaid ?? 0))
+          );
 
       return {
         id: `shop-${docId}`,
@@ -504,12 +541,14 @@ export async function GET(request: Request) {
         memberClaims && typeof memberClaims === 'object' ? toNum(memberClaims[email] || 0) : 0;
       const quantity = Math.max(1, toNum(sc.cantidad || ownQuantity || 1));
       const unitPrice = toNum(sc.precio_unitario || prodInfo?.price || 0);
-      const total = toNum(sc.precio_total || unitPrice * quantity || sc.monto_abonado || 0);
+      const total = round2(
+        toNum(sc.precio_total || unitPrice * quantity || sc.monto_abonado || 0)
+      );
       const rawPaymentStatus = cleanStr(sc.estado_pago || 'Sin pagar');
       const st = normalizePaymentStatus(rawPaymentStatus);
       const paid = isPaidWord(rawPaymentStatus)
         ? total
-        : Math.min(total, toNum(sc.monto_abonado || 0));
+        : round2(Math.min(total, toNum(sc.monto_abonado ?? sc.amountPaid ?? 0)));
 
       return {
         id: claimKey,
@@ -531,7 +570,7 @@ export async function GET(request: Request) {
       };
     });
 
-    // 4. Respaldo directo desde `productos.claims_integrantes` (ej. álbumes/ítems de GO sin fila en seguimiento_claims)
+    // 4. Respaldo directo desde `productos.claims_integrantes`
     const directProductClaims: any[] = [];
     if (email || isValidSpecificCode) {
       prodSnap.docs.forEach((d) => {
@@ -564,11 +603,18 @@ export async function GET(request: Request) {
           if (qty <= 0) return;
 
           const claimKey = `${prodId}-${slot}`;
-          if (existingSegKeys.has(cleanLower(claimKey))) return;
+          const claimKeyWithEmail = email ? `${prodId}-${slot}-${email}` : claimKey;
+          if (
+            existingSegKeys.has(cleanLower(claimKey)) ||
+            existingSegKeys.has(cleanLower(claimKeyWithEmail))
+          ) {
+            return;
+          }
 
           const alreadyInNewClaims = newClaims.some(
             (nc) =>
               cleanLower(nc.id) === cleanLower(claimKey) ||
+              cleanLower(nc.id) === cleanLower(claimKeyWithEmail) ||
               (cleanStr(nc.itemId) === prodId && cleanLower(nc.member) === cleanLower(slot))
           );
           if (alreadyInNewClaims) return;
@@ -586,7 +632,7 @@ export async function GET(request: Request) {
             member: slot,
             itemImage: itemImg,
             quantity: qty,
-            totalPrice: unitPrice * qty,
+            totalPrice: round2(unitPrice * qty),
             amountPaid: 0,
             status: 'Pendiente de pago',
             createdAt: cleanStr(p.created_at || '2026-11-19'),
@@ -595,59 +641,7 @@ export async function GET(request: Request) {
       });
     }
 
-    const paymentsMap = new Map<string, any>();
-    [...paymentsByUidSnap.docs, ...paymentsByCodeSnap.docs, ...paymentsEmailDocs].forEach(
-      (d: any) => {
-        const data = d.data();
-        if (belongsToTargetUser(data)) {
-          paymentsMap.set(d.id, { id: d.id, ...data });
-        }
-      }
-    );
-    const payments = Array.from(paymentsMap.values());
-
-    const approvedPaymentsTotal = payments
-      .filter((pay: any) => {
-        const st = cleanLower(pay.status || pay.estado || '');
-        return (
-          st.includes('verific') ||
-          st === 'aprobado' ||
-          st === 'approved' ||
-          st === 'confirmado'
-        );
-      })
-      .reduce(
-        (sum: number, pay: any) =>
-          sum + toNum(pay.amount ?? pay.monto ?? pay.total ?? pay.amountPaid ?? 0),
-        0
-      );
-
-    const extraCompsMap = new Map<string, any>();
-    [...compsByCodeSnap.docs, ...compsEmailDocs].forEach((d: any) => {
-      const data = d.data();
-      if (belongsToTargetUser(data)) {
-        extraCompsMap.set(d.id, { id: d.id, ...data });
-      }
-    });
-
-    const extraApprovedTotal = Array.from(extraCompsMap.values())
-      .filter((c: any) => {
-        const st = cleanLower(c.status || c.estado || '');
-        return (
-          st.includes('verific') ||
-          st === 'aprobado' ||
-          st === 'approved' ||
-          st === 'confirmado'
-        );
-      })
-      .reduce(
-        (sum: number, c: any) =>
-          sum + toNum(c.amount ?? c.monto ?? c.total ?? c.amountPaid ?? 0),
-        0
-      );
-
-    const totalApprovedCredit = Math.max(approvedPaymentsTotal, extraApprovedTotal);
-
+    // Deduplicación de ítems evitando duplicar pedidos de tienda entre `claims` y `pedidos`
     const rawCombinedClaims = [
       ...newClaims,
       ...oldClaims,
@@ -656,7 +650,7 @@ export async function GET(request: Request) {
     ];
     const dedupedClaimsMap = new Map<string, any>();
     rawCombinedClaims.forEach((c: any) => {
-      const rawId = cleanLower(c.id || '');
+      const rawId = cleanLower(c.id || '').replace(/^shop-/, '');
       const dedupKey =
         rawId ||
         `${cleanStr(c.source || 'go').toLowerCase()}__${cleanLower(c.itemId)}__${cleanLower(
@@ -668,32 +662,144 @@ export async function GET(request: Request) {
         dedupedClaimsMap.set(dedupKey, c);
       } else {
         const mergedImage = cleanStr(c.itemImage || existing.itemImage || '');
-        const mergedPaid = Math.max(toNum(existing.amountPaid || 0), toNum(c.amountPaid || 0));
+        const mergedPaid = round2(
+          Math.max(toNum(existing.amountPaid || 0), toNum(c.amountPaid || 0))
+        );
+        const mergedTotal = round2(
+          Math.max(toNum(existing.totalPrice || 0), toNum(c.totalPrice || 0))
+        );
         dedupedClaimsMap.set(dedupKey, {
           ...existing,
           ...c,
+          id: existing.id || c.id,
           itemImage: mergedImage,
+          totalPrice: mergedTotal,
           amountPaid: mergedPaid,
+          status:
+            mergedTotal > 0 && mergedPaid >= mergedTotal - 0.001
+              ? 'Pagado completo'
+              : mergedPaid > 0
+              ? 'Pagado parcial'
+              : existing.status || c.status,
         });
       }
     });
 
     const claims = Array.from(dedupedClaimsMap.values());
-    const currentPaidSum = claims.reduce((sum: number, c: any) => sum + toNum(c.amountPaid || 0), 0);
-    const totalPriceSum = claims.reduce((sum: number, c: any) => sum + toNum(c.totalPrice || 0), 0);
 
-    if (totalApprovedCredit > currentPaidSum && totalPriceSum > 0) {
-      let remainingCredit = totalApprovedCredit - currentPaidSum;
+    // Unir comprobantes de `payments` y `comprobantes_pago` sin perder ninguno
+    const paymentsMap = new Map<string, any>();
+    [...paymentsByUidSnap.docs, ...paymentsByCodeSnap.docs, ...paymentsEmailDocs].forEach(
+      (d: any) => {
+        const data = d.data();
+        if (belongsToTargetUser(data)) {
+          paymentsMap.set(`pay_${d.id}`, { id: d.id, sourceCollection: 'payments', ...data });
+        }
+      }
+    );
+
+    const seenReceipts = new Set<string>();
+    paymentsMap.forEach((p) => {
+      const recNum = cleanLower(p.receiptNumber || p.reference || '');
+      if (recNum) seenReceipts.add(recNum);
+    });
+
+    [...compsByCodeSnap.docs, ...compsEmailDocs].forEach((d: any) => {
+      const data = d.data();
+      if (!belongsToTargetUser(data)) return;
+      const recNum = cleanLower(data.reference || data.receiptNumber || '');
+      if (recNum && seenReceipts.has(recNum)) return;
+      if (recNum) seenReceipts.add(recNum);
+      paymentsMap.set(`comp_${d.id}`, {
+        id: d.id,
+        sourceCollection: 'comprobantes_pago',
+        receiptNumber: cleanStr(data.reference || d.id.slice(0, 8).toUpperCase()),
+        amount: toNum(data.amount || 0),
+        status: cleanStr(data.status || 'Pendiente'),
+        items_detalle: Array.isArray(data.items_detalle) ? data.items_detalle : [],
+        createdAt: cleanStr(data.created_at || data.payment_date || new Date().toISOString()),
+        ...data,
+      });
+    });
+
+    const payments = Array.from(paymentsMap.values());
+
+    // 1. Aplicar primero asignaciones específicas (allocations / items_detalle) de comprobantes APROBADOS
+    const claimByNormId = new Map<string, any>();
+    claims.forEach((c: any) => {
+      const fullNorm = cleanLower(c.id);
+      const strippedNorm = fullNorm.replace(/^shop-/, '');
+      if (fullNorm) claimByNormId.set(fullNorm, c);
+      if (strippedNorm) claimByNormId.set(strippedNorm, c);
+    });
+
+    const directAllocatedByClaim = new Map<string, number>();
+    let totalApprovedSum = 0;
+
+    payments.forEach((pay: any) => {
+      if (!isApprovedPayment(pay)) return;
+      const payAmt = round2(toNum(pay.amount ?? pay.monto ?? pay.total ?? pay.amountPaid ?? 0));
+      totalApprovedSum = round2(totalApprovedSum + payAmt);
+
+      const allocs =
+        Array.isArray(pay.allocations) && pay.allocations.length > 0
+          ? pay.allocations
+          : Array.isArray(pay.items_detalle)
+          ? pay.items_detalle.map((it: any) => ({
+              claimId: String(it?.claimKey || it?.idUnico || ''),
+              amount: toNum(it?.monto ?? it?.amount ?? 0),
+            }))
+          : [];
+
+      allocs.forEach((al: any) => {
+        const rawCid = cleanLower(al?.claimId || '');
+        const normCid = rawCid.replace(/^shop-/, '');
+        const amt = round2(toNum(al?.amount || 0));
+        const targetClaim = claimByNormId.get(rawCid) || claimByNormId.get(normCid);
+        if (targetClaim && amt > 0) {
+          const key = cleanLower(targetClaim.id);
+          directAllocatedByClaim.set(
+            key,
+            round2((directAllocatedByClaim.get(key) || 0) + amt)
+          );
+        }
+      });
+    });
+
+    directAllocatedByClaim.forEach((allocAmt, key) => {
+      const c = claimByNormId.get(key);
+      if (!c) return;
+      const total = round2(toNum(c.totalPrice || 0));
+      const nextPaid = round2(Math.min(total, Math.max(toNum(c.amountPaid || 0), allocAmt)));
+      c.amountPaid = nextPaid;
+      c.status =
+        total > 0 && nextPaid >= total - 0.001
+          ? 'Pagado completo'
+          : nextPaid > 0
+          ? 'Pagado parcial'
+          : c.status;
+    });
+
+    // 2. Repartir cualquier saldo aprobado restante sobre ítems pendientes (GOs y Tienda)
+    const currentPaidSum = round2(
+      claims.reduce((sum: number, c: any) => sum + toNum(c.amountPaid || 0), 0)
+    );
+    const totalPriceSum = round2(
+      claims.reduce((sum: number, c: any) => sum + toNum(c.totalPrice || 0), 0)
+    );
+
+    if (totalApprovedSum > currentPaidSum + 0.001 && totalPriceSum > 0) {
+      let remainingCredit = round2(totalApprovedSum - currentPaidSum);
       for (const c of claims) {
-        if (remainingCredit <= 0) break;
-        const total = toNum(c.totalPrice || 0);
-        const paid = toNum(c.amountPaid || 0);
-        const pending = Math.max(0, total - paid);
-        if (pending > 0) {
-          const applyNow = Math.min(pending, remainingCredit);
-          const nextPaid = paid + applyNow;
+        if (remainingCredit <= 0.001) break;
+        const total = round2(toNum(c.totalPrice || 0));
+        const paid = round2(toNum(c.amountPaid || 0));
+        const pending = Math.max(0, round2(total - paid));
+        if (pending > 0.001) {
+          const applyNow = round2(Math.min(pending, remainingCredit));
+          const nextPaid = round2(paid + applyNow);
           c.amountPaid = nextPaid;
-          remainingCredit -= applyNow;
+          remainingCredit = round2(remainingCredit - applyNow);
           c.status = nextPaid >= total - 0.001 ? 'Pagado completo' : 'Pagado parcial';
         }
       }
