@@ -32,6 +32,7 @@ import {
   ArrowRightLeft,
   RotateCcw,
   Trash2,
+  Ban,
 } from "lucide-react";
 
 interface Props {
@@ -98,6 +99,14 @@ function getClaimSource(c: any): "go" | "shop" {
   if (raw === "shop" || raw === "tienda") return "shop";
   if (raw === "go" || raw === "group_order" || raw === "group order") return "go";
   return c?.goId || c?.go_id ? "go" : "shop";
+}
+
+function isGoStatusCancelled(g: any): boolean {
+  if (!g) return false;
+  const st = safeStr(g?.status || g?.estado || g?.estado_go || "")
+    .trim()
+    .toLowerCase();
+  return st === "cancelado" || st === "cancelled" || st === "anulado";
 }
 
 function findBestGoByPrices(prices: number[], allGos: any[]): any | null {
@@ -334,7 +343,7 @@ export default function AdminJoinerCRM({
   const [filterDebt, setFilterDebt] = useState<"all" | "debt" | "clear">("all");
 
   const [profileTab, setProfileTab] = useState<
-    "resumen" | "gos" | "tienda" | "finanzas" | "pagos" | "envios"
+    "resumen" | "gos" | "cancelados" | "tienda" | "finanzas" | "pagos" | "envios"
   >("gos");
   const [statusPill, setStatusPill] = useState<
     "all" | "pending" | "partial" | "paid"
@@ -347,10 +356,13 @@ export default function AdminJoinerCRM({
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
 
   const [paidOverrides, setPaidOverrides] = useState<Record<string, number>>({});
+  const [walletOverrides, setWalletOverrides] = useState<Record<string, number>>({});
   const [deletedClaimIds, setDeletedClaimIds] = useState<Record<string, boolean>>({});
   const [savingPaymentAction, setSavingPaymentAction] = useState<string | null>(null);
   const [transferSourceClaim, setTransferSourceClaim] = useState<any | null>(null);
   const [transferTargetId, setTransferTargetId] = useState<string>("");
+  const [applyingWallet, setApplyingWallet] = useState<boolean>(false);
+  const [walletTargetId, setWalletTargetId] = useState<string>("");
   const [actionMessage, setActionMessage] = useState<string>("");
 
   const [editingClaimObj, setEditingClaimObj] = useState<any | null>(null);
@@ -383,6 +395,39 @@ export default function AdminJoinerCRM({
       : Array.isArray(fetchedGos)
       ? fetchedGos
       : [];
+
+  const isClaimCancelled = (c: any): boolean => {
+    if (!c) return false;
+    const claimSt = safeStr(
+      c.status || c.estado_confirmacion || c.estado_go || ""
+    )
+      .trim()
+      .toLowerCase();
+    if (
+      claimSt === "cancelado" ||
+      claimSt === "cancelled" ||
+      claimSt === "anulado"
+    ) {
+      return true;
+    }
+
+    if (getClaimSource(c) !== "go") return false;
+
+    const claimGoId = safeStr(c.goId || c.go_id || "").trim();
+    if (claimGoId) {
+      const matchedById = allGos.find(
+        (g: any) => safeStr(g?.id || g?.goId || "").trim() === claimGoId
+      );
+      if (matchedById) return isGoStatusCancelled(matchedById);
+    }
+
+    const parsed = parseClaimDetails(c, allGos);
+    if (parsed.resolvedGo) {
+      return isGoStatusCancelled(parsed.resolvedGo);
+    }
+
+    return false;
+  };
 
   const getTargetCollections = (claim: any): string[] => {
     const src = getClaimSource(claim);
@@ -531,6 +576,7 @@ export default function AdminJoinerCRM({
   };
 
   const enrichedUsers = safeUsers.filter(Boolean).map((u) => {
+    const uidStr = safeStr(u.uid).trim();
     const matchedPayments = safePayments.filter((p) =>
       paymentBelongsToUser(p, u)
     );
@@ -548,42 +594,47 @@ export default function AdminJoinerCRM({
         0
       );
 
-    const rawUserClaims = safeClaims
-      .filter((c) => {
-        if (!c || !claimBelongsToUser(c, u)) return false;
-        const cid = safeStr((c as any).id).trim();
-        if (cid && deletedClaimIds[cid]) return false;
-        const st = safeStr((c as any).status || (c as any).estado_confirmacion)
-          .trim()
-          .toLowerCase();
-        return st !== "cancelado" && st !== "cancelled";
-      })
-      .map((c: any) => {
-        const cid = safeStr(c.id);
-        const total = safeNum(c.totalPrice ?? c.total_pagar ?? c.precio_total);
-        const rawPaid =
-          cid && paidOverrides[cid] !== undefined
-            ? paidOverrides[cid]
-            : safeNum(c.amountPaid ?? c.monto_abonado ?? c.abonado);
-        const stPago = safeStr(c.status || c.estado_pago)
-          .trim()
-          .toLowerCase();
-        const paid =
-          cid && paidOverrides[cid] !== undefined
-            ? Math.max(0, round2(rawPaid))
-            : stPago === "pagado"
-            ? Math.max(total, rawPaid)
-            : Math.min(total, rawPaid);
-        return {
-          ...c,
-          source: getClaimSource(c),
-          totalPrice: total,
-          amountPaid: paid,
-        };
-      });
+    const normalizeClaimItem = (c: any) => {
+      const cid = safeStr(c.id);
+      const total = safeNum(c.totalPrice ?? c.total_pagar ?? c.precio_total);
+      const rawPaid =
+        cid && paidOverrides[cid] !== undefined
+          ? paidOverrides[cid]
+          : safeNum(c.amountPaid ?? c.monto_abonado ?? c.abonado);
+      const stPago = safeStr(c.status || c.estado_pago)
+        .trim()
+        .toLowerCase();
+      const paid =
+        cid && paidOverrides[cid] !== undefined
+          ? Math.max(0, round2(rawPaid))
+          : stPago === "pagado"
+          ? Math.max(total, rawPaid)
+          : Math.min(total, rawPaid);
+      return {
+        ...c,
+        source: getClaimSource(c),
+        totalPrice: total,
+        amountPaid: paid,
+      };
+    };
 
-    const goClaims = rawUserClaims.filter((c) => c.source === "go");
-    const shopClaims = rawUserClaims.filter((c) => c.source === "shop");
+    const userVisibleClaims = safeClaims.filter((c) => {
+      if (!c || !claimBelongsToUser(c, u)) return false;
+      const cid = safeStr((c as any).id).trim();
+      if (cid && deletedClaimIds[cid]) return false;
+      return true;
+    });
+
+    const cancelledGoClaims = userVisibleClaims
+      .filter((c) => isClaimCancelled(c))
+      .map(normalizeClaimItem);
+
+    const activeUserClaims = userVisibleClaims
+      .filter((c) => !isClaimCancelled(c))
+      .map(normalizeClaimItem);
+
+    const goClaims = activeUserClaims.filter((c) => c.source === "go");
+    const shopClaims = activeUserClaims.filter((c) => c.source === "shop");
 
     const pendingGo = goClaims.reduce(
       (acc, c) =>
@@ -595,33 +646,53 @@ export default function AdminJoinerCRM({
         acc + Math.max(0, safeNum(c.totalPrice) - safeNum(c.amountPaid)),
       0
     );
-    const claimsPaidSum = rawUserClaims.reduce(
+
+    const walletBalance =
+      uidStr && walletOverrides[uidStr] !== undefined
+        ? Math.max(0, round2(walletOverrides[uidStr]))
+        : Math.max(
+            0,
+            round2(
+              safeNum(
+                (u as any).walletBalance ??
+                  (u as any).saldo_billetera ??
+                  (u as any).wallet ??
+                  (u as any).saldoFavor
+              )
+            )
+          );
+
+    const claimsPaidSum = activeUserClaims.reduce(
       (acc, c) => acc + safeNum(c.amountPaid),
       0
     );
-    const hasManualOverride = rawUserClaims.some(
+    const hasManualOverride = userVisibleClaims.some(
       (c: any) => paidOverrides[safeStr(c.id)] !== undefined
     );
     const totalPaid =
-      claimsPaidSum > 0 || hasManualOverride
+      (claimsPaidSum > 0 || hasManualOverride
         ? claimsPaidSum
-        : approvedPaymentsSum;
+        : approvedPaymentsSum) + walletBalance;
     const lateFees = safeNum((u as any).lateFees);
     const totalCharges =
-      rawUserClaims.reduce((acc, c) => acc + safeNum(c.totalPrice), 0) +
+      activeUserClaims.reduce((acc, c) => acc + safeNum(c.totalPrice), 0) +
       lateFees;
-    const totalDebt = pendingGo + pendingShop + lateFees;
+    const grossDebt = pendingGo + pendingShop + lateFees;
+    const totalDebt = Math.max(0, round2(grossDebt - walletBalance));
 
     return {
       ...u,
       lateFees,
-      userClaims: rawUserClaims,
+      walletBalance,
+      userClaims: activeUserClaims,
       goClaims,
+      cancelledGoClaims,
       shopClaims,
       pendingGo,
       pendingShop,
       totalPaid,
       totalCharges,
+      grossDebt,
       totalDebt,
     };
   });
@@ -664,28 +735,44 @@ export default function AdminJoinerCRM({
         .filter((p: number) => p > 0)
     : [];
 
+  const updateUserWallet = async (uid: string, nextBalance: number) => {
+    const cleanUid = safeStr(uid).trim();
+    if (!cleanUid) throw new Error("Usuario sin UID");
+    const safeBal = Math.max(0, round2(nextBalance));
+    setWalletOverrides((prev) => ({ ...prev, [cleanUid]: safeBal }));
+    await updateDoc(doc(firebaseDb, "users", cleanUid), {
+      walletBalance: safeBal,
+      saldo_billetera: safeBal,
+    });
+  };
+
   const persistClaimPaid = async (
     claimOrId: any,
     newPaid: number,
-    totalPrice: number
+    totalPrice: number,
+    keepCancelledStatus = false
   ) => {
     const claimObj =
       typeof claimOrId === "string"
-        ? (activeUser?.userClaims || []).find(
-            (c: any) => safeStr(c.id).trim() === claimOrId.trim()
-          ) || { id: claimOrId }
+        ? [
+            ...(activeUser?.userClaims || []),
+            ...(activeUser?.cancelledGoClaims || []),
+          ].find((c: any) => safeStr(c.id).trim() === claimOrId.trim()) || {
+            id: claimOrId,
+          }
         : claimOrId;
 
     const cleanId = safeStr(claimObj?.id).trim();
     if (!cleanId) return;
 
     const paidRounded = Math.max(0, round2(newPaid));
-    const nextStatus =
-      paidRounded >= totalPrice - 0.01 && totalPrice > 0
-        ? "Pagado"
-        : paidRounded > 0
-        ? "Abonado"
-        : "Pendiente";
+    const nextStatus = keepCancelledStatus
+      ? "Cancelado"
+      : paidRounded >= totalPrice - 0.01 && totalPrice > 0
+      ? "Pagado"
+      : paidRounded > 0
+      ? "Abonado"
+      : "Pendiente";
     const nextEstadoPago =
       paidRounded >= totalPrice - 0.01 && totalPrice > 0
         ? "Pagado"
@@ -702,13 +789,107 @@ export default function AdminJoinerCRM({
     });
   };
 
-  const handleQuitarPagado = async (claim: any) => {
+  const handleMoverABilletera = async (claim: any, isCancelled = false) => {
+    if (!activeUser) return;
+    const cid = safeStr(claim?.id).trim();
+    const uid = safeStr(activeUser.uid).trim();
+    const paidAmount = round2(safeNum(claim?.amountPaid));
+    if (!cid || !uid || paidAmount <= 0) return;
+
+    const parsed = parseClaimDetails(claim, allGos, unlinkedGoPrices);
+    if (
+      !window.confirm(
+        `¿Enviar los $${paidAmount.toFixed(2)} USD pagados en "${
+          parsed.claimOption
+        }" a la Billetera Virtual de ${safeStr(
+          activeUser.name || "la joiner"
+        )}?`
+      )
+    ) {
+      return;
+    }
+
+    setSavingPaymentAction(cid);
+    setActionMessage("");
+    try {
+      const currentWallet = safeNum(activeUser.walletBalance);
+      const nextWallet = round2(currentWallet + paidAmount);
+
+      await persistClaimPaid(claim, 0, safeNum(claim.totalPrice), isCancelled);
+      await updateUserWallet(uid, nextWallet);
+
+      if (onRefreshData) await onRefreshData();
+      setActionMessage(
+        `Listo: $${paidAmount.toFixed(
+          2
+        )} USD enviados a la billetera virtual (Nuevo saldo: $${nextWallet.toFixed(
+          2
+        )}).`
+      );
+    } catch {
+      setActionMessage(
+        "No se pudo guardar en la base, pero se reflejó en pantalla."
+      );
+    } finally {
+      setSavingPaymentAction(null);
+    }
+  };
+
+  const handleUsarBilleteraEnItem = async () => {
+    if (!activeUser || !walletTargetId) return;
+    const uid = safeStr(activeUser.uid).trim();
+    const availableWallet = round2(safeNum(activeUser.walletBalance));
+    if (!uid || availableWallet <= 0) return;
+
+    const targetClaim = (activeUser.userClaims || []).find(
+      (c: any) => safeStr(c.id).trim() === walletTargetId
+    );
+    if (!targetClaim) return;
+
+    const targetTotal = safeNum(targetClaim.totalPrice);
+    const targetPaid = safeNum(targetClaim.amountPaid);
+    const targetPending = Math.max(0, round2(targetTotal - targetPaid));
+    if (targetPending <= 0) {
+      setActionMessage("Este ítem ya está pagado por completo.");
+      return;
+    }
+
+    const amountToApply = Math.min(availableWallet, targetPending);
+    const nextClaimPaid = round2(targetPaid + amountToApply);
+    const nextWallet = round2(availableWallet - amountToApply);
+
+    setSavingPaymentAction(safeStr(targetClaim.id));
+    setActionMessage("");
+    try {
+      await persistClaimPaid(targetClaim, nextClaimPaid, targetTotal);
+      await updateUserWallet(uid, nextWallet);
+      if (onRefreshData) await onRefreshData();
+      const targetParsed = parseClaimDetails(
+        targetClaim,
+        allGos,
+        unlinkedGoPrices
+      );
+      setActionMessage(
+        `Listo: se aplicaron $${amountToApply.toFixed(2)} USD de billetera a ${
+          targetParsed.claimOption
+        }.`
+      );
+      setApplyingWallet(false);
+      setWalletTargetId("");
+    } catch {
+      setActionMessage("No se pudo aplicar el saldo de billetera.");
+    } finally {
+      setSavingPaymentAction(null);
+    }
+  };
+
+  const handleQuitarPagado = async (claim: any, isCancelled = false) => {
     const cid = safeStr(claim?.id).trim();
     if (!cid) return;
     setSavingPaymentAction(cid);
     setActionMessage("");
     try {
-      await persistClaimPaid(claim, 0, safeNum(claim.totalPrice));
+      await persistClaimPaid(claim, 0, safeNum(claim.totalPrice), isCancelled);
       if (onRefreshData) await onRefreshData();
       setActionMessage("Listo: se quitó el pagado de este ítem.");
     } catch {
@@ -826,7 +1007,8 @@ export default function AdminJoinerCRM({
           ? "Abonado"
           : "Sin pagar";
 
-      const isGoItem = Boolean(selectedGo) || getClaimSource(editingClaimObj) === "go";
+      const isGoItem =
+        Boolean(selectedGo) || getClaimSource(editingClaimObj) === "go";
 
       await updateInFirstMatchingCollection(editingClaimObj, {
         goId: selectedGo
@@ -894,7 +1076,8 @@ export default function AdminJoinerCRM({
       await persistClaimPaid(
         transferSourceClaim,
         0,
-        safeNum(transferSourceClaim.totalPrice)
+        safeNum(transferSourceClaim.totalPrice),
+        isClaimCancelled(transferSourceClaim)
       );
       await persistClaimPaid(targetClaim, targetNextPaid, targetTotal);
 
@@ -999,6 +1182,10 @@ export default function AdminJoinerCRM({
           {filteredDirectory.map((u, idx) => {
             const displayLabel = safeStr(u.name || u.email || "Joiner");
             const initial = displayLabel.charAt(0).toUpperCase() || "J";
+            const cancelledPaidCount = (u.cancelledGoClaims || []).filter(
+              (c: any) => safeNum(c.amountPaid) > 0
+            ).length;
+
             return (
               <button
                 key={safeStr(u.uid) || `${displayLabel}-${idx}`}
@@ -1016,13 +1203,23 @@ export default function AdminJoinerCRM({
                     {initial}
                   </div>
                   <div className="min-w-0">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <p className="text-sm font-extrabold text-[#141414] truncate">
                         {displayLabel}
                       </p>
                       {idx < 3 && u.totalPaid > 0 && (
                         <span className="badge-pink text-[9px] font-extrabold px-2 py-0.5 rounded-full">
                           TOP #{idx + 1} VIP
+                        </span>
+                      )}
+                      {safeNum(u.walletBalance) > 0 && (
+                        <span className="bg-[#f3e8ff] text-[#6b21a8] text-[9px] font-extrabold px-2 py-0.5 rounded-full">
+                          Billetera: ${safeNum(u.walletBalance).toFixed(2)}
+                        </span>
+                      )}
+                      {cancelledPaidCount > 0 && (
+                        <span className="bg-amber-100 text-amber-900 text-[9px] font-extrabold px-2 py-0.5 rounded-full">
+                          {cancelledPaidCount} GO cancelado con saldo
                         </span>
                       )}
                     </div>
@@ -1066,6 +1263,33 @@ export default function AdminJoinerCRM({
     );
   });
 
+  const buildGroupedGosList = (claimsList: ClaimRecord[]) => {
+    const map = new Map<
+      string,
+      { title: string; coverImage: string; items: ClaimRecord[] }
+    >();
+    claimsList.forEach((c: ClaimRecord) => {
+      const parsed = parseClaimDetails(c, allGos, unlinkedGoPrices);
+      const title = `GO: ${parsed.goDisplayTitle}`;
+      const key =
+        safeStr((c as any).goId || parsed.resolvedGo?.id).trim() || title;
+      const coverImage = resolveGoCoverImage(
+        c,
+        parsed.goDisplayTitle,
+        parsed.resolvedGo
+      );
+      if (!map.has(key)) {
+        map.set(key, { title, coverImage, items: [] });
+      }
+      const existing = map.get(key)!;
+      if (!existing.coverImage && coverImage) {
+        existing.coverImage = coverImage;
+      }
+      existing.items.push(c);
+    });
+    return Array.from(map.values());
+  };
+
   const filteredGoClaims = (activeUser.goClaims || []).filter(
     (c: ClaimRecord) => {
       if (!c) return false;
@@ -1087,30 +1311,10 @@ export default function AdminJoinerCRM({
     }
   );
 
-  const goGroupsMap = new Map<
-    string,
-    { title: string; coverImage: string; items: ClaimRecord[] }
-  >();
-  filteredGoClaims.forEach((c: ClaimRecord) => {
-    const parsed = parseClaimDetails(c, allGos, unlinkedGoPrices);
-    const title = `GO: ${parsed.goDisplayTitle}`;
-    const key =
-      safeStr((c as any).goId || parsed.resolvedGo?.id).trim() || title;
-    const coverImage = resolveGoCoverImage(
-      c,
-      parsed.goDisplayTitle,
-      parsed.resolvedGo
-    );
-    if (!goGroupsMap.has(key)) {
-      goGroupsMap.set(key, { title, coverImage, items: [] });
-    }
-    const existing = goGroupsMap.get(key)!;
-    if (!existing.coverImage && coverImage) {
-      existing.coverImage = coverImage;
-    }
-    existing.items.push(c);
-  });
-  const groupedGos = Array.from(goGroupsMap.values());
+  const groupedGos = buildGroupedGosList(filteredGoClaims);
+  const groupedCancelledGos = buildGroupedGosList(
+    activeUser.cancelledGoClaims || []
+  );
 
   const handleSaveNote = async () => {
     try {
@@ -1128,6 +1332,10 @@ export default function AdminJoinerCRM({
   const transferSourceParsed = transferSourceClaim
     ? parseClaimDetails(transferSourceClaim, allGos, unlinkedGoPrices)
     : null;
+
+  const pendingClaimsForWallet = (activeUser.userClaims || []).filter(
+    (c: any) => safeNum(c.totalPrice) - safeNum(c.amountPaid) > 0.009
+  );
 
   const selectedEditGoObj = allGos.find(
     (g: any) => safeStr(g?.id).trim() === editClaimGoId.trim()
@@ -1303,7 +1511,7 @@ export default function AdminJoinerCRM({
               className="flex-1 min-w-[220px] border border-[#dcdcdc] bg-white px-3 py-2 text-xs font-bold"
             >
               {transferCandidates.length === 0 ? (
-                <option value="">No hay otra PC o ítem disponible</option>
+                <option value="">No hay otra PC o ítem activo disponible</option>
               ) : (
                 transferCandidates.map((cand: any) => {
                   const candParsed = parseClaimDetails(
@@ -1370,6 +1578,11 @@ export default function AdminJoinerCRM({
               <p className="text-2xl font-black text-[#141414] mt-1">
                 ${safeNum(activeUser.totalDebt).toFixed(2)} USD
               </p>
+              {safeNum(activeUser.walletBalance) > 0 && (
+                <p className="text-[10px] font-extrabold text-[#6b21a8] mt-1">
+                  Incluye -${safeNum(activeUser.walletBalance).toFixed(2)} de billetera
+                </p>
+              )}
             </div>
           </div>
 
@@ -1380,6 +1593,11 @@ export default function AdminJoinerCRM({
                 id: "gos",
                 label: `GOs (${(activeUser.goClaims || []).length})`,
                 icon: Users,
+              },
+              {
+                id: "cancelados",
+                label: `Cancelados (${(activeUser.cancelledGoClaims || []).length})`,
+                icon: Ban,
               },
               {
                 id: "tienda",
@@ -1407,7 +1625,9 @@ export default function AdminJoinerCRM({
                   onClick={() => setProfileTab(t.id as any)}
                   className={`px-3.5 py-2 font-bold whitespace-nowrap flex items-center gap-1.5 border-b-2 transition-colors ${
                     active
-                      ? "border-[#e89bb9] bg-[#f9d8e6]/30 text-[#7a2648]"
+                      ? t.id === "cancelados"
+                        ? "border-amber-500 bg-amber-50 text-amber-900"
+                        : "border-[#e89bb9] bg-[#f9d8e6]/30 text-[#7a2648]"
                       : "border-transparent text-[#666666] hover:text-[#141414]"
                   }`}
                 >
@@ -1460,7 +1680,7 @@ export default function AdminJoinerCRM({
 
               {groupedGos.length === 0 ? (
                 <div className="border border-[#eaeaea] bg-white p-10 text-center text-xs text-[#888888]">
-                  No hay ítems de GO en este filtro.
+                  No hay ítems de GO activos en este filtro.
                 </div>
               ) : (
                 groupedGos.map((g, i) => {
@@ -1621,6 +1841,16 @@ export default function AdminJoinerCRM({
                                     <button
                                       type="button"
                                       disabled={busy}
+                                      onClick={() => handleMoverABilletera(it, false)}
+                                      className="border border-[#d8b4fe] bg-[#faf5ff] hover:bg-[#f3e8ff] px-2.5 py-1 rounded-lg text-[10px] font-extrabold text-[#6b21a8] inline-flex items-center gap-1 disabled:opacity-50"
+                                      title="Enviar monto pagado a la billetera virtual de la joiner"
+                                    >
+                                      <Wallet className="w-3 h-3" />
+                                      <span>A billetera</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={busy}
                                       onClick={() => abrirModalPasarPagado(it)}
                                       className="border border-[#dcdcdc] bg-[#fafafa] hover:bg-[#f9d8e6]/40 px-2.5 py-1 rounded-lg text-[10px] font-extrabold text-[#7a2648] inline-flex items-center gap-1 disabled:opacity-50"
                                     >
@@ -1630,7 +1860,7 @@ export default function AdminJoinerCRM({
                                     <button
                                       type="button"
                                       disabled={busy}
-                                      onClick={() => handleQuitarPagado(it)}
+                                      onClick={() => handleQuitarPagado(it, false)}
                                       className="border border-[#dcdcdc] bg-white hover:bg-rose-50 px-2.5 py-1 rounded-lg text-[10px] font-extrabold text-rose-700 inline-flex items-center gap-1 disabled:opacity-50"
                                     >
                                       <RotateCcw className="w-3 h-3" />
@@ -1660,7 +1890,7 @@ export default function AdminJoinerCRM({
 
               <div className="border border-[#eaeaea] bg-[#fafafa] p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
                 <span className="font-extrabold">
-                  Total de items: {filteredGoClaims.length}
+                  Total de items activos: {filteredGoClaims.length}
                 </span>
                 <span className="font-extrabold">
                   Total: $
@@ -1693,6 +1923,185 @@ export default function AdminJoinerCRM({
             </div>
           )}
 
+          {profileTab === "cancelados" && (
+            <div className="space-y-4">
+              <div className="border border-amber-200 bg-amber-50/70 px-4 py-3 text-xs text-amber-950 rounded-xl">
+                Estos GOs están <strong>cancelados</strong>: no suman deuda. Si
+                la joiner ya había abonado algo, usa{" "}
+                <strong>A billetera</strong> para pasarle ese dinero a su saldo
+                a favor.
+              </div>
+
+              {groupedCancelledGos.length === 0 ? (
+                <div className="border border-[#eaeaea] bg-white p-10 text-center text-xs text-[#888888]">
+                  Esta joiner no tiene ítems en GOs cancelados.
+                </div>
+              ) : (
+                groupedCancelledGos.map((g, i) => {
+                  const headerCoverBroken = Boolean(
+                    brokenImages[`cancelled-go-header-${i}`]
+                  );
+
+                  return (
+                    <div
+                      key={i}
+                      className="border border-amber-200 bg-white overflow-hidden"
+                    >
+                      <div className="bg-amber-50/60 border-b border-amber-200 px-4 py-2.5 flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          {g.coverImage && !headerCoverBroken ? (
+                            <img
+                              src={g.coverImage}
+                              alt={g.title}
+                              onError={() =>
+                                setBrokenImages((prev) => ({
+                                  ...prev,
+                                  [`cancelled-go-header-${i}`]: true,
+                                }))
+                              }
+                              className="w-7 h-7 rounded object-cover border border-[#eaeaea] bg-white flex-shrink-0"
+                            />
+                          ) : (
+                            <Ban className="w-4 h-4 text-amber-700 flex-shrink-0" />
+                          )}
+                          <span className="text-xs font-extrabold uppercase truncate text-amber-950">
+                            {g.title} ({g.items.length}{" "}
+                            {g.items.length === 1 ? "item" : "items"})
+                          </span>
+                        </div>
+                        <span className="bg-amber-200 text-amber-950 text-[10px] font-extrabold px-2.5 py-0.5 rounded-full flex-shrink-0">
+                          Cancelado
+                        </span>
+                      </div>
+
+                      <div className="divide-y divide-[#f2f2f2]">
+                        {g.items.map((it) => {
+                          const total = safeNum((it as any).totalPrice);
+                          const paid = safeNum((it as any).amountPaid);
+                          const parsed = parseClaimDetails(
+                            it,
+                            allGos,
+                            unlinkedGoPrices
+                          );
+                          const displayImg = resolveClaimDisplayImage(
+                            it,
+                            parsed.goDisplayTitle,
+                            parsed.resolvedGo
+                          );
+                          const rowImgKey = `cancelled-row-img-${safeStr(
+                            (it as any).id
+                          )}`;
+                          const isRowImgBroken = Boolean(brokenImages[rowImgKey]);
+                          const cid = safeStr((it as any).id);
+                          const busy = savingPaymentAction === cid;
+
+                          return (
+                            <div
+                              key={cid}
+                              className="p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs"
+                            >
+                              <div className="flex items-center gap-3 min-w-0">
+                                {displayImg && !isRowImgBroken ? (
+                                  <img
+                                    src={displayImg}
+                                    alt={parsed.memberName || parsed.claimOption}
+                                    onError={() =>
+                                      setBrokenImages((prev) => ({
+                                        ...prev,
+                                        [`personal-${cid}`]: true,
+                                        [rowImgKey]: true,
+                                      }))
+                                    }
+                                    className="w-12 h-12 rounded-lg object-cover border border-[#eaeaea] bg-[#fafafa] flex-shrink-0 opacity-80"
+                                  />
+                                ) : (
+                                  <div className="w-12 h-12 rounded-lg border border-[#eaeaea] bg-[#fafafa] flex items-center justify-center text-[10px] font-extrabold text-[#777777] flex-shrink-0">
+                                    GO
+                                  </div>
+                                )}
+
+                                <div className="min-w-0">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <p className="font-extrabold text-[#141414] truncate">
+                                      {parsed.claimOption}
+                                    </p>
+                                    {parsed.memberName &&
+                                      parsed.memberName !== parsed.claimOption && (
+                                        <span className="bg-amber-100 text-amber-950 text-[10px] font-black px-2.5 py-0.5 rounded-full">
+                                          {parsed.memberName}
+                                        </span>
+                                      )}
+                                  </div>
+
+                                  <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                                    <span className="bg-amber-100 text-amber-900 text-[9px] font-bold px-2 py-0.5 rounded-full">
+                                      GO CANCELADO
+                                    </span>
+                                    <span className="text-[10px] text-[#777777]">
+                                      Abonado previo: ${paid.toFixed(2)} de $
+                                      {total.toFixed(2)}
+                                    </span>
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-2 flex-shrink-0">
+                                <span
+                                  className={`text-[10px] font-bold px-2.5 py-1 rounded-full ${
+                                    paid > 0
+                                      ? "bg-[#f3e8ff] text-[#6b21a8]"
+                                      : "bg-[#f5f5f5] text-[#666666]"
+                                  }`}
+                                >
+                                  {paid > 0
+                                    ? `$${paid.toFixed(2)} por reembolsar`
+                                    : "Sin saldo retenido"}
+                                </span>
+
+                                {paid > 0 && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() => handleMoverABilletera(it, true)}
+                                      className="border border-[#d8b4fe] bg-[#6b21a8] hover:bg-[#581c87] text-white px-3 py-1.5 rounded-lg text-[10px] font-extrabold inline-flex items-center gap-1 disabled:opacity-50"
+                                    >
+                                      <Wallet className="w-3 h-3" />
+                                      <span>A billetera</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() => abrirModalPasarPagado(it)}
+                                      className="border border-[#dcdcdc] bg-[#fafafa] hover:bg-[#f9d8e6]/40 px-2.5 py-1 rounded-lg text-[10px] font-extrabold text-[#7a2648] inline-flex items-center gap-1 disabled:opacity-50"
+                                    >
+                                      <ArrowRightLeft className="w-3 h-3" />
+                                      <span>Pasar pagado</span>
+                                    </button>
+                                  </>
+                                )}
+
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => handleDeleteClaim(it)}
+                                  className="border border-[#dcdcdc] bg-white hover:bg-rose-50 p-1.5 rounded-lg text-rose-600 inline-flex items-center disabled:opacity-50"
+                                  title="Eliminar registro cancelado"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          )}
+
           {profileTab === "resumen" && (
             <div className="border border-[#eaeaea] bg-white p-6 space-y-4 text-xs">
               <h3 className="text-sm font-extrabold">
@@ -1706,6 +2115,10 @@ export default function AdminJoinerCRM({
                 <li>
                   <strong>Correo:</strong>{" "}
                   {safeStr(activeUser.email) || "No registrado"}
+                </li>
+                <li>
+                  <strong>Billetera virtual (saldo a favor):</strong> $
+                  {safeNum(activeUser.walletBalance).toFixed(2)} USD
                 </li>
                 <li>
                   <strong>Recargos por atraso:</strong> $
@@ -1809,6 +2222,15 @@ export default function AdminJoinerCRM({
                             <button
                               type="button"
                               disabled={busy}
+                              onClick={() => handleMoverABilletera(it, false)}
+                              className="border border-[#d8b4fe] bg-[#faf5ff] hover:bg-[#f3e8ff] px-2.5 py-1 rounded-lg text-[10px] font-extrabold text-[#6b21a8] inline-flex items-center gap-1 disabled:opacity-50"
+                            >
+                              <Wallet className="w-3 h-3" />
+                              <span>A billetera</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
                               onClick={() => abrirModalPasarPagado(it)}
                               className="border border-[#dcdcdc] bg-[#fafafa] hover:bg-[#f9d8e6]/40 px-2.5 py-1 rounded-lg text-[10px] font-extrabold text-[#7a2648] inline-flex items-center gap-1 disabled:opacity-50"
                             >
@@ -1818,7 +2240,7 @@ export default function AdminJoinerCRM({
                             <button
                               type="button"
                               disabled={busy}
-                              onClick={() => handleQuitarPagado(it)}
+                              onClick={() => handleQuitarPagado(it, false)}
                               className="border border-[#dcdcdc] bg-white hover:bg-rose-50 px-2.5 py-1 rounded-lg text-[10px] font-extrabold text-rose-700 inline-flex items-center gap-1 disabled:opacity-50"
                             >
                               <RotateCcw className="w-3 h-3" />
@@ -1850,7 +2272,7 @@ export default function AdminJoinerCRM({
               </h3>
               <div className="divide-y divide-[#f0f0f0] border border-[#eaeaea] px-4">
                 <div className="py-3 flex justify-between">
-                  <span>Pendiente en Group Orders</span>
+                  <span>Pendiente en Group Orders activos</span>
                   <span className="font-bold">
                     ${safeNum(activeUser.pendingGo).toFixed(2)}
                   </span>
@@ -1867,8 +2289,14 @@ export default function AdminJoinerCRM({
                     ${safeNum(activeUser.lateFees).toFixed(2)}
                   </span>
                 </div>
+                <div className="py-3 flex justify-between text-[#6b21a8]">
+                  <span>Saldo a favor en Billetera Virtual</span>
+                  <span className="font-bold">
+                    -${safeNum(activeUser.walletBalance).toFixed(2)}
+                  </span>
+                </div>
                 <div className="py-3 flex justify-between font-black text-sm text-[#7a2648]">
-                  <span>Deuda Total</span>
+                  <span>Deuda Total Neta</span>
                   <span>${safeNum(activeUser.totalDebt).toFixed(2)} USD</span>
                 </div>
               </div>
@@ -1936,6 +2364,85 @@ export default function AdminJoinerCRM({
         </div>
 
         <div className="lg:col-span-4 space-y-4 text-xs">
+          <div className="border border-[#d8b4fe] bg-[#faf5ff] p-5 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="font-extrabold text-[#6b21a8] flex items-center gap-1.5">
+                <Wallet className="w-4 h-4" />
+                <span>Billetera virtual</span>
+              </span>
+              <span className="text-base font-black text-[#6b21a8]">
+                ${safeNum(activeUser.walletBalance).toFixed(2)} USD
+              </span>
+            </div>
+            <p className="text-[11px] text-[#581c87] leading-relaxed">
+              Saldo a favor disponible para envíos o futuros pedidos.
+            </p>
+            {safeNum(activeUser.walletBalance) > 0 &&
+              pendingClaimsForWallet.length > 0 && (
+                <>
+                  {!applyingWallet ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setApplyingWallet(true);
+                        setWalletTargetId(
+                          safeStr(pendingClaimsForWallet[0]?.id)
+                        );
+                      }}
+                      className="w-full bg-[#6b21a8] hover:bg-[#581c87] text-white font-extrabold py-2 px-3 rounded-lg text-[11px]"
+                    >
+                      Aplicar saldo a un ítem pendiente
+                    </button>
+                  ) : (
+                    <div className="space-y-2 pt-1">
+                      <select
+                        value={walletTargetId}
+                        onChange={(e) => setWalletTargetId(e.target.value)}
+                        className="w-full border border-[#d8b4fe] bg-white px-2.5 py-1.5 text-[11px] font-bold"
+                      >
+                        {pendingClaimsForWallet.map((cand: any) => {
+                          const candParsed = parseClaimDetails(
+                            cand,
+                            allGos,
+                            unlinkedGoPrices
+                          );
+                          const pend = Math.max(
+                            0,
+                            safeNum(cand.totalPrice) - safeNum(cand.amountPaid)
+                          );
+                          return (
+                            <option
+                              key={safeStr(cand.id)}
+                              value={safeStr(cand.id)}
+                            >
+                              {candParsed.claimOption} (Debe: ${pend.toFixed(2)})
+                            </option>
+                          );
+                        })}
+                      </select>
+                      <div className="flex gap-1.5">
+                        <button
+                          type="button"
+                          disabled={Boolean(savingPaymentAction)}
+                          onClick={handleUsarBilleteraEnItem}
+                          className="flex-1 bg-[#141414] text-white font-bold py-1.5 text-[11px]"
+                        >
+                          Aplicar ahora
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setApplyingWallet(false)}
+                          className="border border-[#dcdcdc] bg-white px-2.5 py-1.5 text-[11px]"
+                        >
+                          Cancelar
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+          </div>
+
           <div className="border border-[#eaeaea] bg-white p-5 space-y-2.5">
             <div className="flex justify-between">
               <span className="text-[#666666]">GOs (pendiente)</span>
