@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { deleteDoc, doc, updateDoc } from "firebase/firestore";
-import { firebaseDb } from "@/lib/firebaseClient";
+import { firebaseAuth, firebaseDb } from "@/lib/firebaseClient";
 import type {
   JoinerProfile,
   ClaimRecord,
@@ -395,6 +395,17 @@ export default function AdminJoinerCRM({
       : Array.isArray(fetchedGos)
       ? fetchedGos
       : [];
+
+  const getAdminAuthHeaders = async (): Promise<Record<string, string>> => {
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+    };
+    try {
+      const idToken = await firebaseAuth?.currentUser?.getIdToken?.();
+      if (idToken) headers.Authorization = `Bearer ${idToken}`;
+    } catch {}
+    return headers;
+  };
 
   const isClaimCancelled = (c: any): boolean => {
     if (!c) return false;
@@ -791,8 +802,9 @@ export default function AdminJoinerCRM({
     if (!activeUser) return;
     const cid = safeStr(claim?.id).trim();
     const uid = safeStr(activeUser.uid).trim();
+    const userEmail = safeStr(activeUser.email).trim().toLowerCase();
     const paidAmount = round2(safeNum(claim?.amountPaid));
-    if (!cid || !uid || paidAmount <= 0) return;
+    if (!cid || (!uid && !userEmail) || paidAmount <= 0) return;
 
     const parsed = parseClaimDetails(claim, allGos, unlinkedGoPrices);
     if (
@@ -812,21 +824,46 @@ export default function AdminJoinerCRM({
     try {
       const currentWallet = safeNum(activeUser.walletBalance);
       const nextWallet = round2(currentWallet + paidAmount);
+      const headers = await getAdminAuthHeaders();
 
-      await persistClaimPaid(claim, 0, safeNum(claim.totalPrice), isCancelled);
-      await updateUserWallet(uid, nextWallet);
+      const res = await fetch("/api/admin/wallet", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          uid,
+          userEmail,
+          claimId: cid,
+          source: safeStr(claim?.source || getClaimSource(claim)),
+          amount: paidAmount,
+          keepCancelled: isCancelled,
+        }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.error || "Error al guardar en Firestore.");
+      }
+
+      const confirmedWallet = round2(
+        safeNum(data?.walletBalance ?? nextWallet)
+      );
+
+      setPaidOverrides((prev) => ({ ...prev, [cid]: 0 }));
+      if (uid) {
+        setWalletOverrides((prev) => ({ ...prev, [uid]: confirmedWallet }));
+      }
 
       if (onRefreshData) await onRefreshData();
       setActionMessage(
-        `Listo: $${paidAmount.toFixed(
+        `Guardado en base: $${paidAmount.toFixed(
           2
-        )} USD enviados a la billetera virtual (Saldo disponible: $${nextWallet.toFixed(
+        )} USD enviados a la billetera virtual (Saldo disponible: $${confirmedWallet.toFixed(
           2
         )}).`
       );
-    } catch {
+    } catch (err: any) {
       setActionMessage(
-        "No se pudo guardar en la base, pero se reflejó en pantalla."
+        `Error al guardar en la base: ${err?.message || "intenta de nuevo."}`
       );
     } finally {
       setSavingPaymentAction(null);
@@ -836,8 +873,9 @@ export default function AdminJoinerCRM({
   const handleUsarBilleteraEnItem = async () => {
     if (!activeUser || !walletTargetId) return;
     const uid = safeStr(activeUser.uid).trim();
+    const userEmail = safeStr(activeUser.email).trim().toLowerCase();
     const availableWallet = round2(safeNum(activeUser.walletBalance));
-    if (!uid || availableWallet <= 0) return;
+    if ((!uid && !userEmail) || availableWallet <= 0) return;
 
     const targetClaim = (activeUser.userClaims || []).find(
       (c: any) => safeStr(c.id).trim() === walletTargetId
@@ -859,8 +897,37 @@ export default function AdminJoinerCRM({
     setSavingPaymentAction(safeStr(targetClaim.id));
     setActionMessage("");
     try {
-      await persistClaimPaid(targetClaim, nextClaimPaid, targetTotal);
-      await updateUserWallet(uid, nextWallet);
+      const headers = await getAdminAuthHeaders();
+      const res = await fetch("/api/admin/wallet", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          action: "apply_to_claim",
+          uid,
+          userEmail,
+          claimId: safeStr(targetClaim.id).trim(),
+          source: safeStr(targetClaim?.source || getClaimSource(targetClaim)),
+          amount: amountToApply,
+        }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.error || "No se pudo aplicar el saldo.");
+      }
+
+      const confirmedWallet = round2(
+        Math.max(0, safeNum(data?.walletBalance ?? nextWallet))
+      );
+
+      setPaidOverrides((prev) => ({
+        ...prev,
+        [safeStr(targetClaim.id).trim()]: nextClaimPaid,
+      }));
+      if (uid) {
+        setWalletOverrides((prev) => ({ ...prev, [uid]: confirmedWallet }));
+      }
+
       if (onRefreshData) await onRefreshData();
       const targetParsed = parseClaimDetails(
         targetClaim,
@@ -874,8 +941,12 @@ export default function AdminJoinerCRM({
       );
       setApplyingWallet(false);
       setWalletTargetId("");
-    } catch {
-      setActionMessage("No se pudo aplicar el saldo de billetera.");
+    } catch (err: any) {
+      setActionMessage(
+        `No se pudo aplicar el saldo de billetera: ${
+          err?.message || "intenta de nuevo."
+        }`
+      );
     } finally {
       setSavingPaymentAction(null);
     }
@@ -890,9 +961,9 @@ export default function AdminJoinerCRM({
       await persistClaimPaid(claim, 0, safeNum(claim.totalPrice), isCancelled);
       if (onRefreshData) await onRefreshData();
       setActionMessage("Listo: se quitó el pagado de este ítem.");
-    } catch {
+    } catch (err: any) {
       setActionMessage(
-        "No se pudo actualizar en la base, pero se reflejó en pantalla."
+        `Error al actualizar en la base: ${err?.message || "intenta de nuevo."}`
       );
     } finally {
       setSavingPaymentAction(null);
