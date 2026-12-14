@@ -670,15 +670,14 @@ export default function AdminJoinerCRM({
       (c: any) => paidOverrides[safeStr(c.id)] !== undefined
     );
     const totalPaid =
-      (claimsPaidSum > 0 || hasManualOverride
+      claimsPaidSum > 0 || hasManualOverride
         ? claimsPaidSum
-        : approvedPaymentsSum) + walletBalance;
+        : approvedPaymentsSum;
     const lateFees = safeNum((u as any).lateFees);
     const totalCharges =
       activeUserClaims.reduce((acc, c) => acc + safeNum(c.totalPrice), 0) +
       lateFees;
-    const grossDebt = pendingGo + pendingShop + lateFees;
-    const totalDebt = Math.max(0, round2(grossDebt - walletBalance));
+    const totalDebt = round2(pendingGo + pendingShop + lateFees);
 
     return {
       ...u,
@@ -692,7 +691,6 @@ export default function AdminJoinerCRM({
       pendingShop,
       totalPaid,
       totalCharges,
-      grossDebt,
       totalDebt,
     };
   });
@@ -822,7 +820,7 @@ export default function AdminJoinerCRM({
       setActionMessage(
         `Listo: $${paidAmount.toFixed(
           2
-        )} USD enviados a la billetera virtual (Nuevo saldo: $${nextWallet.toFixed(
+        )} USD enviados a la billetera virtual (Saldo disponible: $${nextWallet.toFixed(
           2
         )}).`
       );
@@ -1578,11 +1576,6 @@ export default function AdminJoinerCRM({
               <p className="text-2xl font-black text-[#141414] mt-1">
                 ${safeNum(activeUser.totalDebt).toFixed(2)} USD
               </p>
-              {safeNum(activeUser.walletBalance) > 0 && (
-                <p className="text-[10px] font-extrabold text-[#6b21a8] mt-1">
-                  Incluye -${safeNum(activeUser.walletBalance).toFixed(2)} de billetera
-                </p>
-              )}
             </div>
           </div>
 
@@ -1929,7 +1922,7 @@ export default function AdminJoinerCRM({
                 Estos GOs están <strong>cancelados</strong>: no suman deuda. Si
                 la joiner ya había abonado algo, usa{" "}
                 <strong>A billetera</strong> para pasarle ese dinero a su saldo
-                a favor.
+                a favor y aplicarlo cuando ella elija.
               </div>
 
               {groupedCancelledGos.length === 0 ? (
@@ -2054,7 +2047,7 @@ export default function AdminJoinerCRM({
                                   }`}
                                 >
                                   {paid > 0
-                                    ? `$${paid.toFixed(2)} por reembolsar`
+                                    ? `$${paid.toFixed(2)} por mover`
                                     : "Sin saldo retenido"}
                                 </span>
 
@@ -2289,15 +2282,15 @@ export default function AdminJoinerCRM({
                     ${safeNum(activeUser.lateFees).toFixed(2)}
                   </span>
                 </div>
-                <div className="py-3 flex justify-between text-[#6b21a8]">
-                  <span>Saldo a favor en Billetera Virtual</span>
-                  <span className="font-bold">
-                    -${safeNum(activeUser.walletBalance).toFixed(2)}
-                  </span>
-                </div>
                 <div className="py-3 flex justify-between font-black text-sm text-[#7a2648]">
-                  <span>Deuda Total Neta</span>
+                  <span>Deuda Total</span>
                   <span>${safeNum(activeUser.totalDebt).toFixed(2)} USD</span>
+                </div>
+                <div className="py-3 flex justify-between text-[#6b21a8]">
+                  <span>Saldo disponible en Billetera Virtual (a elección)</span>
+                  <span className="font-bold">
+                    ${safeNum(activeUser.walletBalance).toFixed(2)} USD
+                  </span>
                 </div>
               </div>
             </div>
@@ -2375,7 +2368,7 @@ export default function AdminJoinerCRM({
               </span>
             </div>
             <p className="text-[11px] text-[#581c87] leading-relaxed">
-              Saldo a favor disponible para envíos o futuros pedidos.
+              Saldo a favor disponible para aplicar al ítem o envío que ella elija.
             </p>
             {safeNum(activeUser.walletBalance) > 0 &&
               pendingClaimsForWallet.length > 0 && (
