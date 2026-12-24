@@ -4,1525 +4,2212 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import { firebaseAuth, googleProvider } from '@/lib/firebaseClient';
 import { getAuthHeaders, uploadReceiptImage } from '@/lib/ttalgihyuneClient';
-import { RegionGate } from '@/components/ttalgihyune/RegionGate';
-import {
-  formatRegionMoney,
-  parseRegionParam,
-  REGION_CONFIG,
-  type RegionCode,
-} from '@/lib/ttalgihyune/regions';
 
+type RegionCode = 'EC' | 'PE' | 'WW';
+type LangCode = 'es' | 'en';
 type Kind = 'GO' | 'STOCK';
-type PaymentMode = 'P1' | 'P2' | 'FULL';
-type OrderStatus = 'Pendiente' | 'Abonado P1' | 'Comprado' | 'Para entregar';
+type PaymentMode = 'FULL' | 'P1' | 'P2' | 'P3' | 'PARTIAL';
 
-interface ProductItem {
-  code: string;
-  name: string;
-  price: number;
-  soldOutMembers?: string[];
+interface VariantChoice {
+name: string;
+delta: number;
+soldOut?: boolean;
 }
 
-interface Campaign {
-  id: string;
-  region: RegionCode;
-  kind: Kind;
-  title: string;
-  closingLabel: string;
-  boxLabel: string;
-  optionsCount: number;
-  minPrice: number;
-  p1Amount: number;
-  p2Amount: number;
-  images: string[];
-  products: ProductItem[];
-  members: string[];
-  bonusEvent: string;
-  productNotice: string;
-  shippingSchedule: string;
-  importantNotes: string[];
-  sheetUrl?: string;
+interface GallerySlide {
+label: string;
+bg: string;
+fg: string;
+accent: string;
+imageUrl?: string;
+}
+
+interface ProductItem {
+id: string;
+region: RegionCode;
+kind: Kind;
+group: string;
+era: string;
+goSlug: string;
+title: string;
+badge: string;
+boxLabel: string;
+releaseDate: string;
+estShipping: string;
+basePrice: number;
+p1Ratio: number;
+gallery: GallerySlide[];
+option1Label: string;
+option1Choices: VariantChoice[];
+option2Label: string;
+option2Choices: VariantChoice[];
+pobDetails: string[];
+deadlines: string[];
+purchaseNotes: string[];
 }
 
 interface MasterRow {
-  id: string;
-  region: RegionCode;
-  kind: Kind;
-  goTitle: string;
-  setLabel: string;
-  setPhotoLabel: string;
-  joinerName: string;
-  phoneMasked: string;
-  phoneFull: string;
-  itemLabel: string;
-  price: number;
-  p1Paid: boolean;
-  p2Paid: boolean;
-  shipped: boolean;
-  boxLabel: string;
-  status: OrderStatus;
+id: string;
+region: RegionCode;
+kind: Kind;
+goSlug: string;
+goName: string;
+joinerId: string;
+joinerName: string;
+phone: string;
+item: string;
+qty: number;
+price: number;
+paidAmount: number;
+p1: boolean;
+p2: boolean;
+p3: boolean;
+shipped: boolean;
+box: string;
+status: string;
 }
 
 interface ReceiptItem {
-  id: string;
-  region: RegionCode;
-  rowId: string;
-  joinerName: string;
-  phoneFull: string;
-  goTitle: string;
-  itemLabel: string;
-  mode: PaymentMode;
-  method: string;
-  reference: string;
-  amount: number;
-  totalPrice: number;
-  walletUsed: number;
-  receiptUrl?: string;
-  status: 'pending' | 'approved' | 'rejected';
-  createdAt: string;
+id: string;
+region: RegionCode;
+rowId: string;
+joinerId: string;
+joinerName: string;
+phone: string;
+goName: string;
+item: string;
+mode: PaymentMode;
+method: string;
+ref: string;
+amount: number;
+total: number;
+imageUrl?: string;
+proofAccent?: string;
+status: 'pending' | 'approved' | 'rejected';
+when: string;
 }
 
-interface JoinerAccount {
-  id: string;
-  region: RegionCode;
-  name: string;
-  phoneDisplay: string;
-  walletCredit: number; // dinero a favor / billetera virtual
-  pinOrEmailHint: string;
+interface ProofItem {
+id: string;
+type: 'ITEM_QC' | 'SHIPPING';
+title: string;
+date: string;
+carrier: string;
+tracking: string;
+note: string;
+imageUrl?: string;
 }
 
-const JOINERS_SEED: JoinerAccount[] = [
-  { id: 'j-camila', region: 'EC', name: 'Camila R.', phoneDisplay: '+593 991 234 567', walletCredit: 15, pinOrEmailHint: 'camila@ejemplo.com' },
-  { id: 'j-lucia', region: 'PE', name: 'Lucia M.', phoneDisplay: '+51 941 111 222', walletCredit: 0, pinOrEmailHint: 'lucia@ejemplo.com' },
-  { id: 'j-valeria', region: 'WW', name: 'Valeria S.', phoneDisplay: '+52 55 8833 2211', walletCredit: 5, pinOrEmailHint: 'valeria@ejemplo.com' },
+interface JoinerProfile {
+id: string;
+region: RegionCode;
+name: string;
+phone: string;
+walletCredit: number;
+address: {
+recipient: string;
+country: string;
+city: string;
+postal: string;
+line1: string;
+notes: string;
+};
+proofs: ProofItem[];
+}
+
+interface CartItem {
+id: string;
+region: RegionCode;
+kind: Kind;
+goSlug: string;
+goName: string;
+boxLabel: string;
+title: string;
+variantLabel: string;
+unitPrice: number;
+qty: number;
+}
+
+const REGIONS: Record<
+RegionCode,
+{
+code: RegionCode;
+name: string;
+defaultLang: LangCode;
+currency: 'USD' | 'PEN';
+announcement: string;
+payments: string;
+shipping: string;
+}
+
+= {
+EC: {
+code: 'EC',
+name: 'Ecuador',
+defaultLang: 'es',
+currency: 'USD',
+announcement: 'Korean Merch & Fashion Proxy · Consolidación Ecuador (Caja KR · Kaddy / Korea Post)',
+payments: 'Wise · Transferencia KR',
+shipping: 'Caja KR · Kaddy / Korea Post',
+},
+PE: {
+code: 'PE',
+name: 'Perú',
+defaultLang: 'es',
+currency: 'PEN',
+announcement: 'Korean Merch Proxy Perú · Pagos con Yape / Plin / SIP · Consolidación local PE',
+payments: 'Yape · Plin · SIP',
+shipping: 'Lote PE · Despacho local',
+},
+WW: {
+code: 'WW',
+name: 'Worldwide (WW)',
+defaultLang: 'en',
+announcement: 'Worldwide K-Merch Proxy · Korea Post · Kaddy · Kfriday · tenso · Direct International Shipping',
+payments: 'Wise · KR Bank Transfer',
+shipping: 'Korea Post · Kaddy · Kfriday · tenso',
+},
+};
+
+const I18N: Record<LangCode, Record<string, string>> = {
+es: {
+home: 'Home',
+gos: 'GOs',
+stock: 'Stock',
+master: 'Master',
+account: 'Cuenta',
+signIn: 'Entrar',
+favor: 'A favor',
+owe: 'Debe',
+openGos: 'GOs Abiertos',
+inStock: 'Stock En Mano',
+viewAllGos: 'Ver GOs',
+viewAllStock: 'Ver Stock',
+buySlot: 'Comprar / Reclamar Slot →',
+heroSub: 'Pide como en Shopify, confirma tu slot y revisa tus foto proofs privados y Master List por región.',
+proxyBadge: 'TU PROXY COREANO DIRECTO',
+addToCart: 'Add to cart',
+buyNow: 'Confirmar y reclamar slot directo →',
+quantity: 'Cantidad',
+youMayLike: 'También te puede gustar',
+masterTitle: 'Master List Pública',
+masterSub: 'Nombres y teléfonos enmascarados por privacidad (~500 joiners). Inicia sesión para resaltar tu fila.',
+allFilter: 'Todos',
+allLots: 'Todos los GOs / Lotes',
+searchPlaceholder: 'Filtrar ítem o GO...',
+loginTitle: 'Inicia sesión como Joiner',
+loginSub: 'Consulta tus pedidos confirmados, cuánto debes pagar, tu dinero a favor, tu dirección privada y tus foto proofs.',
+loginBtn: 'Entrar a Mi Cuenta →',
+accountTitle: 'Mi Cuenta Privada',
+logout: 'Cerrar sesión',
+totalOrders: 'Total pedidos',
+totalPaid: 'Total abonado',
+pendingBal: 'Saldo pendiente',
+walletCredit: 'Dinero a favor',
+myOrders: 'Mis Pedidos Confirmados',
+myProofs: 'Foto Proofs de mis Ítems & Envíos',
+myAddress: 'Mi Dirección de Envío / Casillero',
+saveAddress: 'Guardar dirección privada',
+payTitle: 'Registrar Pago / Comprobante',
+sendReceipt: 'Enviar Comprobante',
+},
+en: {
+home: 'Home',
+gos: 'GOs',
+stock: 'In Stock',
+master: 'Master',
+account: 'Account',
+signIn: 'Sign In',
+favor: 'Credit',
+owe: 'Due',
+openGos: 'Open GOs',
+inStock: 'Ready In Stock',
+viewAllGos: 'Browse GOs',
+viewAllStock: 'Browse Stock',
+buySlot: 'Claim Slot / Shop Now →',
+heroSub: 'Shop like Shopify, confirm your slot, and access private item/shipping photo proofs & regional Master Lists.',
+proxyBadge: 'YOUR DIRECT KOREAN PROXY',
+addToCart: 'Add to cart',
+buyNow: 'Confirm & claim slot directly →',
+quantity: 'Quantity',
+youMayLike: 'You may also like',
+masterTitle: 'Public Master List',
+masterSub: 'Names & phones are masked for privacy (~500 joiners). Sign in to highlight your rows.',
+allFilter: 'All',
+allLots: 'All GOs / Batches',
+searchPlaceholder: 'Filter item or GO...',
+loginTitle: 'Joiner Sign In',
+loginSub: 'Check your confirmed orders, pending balance, wallet credit, private shipping address, and item/shipping proofs.',
+loginBtn: 'Sign In to My Account →',
+accountTitle: 'My Private Account',
+logout: 'Sign out',
+totalOrders: 'Total orders',
+totalPaid: 'Total paid',
+pendingBal: 'Balance due',
+walletCredit: 'Wallet Credit',
+myOrders: 'My Confirmed Orders',
+myProofs: 'My Item & Shipping Photo Proofs',
+myAddress: 'My Private Shipping / Forwarder Address',
+saveAddress: 'Save private address',
+payTitle: 'Submit Payment / Receipt Proof',
+sendReceipt: 'Submit Receipt',
+},
+};
+
+const SEED_JOINERS: JoinerProfile[] = [
+{
+id: 'j-camila',
+region: 'EC',
+name: 'Camila R.',
+phone: '+593 991 234 567',
+walletCredit: 15,
+address: {
+recipient: 'Camila Rodríguez',
+country: 'Ecuador',
+city: 'Quito',
+postal: '170515',
+line1: 'Av. República del Salvador N34-183, Depto 4B',
+notes: 'Portería 24h · Avisar por WhatsApp',
+},
+proofs: [
+{
+id: 'pr-1',
+type: 'ITEM_QC',
+title: 'Inspection Proof · LEE KNOW [KNOW] You/Nothing ver. + WM POB',
+date: 'Hoy · 14:20',
+carrier: 'Kaddy KR · Caja 10',
+tracking: 'En bodega KR',
+note: 'Álbum sellado + POB en sleeve y toploader rígido.',
+},
+],
+},
+{
+id: 'j-lucia',
+region: 'PE',
+name: 'Lucia M.',
+phone: '+51 941 111 222',
+walletCredit: 0,
+address: {
+recipient: 'Lucía Mendoza',
+country: 'Perú',
+city: 'Lima · Miraflores',
+postal: '15074',
+line1: 'Calle Schell 343, Int. 502',
+notes: 'Entrega tardes después de 5pm',
+},
+proofs: [
+{
+id: 'pr-2',
+type: 'SHIPPING',
+title: 'Dispatch & Tracking · ENHYPEN Anniversary Set',
+date: 'Ayer · 18:05',
+carrier: 'Olva Courier PE',
+tracking: 'PE-8841209',
+note: 'Empaque burbuja + guía adjunta.',
+},
+],
+},
+{
+id: 'j-valeria',
+region: 'WW',
+name: 'Valeria S.',
+phone: '+52 55 8833 2211',
+walletCredit: 5,
+address: {
+recipient: 'Valeria Sánchez',
+country: 'México',
+city: 'CDMX',
+postal: '06700',
+line1: 'Colima 220, Col. Roma Norte',
+notes: 'Forwarder Kaddy / envío directo',
+},
+proofs: [],
+},
 ];
 
-const CAMPAIGNS_SEED: Campaign[] = [
-  {
-    id: 'winter-village',
-    region: 'EC',
-    kind: 'GO',
-    title: '[Preorder] Stray Kids RUN IT & STAY in Winter Village',
-    closingLabel: 'CIERRE: 28 DIC · LOTE OFICIAL KR',
-    boxLabel: 'Caja 10 KR · Kaddy',
-    optionsCount: 4,
-    minPrice: 18,
-    p1Amount: 16,
-    p2Amount: 16,
-    images: [],
-    products: [
-      { code: '01', name: 'Long Sleeve', price: 48, soldOutMembers: ['Hyunjin_Jiniret'] },
-      { code: '02', name: 'Soon-Doong-Dori Cutlery', price: 22 },
-      { code: '03', name: 'SKZOO Plush Dancing Ver.', price: 32, soldOutMembers: ['Hyunjin_Jiniret'] },
-      { code: '04', name: 'SKZOO Secret Clicker Keyring', price: 18 },
-    ],
-    members: [
-      'General_Random',
-      'Bangchan_Wolfchan',
-      'Leeknow_Leebit',
-      'Changbin_Dwaekki',
-      'Hyunjin_Jiniret',
-      'Han_Han quokka',
-      'Felix_Bbokari',
-      'Seungmin_PuppyM',
-      'I.N_Foxin.y',
-    ],
-    bonusEvent: 'Por cada $38 USD en Winter Village recibes 1 SET (2 photocards) random bonus card de 4 tipos disponibles. Múltiples bonus se acumulan automáticamente.',
-    productNotice: 'Los artículos tipo card (ej. photocards / POBs) pueden venir sin sello individual para mayor protección: se colocan en sleeves y refuerzo rígido.',
-    shippingSchedule: 'Envío estimado desde Corea: Enero vía Korea Post / Kaddy (Caja 10 KR). Todos tus items del lote se consolidan juntos.',
-    importantNotes: [
-      'Los pedidos no pueden cancelarse ni reembolsarse una vez reclamado el slot.',
-      'Defectos menores de fábrica en empaques exteriores no están cubiertos.',
-    ],
-    sheetUrl: 'https://docs.google.com/spreadsheets',
-  },
-  {
-    id: 'dominate-stock',
-    region: 'WW',
-    kind: 'STOCK',
-    title: 'DOMINATE Experience Set PCs — Seoul Pop-Up',
-    closingLabel: 'EN MANO · CAJA 11 KR',
-    boxLabel: 'Caja 11 KR · Korea Post',
-    optionsCount: 3,
-    minPrice: 14,
-    p1Amount: 24,
-    p2Amount: 0,
-    images: [],
-    products: [
-      { code: '01', name: 'Experience Set PCs', price: 24 },
-      { code: '02', name: 'SKZOO Keyring', price: 28 },
-      { code: '03', name: 'Mini Photocard Pack', price: 14 },
-    ],
-    members: ['General_Random', 'Leeknow_Leebit', 'Hyunjin_Jiniret', 'Felix_Bbokari', 'I.N_Foxin.y'],
-    bonusEvent: 'Stock listo para consolidar en caja internacional.',
-    productNotice: 'Fotos reales disponibles por DM antes de enviar.',
-    shippingSchedule: 'Despacho inmediato tras confirmar pago completo.',
-    importantNotes: ['Stock limitado; se reserva al registrar comprobante.'],
-    sheetUrl: 'https://docs.google.com/spreadsheets',
-  },
-  {
-    id: 'know-pe-go',
-    region: 'PE',
-    kind: 'GO',
-    title: 'Lee Know — KNOW (GO Perú · Soles)',
-    closingLabel: 'CIERRE: 15 ENE · LOTE PERÚ',
-    boxLabel: 'Lote PE · Yape/Plin/SIP',
-    optionsCount: 3,
-    minPrice: 37,
-    p1Amount: 20,
-    p2Amount: 17,
-    images: [],
-    products: [
-      { code: '01', name: 'LO-FI VER.', price: 37 },
-      { code: '02', name: 'YOU / NOTHING VER.', price: 56 },
-      { code: '03', name: 'SET REGULARS', price: 107 },
-    ],
-    members: ['General_Random', 'Leeknow_Leebit', 'Felix_Bbokari', 'Hyunjin_Jiniret'],
-    bonusEvent: 'Compra inmediata al confirmar pago completo.',
-    productNotice: 'Empaque reforzado para photocards y álbumes.',
-    shippingSchedule: 'Consolidación local Perú (~S/.30 estimado).',
-    importantNotes: ['No backouts sin reemplazo.'],
-    sheetUrl: 'https://docs.google.com/spreadsheets',
-  },
+const SEED_PRODUCTS: ProductItem[] = [
+{
+id: 'p-ec-know',
+region: 'EC',
+kind: 'GO',
+group: 'Stray Kids',
+era: 'Lee Know [KNOW]',
+goSlug: 'ec-skz-know',
+title: '[PRE-ORDER] LEE KNOW – Special Solo Album [KNOW]',
+badge: 'PRE-ORDER · CAJA 10 KR',
+boxLabel: 'Caja 10 KR · Kaddy',
+releaseDate: '19 January 2027',
+estShipping: 'February 2027',
+basePrice: 23,
+p1Ratio: 0.5,
+gallery: [
+{ label: 'YOU / NOTHING VER.', bg: '#18181b', fg: '#ffffff', accent: '#ef4444' },
+{ label: 'PLAYBACK & LO-FI', bg: '#f4f4f5', fg: '#111111', accent: '#10b981' },
+{ label: 'STORE POB CARDS', bg: '#dbeafe', fg: '#111111', accent: '#1d4ed8' },
+],
+option1Label: 'Album Version',
+option1Choices: [
+{ name: 'You/Nothing ver.', delta: 0 },
+{ name: 'PLAYBACK VER.', delta: 4 },
+{ name: 'LO-FI VER.', delta: -2 },
+{ name: 'LOVE FIGHT VER.', delta: 4 },
+],
+option2Label: 'Store POB / Member',
+option2Choices: [
+{ name: 'NO POB', delta: 0 },
+{ name: 'WM', delta: 3 },
+{ name: 'MP', delta: 3 },
+{ name: 'KKT', delta: 3 },
+{ name: 'SW', delta: 3 },
+{ name: 'MK', delta: 3 },
+{ name: 'FANS SHOP', delta: 3 },
+{ name: 'AM', delta: 3 },
+{ name: 'DMM', delta: 3 },
+{ name: 'KMS', delta: 3 },
+{ name: 'SR', delta: 3 },
+{ name: 'MS', delta: 3 },
+],
+pobDetails: [
+'All albums include their original inclusions.',
+'One store-exclusive POB photocard is included per album when a POB option is selected.',
+'MS (A VER.) and DMM POBs are only available with YOU / NOTHING VER.',
+'PLAYBACK VER. and LOVE FIGHT VER. are only available without store-exclusive POBs.',
+],
+deadlines: [
+'WM: 6 January 2027',
+'MP / KKT / NO POB: 12 January 2027',
+'FANS / SW / MK / DMM / AM / SR / MS: 16 January 2027',
+],
+purchaseNotes: [
+'Final Sale. All albums are brand new, unopened and sealed.',
+'Consolidación internacional vía Kaddy / Korea Post se calcula en 2do Pago (P2).',
+],
+},
+{
+id: 'p-ec-this-that',
+region: 'EC',
+kind: 'GO',
+group: 'Stray Kids',
+era: 'THIS & THAT',
+goSlug: 'ec-skz-this-that',
+title: '[PRE-ORDER] Stray Kids "THIS & THAT" Album',
+badge: 'PRE-ORDER · CAJA 10 KR',
+boxLabel: 'Caja 10 KR · Kaddy',
+releaseDate: '24 January 2027',
+estShipping: 'February 2027',
+basePrice: 16,
+p1Ratio: 0.5,
+gallery: [{ label: 'THIS & THAT VER.', bg: '#f4f4f5', fg: '#111111', accent: '#ea580c' }],
+option1Label: 'Album Version',
+option1Choices: [
+{ name: 'Standard Ver.', delta: 0 },
+{ name: 'Limited Vinyl Ver.', delta: 12 },
+],
+option2Label: 'Member / POB',
+option2Choices: [
+{ name: 'General_Random', delta: 0 },
+{ name: 'Bangchan_Wolfchan', delta: 2 },
+{ name: 'Leeknow_Leebit', delta: 2 },
+{ name: 'Hyunjin_Jiniret', delta: 2, soldOut: true },
+{ name: 'Felix_Bbokari', delta: 2 },
+],
+pobDetails: ['Includes sleeve and rigid toploader protection for POB cards.'],
+deadlines: ['Cierre Lote EC: 14 January 2027'],
+purchaseNotes: ['Final Sale. No cancellations once slot is claimed.'],
+},
+{
+id: 'p-ec-stock',
+region: 'EC',
+kind: 'STOCK',
+group: 'Stray Kids',
+era: 'Stock EC',
+goSlug: 'ec-stock-ready',
+title: 'SKZOO & POBs En Mano — Stock Ecuador',
+badge: 'IN STOCK · ENTREGA INMEDIATA EC',
+boxLabel: 'En mano · Ecuador',
+releaseDate: 'Disponible ahora',
+estShipping: '2–4 días hábiles en Ecuador',
+basePrice: 18,
+p1Ratio: 1,
+gallery: [{ label: 'EC IN STOCK', bg: '#dbeafe', fg: '#111111', accent: '#1d4ed8' }],
+option1Label: 'Select Item',
+option1Choices: [
+{ name: 'SKZOO Keyring En Mano', delta: 0 },
+{ name: 'Official POB Set (2 PCs)', delta: 6 },
+],
+option2Label: 'Character',
+option2Choices: [
+{ name: 'Leeknow_Leebit', delta: 0 },
+{ name: 'Felix_Bbokari', delta: 0 },
+{ name: 'I.N_Foxin.y', delta: 0 },
+],
+pobDetails: ['Ítems físicos verificados listos para despacho local.'],
+deadlines: ['Stock limitado · Reserva al confirmar pedido.'],
+purchaseNotes: ['Final Sale. Foto inspection proof subida a tu cuenta tras reservar.'],
+},
+{
+id: 'p-pe-know',
+region: 'PE',
+kind: 'GO',
+group: 'Stray Kids',
+era: 'Lee Know [KNOW]',
+goSlug: 'pe-skz-know',
+title: '[PRE-ORDER PE] LEE KNOW – Solo Album [KNOW] (Soles)',
+badge: 'PRE-ORDER PE · YAPE / PLIN',
+boxLabel: 'Lote PE · Yape/Plin/SIP',
+releaseDate: '19 January 2027',
+estShipping: 'February 2027',
+basePrice: 85,
+p1Ratio: 0.5,
+gallery: [{ label: 'KNOW SOLO PE', bg: '#18181b', fg: '#ffffff', accent: '#ef4444' }],
+option1Label: 'Versión',
+option1Choices: [
+{ name: 'You/Nothing ver.', delta: 0 },
+{ name: 'PLAYBACK VER.', delta: 35 },
+{ name: 'LO-FI VER.', delta: -5 },
+],
+option2Label: 'Store POB',
+option2Choices: [
+{ name: 'NO POB', delta: 0 },
+{ name: 'WM', delta: 15 },
+{ name: 'SW', delta: 15 },
+],
+pobDetails: ['Prioridad pago completo en preventas Perú.'],
+deadlines: ['Cierre Preventa PE: 15 January 2027'],
+purchaseNotes: ['Pagos vía Yape, Plin o SIP.'],
+},
+{
+id: 'p-pe-enhypen',
+region: 'PE',
+kind: 'GO',
+group: 'ENHYPEN',
+era: 'Anniversary',
+goSlug: 'pe-en-anniversary',
+title: '[PRE-ORDER PE] ENHYPEN — Anniversary Merch Set',
+badge: 'LOTE PERÚ · SOLES',
+boxLabel: 'Lote PE · Olva / Lima',
+releaseDate: 'January 2027',
+estShipping: 'February 2027',
+basePrice: 115,
+p1Ratio: 0.5,
+gallery: [{ label: 'ENHYPEN ANNIV PE', bg: '#f4f4f5', fg: '#111111', accent: '#111111' }],
+option1Label: 'Set Option',
+option1Choices: [
+{ name: 'Anniversary Photocard Set', delta: 0 },
+{ name: 'Acrylic Stand + PC', delta: 15 },
+],
+option2Label: 'Member',
+option2Choices: [
+{ name: 'General_Random', delta: 0 },
+{ name: 'Jungwon', delta: 0 },
+{ name: 'Heeseung', delta: 0 },
+{ name: 'Sunghoon', delta: 0 },
+],
+pobDetails: ['Empaque con cartón rígido y sleeve protector.'],
+deadlines: ['Cierre Lote PE: 18 January 2027'],
+purchaseNotes: ['Final Sale.'],
+},
+{
+id: 'p-ww-know',
+region: 'WW',
+kind: 'GO',
+group: 'Stray Kids',
+era: 'Lee Know [KNOW]',
+goSlug: 'ww-skz-know',
+title: '[PRE-ORDER WW] LEE KNOW – Special Solo Album [KNOW]',
+badge: 'WORLDWIDE PROXY · KOREA POST / KADDY',
+boxLabel: 'Korea Post · Kaddy · Kfriday · tenso',
+releaseDate: '19 January 2027',
+estShipping: 'February 2027',
+basePrice: 21,
+p1Ratio: 0.5,
+gallery: [{ label: 'WW PROXY · KNOW', bg: '#18181b', fg: '#ffffff', accent: '#3b82f6' }],
+option1Label: 'Album Version',
+option1Choices: [
+{ name: 'You/Nothing ver.', delta: 0 },
+{ name: 'PLAYBACK VER.', delta: 4 },
+{ name: 'LO-FI VER.', delta: -2 },
+],
+option2Label: 'Store POB',
+option2Choices: [
+{ name: 'NO POB', delta: 0 },
+{ name: 'WM', delta: 3 },
+{ name: 'DMM', delta: 3 },
+],
+pobDetails: ['Direct forwarding to your Kaddy / Kfriday / tenso address or Korea Post EMS/K-Packet.'],
+deadlines: ['WM: 6 January 2027', 'General POBs: 16 January 2027'],
+purchaseNotes: ['Final Sale. Inspection photo uploaded to your private account.'],
+},
+{
+id: 'p-ww-stock',
+region: 'WW',
+kind: 'STOCK',
+group: 'Stray Kids',
+era: 'Kaddy Box 11',
+goSlug: 'ww-stock-box11',
+title: 'DOMINATE Seoul Pop-Up PCs — Ready to Ship WW',
+badge: 'IN STOCK KR · READY TO DISPATCH',
+boxLabel: 'Korea Post / Kaddy Box 11',
+releaseDate: 'In Warehouse KR',
+estShipping: 'Dispatches in 48h',
+basePrice: 24,
+p1Ratio: 1,
+gallery: [{ label: 'READY STOCK KR', bg: '#dbeafe', fg: '#111111', accent: '#111111' }],
+option1Label: 'Select Option',
+option1Choices: [
+{ name: 'Experience Set PCs', delta: 0 },
+{ name: 'SKZOO Plush Keyring', delta: 4 },
+],
+option2Label: 'Member',
+option2Choices: [
+{ name: 'Leeknow_Leebit', delta: 0 },
+{ name: 'Felix_Bbokari', delta: 0 },
+{ name: 'Hyunjin_Jiniret', delta: 0, soldOut: true },
+],
+pobDetails: ['In hand at KR proxy warehouse.'],
+deadlines: ['Ships immediately upon payment confirmation.'],
+purchaseNotes: ['Final Sale.'],
+},
 ];
 
-const ROWS_SEED: MasterRow[] = [
-  { id: 'r1', region: 'EC', kind: 'GO', goTitle: 'Winter Village', setLabel: 'WINTER VILLAGE — SET 1', setPhotoLabel: 'Set 1', joinerName: 'Camila R.', phoneMasked: '+593 991••••', phoneFull: '+593 991 234 567', itemLabel: '03. SKZOO Plush · Leeknow_Leebit', price: 32, p1Paid: false, p2Paid: false, shipped: false, boxLabel: 'Caja 10 KR · Kaddy', status: 'Pendiente' },
-  { id: 'r2', region: 'PE', kind: 'GO', goTitle: 'Winter Village', setLabel: 'WINTER VILLAGE — SET 1', setPhotoLabel: 'Set 1', joinerName: 'Lucia M.', phoneMasked: '+51 941••••', phoneFull: '+51 941 111 222', itemLabel: '01. Long Sleeve · Hyunjin_Jiniret', price: 48, p1Paid: false, p2Paid: false, shipped: false, boxLabel: 'Caja 10 KR · Kaddy', status: 'Pendiente' },
-  { id: 'r3', region: 'WW', kind: 'GO', goTitle: 'Winter Village', setLabel: 'WINTER VILLAGE — SET 1', setPhotoLabel: 'Set 1', joinerName: 'Valeria S.', phoneMasked: '+52 55 8••••', phoneFull: '+52 55 8833 2211', itemLabel: '03. SKZOO Plush · Felix_Bbokari', price: 32, p1Paid: true, p2Paid: true, shipped: true, boxLabel: 'Caja 10 KR · Kaddy', status: 'Comprado' },
-  { id: 'r4', region: 'EC', kind: 'GO', goTitle: 'Winter Village', setLabel: 'WINTER VILLAGE — SET 1', setPhotoLabel: 'Set 1', joinerName: 'Sofia A.', phoneMasked: '+57 310••••', phoneFull: '+57 310 089 4412', itemLabel: '02. Cutlery Set · Bangchan_Wolfchan', price: 22, p1Paid: true, p2Paid: false, shipped: false, boxLabel: 'Caja 10 KR · Kaddy', status: 'Abonado P1' },
-  { id: 'r5', region: 'WW', kind: 'STOCK', goTitle: 'DOMINATE Experience Set', setLabel: 'DOMINATE STOCK — SET 1', setPhotoLabel: 'Stock 1', joinerName: 'Camila R.', phoneMasked: '+593 991••••', phoneFull: '+593 991 234 567', itemLabel: '02. SKZOO Keyring · I.N_Foxin.y', price: 24, p1Paid: true, p2Paid: true, shipped: false, boxLabel: 'Caja 11 KR · Korea Post', status: 'Comprado' },
+const SEED_ROWS: MasterRow[] = [
+{ id: 'r1', region: 'EC', kind: 'GO', goSlug: 'ec-skz-know', goName: 'LEE KNOW [KNOW] · EC', joinerId: 'j-camila', joinerName: 'Camila R.', phone: '+593 991 234 567', item: 'You/Nothing ver. / WM', qty: 1, price: 26, paidAmount: 13, p1: true, p2: false, p3: false, shipped: false, box: 'Caja 10 KR · Kaddy', status: 'Abonado P1' },
+{ id: 'r2', region: 'EC', kind: 'GO', goSlug: 'ec-skz-this-that', goName: 'THIS & THAT · EC', joinerId: 'j-camila', joinerName: 'Camila R.', phone: '+593 991 234 567', item: 'Standard Ver. / Leeknow_Leebit', qty: 1, price: 18, paidAmount: 0, p1: false, p2: false, p3: false, shipped: false, box: 'Caja 10 KR · Kaddy', status: 'Pendiente' },
+{ id: 'r3', region: 'EC', kind: 'STOCK', goSlug: 'ec-stock-ready', goName: 'Stock Ecuador', joinerId: 'j-camila', joinerName: 'Camila R.', phone: '+593 991 234 567', item: 'SKZOO Keyring / I.N_Foxin.y', qty: 1, price: 18, paidAmount: 18, p1: true, p2: true, p3: true, shipped: true, box: 'En mano · Ecuador', status: 'Para entregar' },
+{ id: 'r4', region: 'PE', kind: 'GO', goSlug: 'pe-en-anniversary', goName: 'ENHYPEN Anniversary · PE', joinerId: 'j-lucia', joinerName: 'Lucia M.', phone: '+51 941 111 222', item: 'Anniversary Photocard Set / Jungwon', qty: 1, price: 115, paidAmount: 57.5, p1: true, p2: false, p3: false, shipped: false, box: 'Lote PE · Olva / Lima', status: 'Abonado P1' },
+{ id: 'r5', region: 'WW', kind: 'GO', goSlug: 'ww-skz-know', goName: 'LEE KNOW [KNOW] · WW', joinerId: 'j-valeria', joinerName: 'Valeria S.', phone: '+52 55 8833 2211', item: 'You/Nothing ver. / DMM', qty: 1, price: 24, paidAmount: 24, p1: true, p2: true, p3: false, shipped: false, box: 'Korea Post / Kaddy', status: 'Purchased' },
 ];
 
-const RECEIPTS_SEED: ReceiptItem[] = [
-  { id: 'rec1', region: 'EC', rowId: 'r1', joinerName: 'Camila R.', phoneFull: '+593 991 234 567', goTitle: 'Winter Village', itemLabel: '03. SKZOO Plush · Leeknow_Leebit', mode: 'P1', method: 'Wise', reference: 'WISE-8841', amount: 16, totalPrice: 32, walletUsed: 0, status: 'pending', createdAt: 'Hace 8 min' },
-  { id: 'rec2', region: 'PE', rowId: 'r2', joinerName: 'Lucia M.', phoneFull: '+51 941 111 222', goTitle: 'Winter Village', itemLabel: '01. Long Sleeve · Hyunjin_Jiniret', mode: 'FULL', method: 'Banco KR', reference: 'KR-30291', amount: 48, totalPrice: 48, walletUsed: 0, status: 'pending', createdAt: 'Hace 22 min' },
+const SEED_RECEIPTS: ReceiptItem[] = [
+{ id: 'rec1', region: 'EC', rowId: 'r2', joinerId: 'j-camila', joinerName: 'Camila R.', phone: '+593 991 234 567', goName: 'THIS & THAT · EC', item: 'Standard Ver. / Leeknow_Leebit', mode: 'P1', method: 'Wise', ref: 'WISE-8841', amount: 9, total: 18, proofAccent: '#ec4899', status: 'pending', when: 'Hace 8 min' },
+{ id: 'rec2', region: 'PE', rowId: 'r4', joinerId: 'j-lucia', joinerName: 'Lucia M.', phone: '+51 941 111 222', goName: 'ENHYPEN Anniversary · PE', item: 'Anniversary Photocard Set / Jungwon', mode: 'P2', method: 'Yape', ref: 'YAPE-30291', amount: 57.5, total: 115, proofAccent: '#3b82f6', status: 'pending', when: 'Hace 22 min' },
+{ id: 'rec3', region: 'WW', rowId: 'r5', joinerId: 'j-valeria', joinerName: 'Valeria S.', phone: '+52 55 8833 2211', goName: 'LEE KNOW [KNOW] · WW', item: 'You/Nothing ver. / DMM', mode: 'P3', method: 'Wise', ref: 'WISE-9920', amount: 12, total: 24, proofAccent: '#10b981', status: 'pending', when: '12 mins ago' },
 ];
+
+function money(amount: number, currency: 'USD' | 'PEN') {
+const n = Number(amount) || 0;
+return currency === 'PEN' ? S/. ${n.toFixed(2)} PEN : $${n.toFixed(2)} USD;
+}
+
+function maskName(name: string, isMine: boolean) {
+if (isMine) return ${name} (Tú);
+const parts = String(name || '').trim().split(/\s+/);
+if (parts.length > 1) return ${parts[0].slice(0, 3)}•• ${parts[1][0]}.;
+return String(name || '').slice(0, 3) + '•••';
+}
+
+function maskPhone(phone: string, isMine: boolean) {
+if (isMine) return phone || '—';
+const parts = String(phone || '').trim().split(/\s+/);
+if (parts.length >= 2) return ${parts[0]} ${parts[1].slice(0, 2)}••••;
+return String(phone || '').slice(0, 5) + '••••';
+}
 
 export default function Page() {
-  const [user, setUser] = useState<User | null>(null);
-  const [showRegionGate, setShowRegionGate] = useState<boolean>(false);
-  const [regionFilter, setRegionFilter] = useState<'ALL' | RegionCode>('ALL');
+const [user, setUser] = useState<User | null>(null);
+const [view, setView] = useState<'gate' | 'shop' | 'admin'>('gate');
+const [region, setRegion] = useState('EC');
+const [lang, setLang] = useState('es');
+const [page, setPage] = useState<'home' | 'gos' | 'stock' | 'product' | 'master' | 'account'>('home');
 
-  const [mode, setMode] = useState<'client' | 'admin'>('client');
-  const [catalogKind, setCatalogKind] = useState<Kind>('GO'); // Separa GOs de Stock
-  const [tab, setTab] = useState<'gos' | 'master' | 'account'>('gos');
+const [joiners, setJoiners] = useState<JoinerProfile[]>(SEED_JOINERS);
+const [loggedJoinerId, setLoggedJoinerId] = useState<string | null>(null);
+const [loginName, setLoginName] = useState('');
+const [loginPhone, setLoginPhone] = useState('');
+const [loginError, setLoginError] = useState('');
 
-  const [joiners, setJoiners] = useState<JoinerAccount[]>(JOINERS_SEED);
-  const [activeJoinerId, setActiveJoinerId] = useState<string>('j-camila');
-  const [loginName, setLoginName] = useState<string>('Camila R.');
-  const [loginPhone, setLoginPhone] = useState<string>('+593 991 234 567');
-  const [loginMsg, setLoginMsg] = useState<string>('');
+const [products, setProducts] = useState<ProductItem[]>(SEED_PRODUCTS);
+const [rows, setRows] = useState<MasterRow[]>(SEED_ROWS);
+const [receipts, setReceipts] = useState<ReceiptItem[]>(SEED_RECEIPTS);
 
-  const [campaigns, setCampaigns] = useState<Campaign[]>(CAMPAIGNS_SEED);
-  const [rows, setRows] = useState<MasterRow[]>(ROWS_SEED);
-  const [receipts, setReceipts] = useState<ReceiptItem[]>(RECEIPTS_SEED);
+const [selectedProductId, setSelectedProductId] = useState('p-ec-know');
+const [galleryIdx, setGalleryIdx] = useState(0);
+const [opt1Idx, setOpt1Idx] = useState(0);
+const [opt2Idx, setOpt2Idx] = useState(0);
+const [qty, setQty] = useState(1);
 
-  const [selectedCampaignId, setSelectedCampaignId] = useState<string>('winter-village');
-  const [carouselIdx, setCarouselIdx] = useState<number>(0);
-  const [selectedProductCode, setSelectedProductCode] = useState<string>('03');
-  const [selectedMember, setSelectedMember] = useState<string>('Leeknow_Leebit');
-  const [qty, setQty] = useState<number>(1);
+const [groupFilter, setGroupFilter] = useState('ALL');
+const [eraFilter, setEraFilter] = useState('ALL');
+const [masterKindFilter, setMasterKindFilter] = useState<'ALL' | Kind>('ALL');
+const [masterGoFilter, setMasterGoFilter] = useState('ALL');
+const [masterSearch, setMasterSearch] = useState('');
 
-  const [masterGoFilter, setMasterGoFilter] = useState<string>('ALL');
-  const [masterSearch, setMasterSearch] = useState<string>('');
+const [cart, setCart] = useState<CartItem[]>([]);
+const [cartOpen, setCartOpen] = useState(false);
+const [checkoutOpen, setCheckoutOpen] = useState(false);
+const [checkoutApplyWallet, setCheckoutApplyWallet] = useState(false);
+const [checkoutPlan, setCheckoutPlan] = useState<'P1' | 'FULL'>('P1');
+const [ack1, setAck1] = useState(false);
+const [ack2, setAck2] = useState(false);
 
-  const [receiptRowId, setReceiptRowId] = useState<string>('r1');
-  const [receiptMode, setReceiptMode] = useState<PaymentMode>('P1');
-  const [useWalletCredit, setUseWalletCredit] = useState<boolean>(false);
-  const [method, setMethod] = useState<string>('Wise');
-  const [reference, setReference] = useState<string>('');
-  const [receiptFile, setReceiptFile] = useState<File | null>(null);
-  const [receiptPreview, setReceiptPreview] = useState<string>('');
+const [receiptRowId, setReceiptRowId] = useState('r2');
+const [receiptMode, setReceiptMode] = useState('P1');
+const [receiptCustomAmt, setReceiptCustomAmt] = useState('');
+const [applyWallet, setApplyWallet] = useState(false);
+const [receiptMethod, setReceiptMethod] = useState('Wise');
+const [receiptRef, setReceiptRef] = useState('');
+const [receiptFile, setReceiptFile] = useState<File | null>(null);
+const [receiptPreview, setReceiptPreview] = useState('');
 
-  const [showCreateForm, setShowCreateForm] = useState<boolean>(false);
-  const [newKind, setNewKind] = useState<Kind>('GO');
-  const [newRegion, setNewRegion] = useState<RegionCode>('EC');
-  const [newTitle, setNewTitle] = useState<string>('');
-  const [newBox, setNewBox] = useState<string>('Cierre: 30 Dic · Caja 11 KR');
-  const [newProductsRaw, setNewProductsRaw] = useState<string>('01. SKZOO 10cm Plush:$26, 02. Trading Card Set:$15');
-  const [newBonus, setNewBonus] = useState<string>('Por cada $35 USD recibes 1 photocard POB aleatoria.');
-  const [banner, setBanner] = useState<string>('');
+const [adminRegion, setAdminRegion] = useState('EC');
+const [adminGoFilter, setAdminGoFilter] = useState('ALL');
+const [showCreateProd, setShowCreateProd] = useState(false);
+const [newProdTitle, setNewProdTitle] = useState('');
+const [newProdGroup, setNewProdGroup] = useState('Stray Kids');
+const [newProdEra, setNewProdEra] = useState('Nuevo Lote');
+const [newProdKind, setNewProdKind] = useState('GO');
+const [newProdPrice, setNewProdPrice] = useState('25');
+const [newProdBox, setNewProdBox] = useState('Caja 11 KR · Kaddy');
 
-  const activeJoiner = useMemo(
-    () => joiners.find((j) => j.id === activeJoinerId) ?? joiners[0],
-    [joiners, activeJoinerId]
-  );
+const [proofJoinerId, setProofJoinerId] = useState('j-camila');
+const [proofType, setProofType] = useState<'ITEM_QC' | 'SHIPPING'>('ITEM_QC');
+const [proofTitle, setProofTitle] = useState('');
+const [proofCarrier, setProofCarrier] = useState('Korea Post / Kaddy');
+const [proofTracking, setProofTracking] = useState('');
+const [proofNote, setProofNote] = useState('');
+const [proofFile, setProofFile] = useState<File | null>(null);
+const [proofPreview, setProofPreview] = useState('');
 
-  const filteredCampaigns = useMemo(() => {
-    return campaigns.filter((c) => {
-      const okKind = c.kind === catalogKind;
-      const okRegion = regionFilter === 'ALL' ? true : c.region === regionFilter;
-      return okKind && okRegion;
-    });
-  }, [campaigns, catalogKind, regionFilter]);
+const [toastMsg, setToastMsg] = useState('');
 
-  const selectedCampaign = useMemo(() => {
-    return (
-      filteredCampaigns.find((c) => c.id === selectedCampaignId) ??
-      filteredCampaigns[0] ??
-      campaigns[0]
-    );
-  }, [filteredCampaigns, selectedCampaignId, campaigns]);
+function showToast(msg: string) {
+setToastMsg(msg);
+setTimeout(() => setToastMsg((curr) => (curr === msg ? '' : curr)), 2600);
+}
 
-  const currentProduct =
-    selectedCampaign?.products.find((p) => p.code === selectedProductCode) ??
-    selectedCampaign?.products[0];
+const t = (key: string) => I18N[lang]?.[key] || I18N.es[key] || key;
+const reg = REGIONS[region];
 
-  const myRows = useMemo(
-    () => rows.filter((r) => r.joinerName.toLowerCase() === activeJoiner.name.toLowerCase()),
-    [rows, activeJoiner.name]
-  );
+const joiner = useMemo(
+() => joiners.find((j) => j.id === loggedJoinerId) ?? null,
+[joiners, loggedJoinerId]
+);
 
-  // Cálculo de saldo pendiente y dinero a favor del joiner
-  const joinerFinance = useMemo(() => {
-    let totalOrders = 0;
-    let totalPaid = 0;
-    for (const r of myRows) {
-      totalOrders += r.price;
-      const paidForRow =
-        r.p1Paid && r.p2Paid
-          ? r.price
-          : r.p1Paid
-            ? Number((r.price * 0.5).toFixed(2))
-            : 0;
-      totalPaid += paidForRow;
-    }
-    const rawDue = Math.max(0, Number((totalOrders - totalPaid).toFixed(2)));
-    const credit = activeJoiner.walletCredit;
-    const netDue = Math.max(0, Number((rawDue - credit).toFixed(2)));
-    const creditInFavor =
-      rawDue === 0 ? credit : Math.max(0, Number((credit - rawDue).toFixed(2)));
-    return { totalOrders, totalPaid, rawDue, netDue, creditInFavor };
-  }, [myRows, activeJoiner.walletCredit]);
+const finance = useMemo(() => {
+if (!joiner) return { total: 0, paid: 0, rawPending: 0, netPending: 0, creditInFavor: 0, mine: [] as MasterRow[] };
+const mine = rows.filter(
+(r) =>
+r.joinerId === joiner.id ||
+(r.joinerName.toLowerCase() === joiner.name.toLowerCase() &&
+r.phone.replace(/\s+/g, '') === joiner.phone.replace(/\s+/g, ''))
+);
+let total = 0;
+let paid = 0;
+for (const r of mine) {
+total += r.price;
+paid += Math.min(r.price, Math.max(0, r.paidAmount || 0));
+}
+const rawPending = Math.max(0, Number((total - paid).toFixed(2)));
+const credit = joiner.walletCredit || 0;
+const netPending = Math.max(0, Number((rawPending - credit).toFixed(2)));
+const creditInFavor = rawPending === 0 ? credit : Math.max(0, Number((credit - rawPending).toFixed(2)));
+return { total, paid, rawPending, netPending, creditInFavor, mine };
+}, [joiner, rows]);
 
-  const pendingReceipts = useMemo(
-    () => receipts.filter((r) => r.status === 'pending'),
-    [receipts]
-  );
+const activeProd = useMemo(() => {
+const regProds = products.filter((p) => p.region === region);
+return regProds.find((p) => p.id === selectedProductId) ?? regProds[0] ?? products[0];
+}, [products, region, selectedProductId]);
 
-  const visibleMasterRows = useMemo(() => {
-    return rows.filter((r) => {
-      const okRegion = regionFilter === 'ALL' ? true : r.region === regionFilter;
-      const okGo = masterGoFilter === 'ALL' ? true : r.goTitle === masterGoFilter;
-      const q = masterSearch.trim().toLowerCase();
-      const okSearch =
-        !q ||
-        r.joinerName.toLowerCase().includes(q) ||
-        r.phoneFull.toLowerCase().includes(q) ||
-        r.itemLabel.toLowerCase().includes(q) ||
-        r.goTitle.toLowerCase().includes(q);
-      return okRegion && okGo && okSearch;
-    });
-  }, [rows, regionFilter, masterGoFilter, masterSearch]);
+const unitPrice = useMemo(() => {
+if (!activeProd) return 0;
+const o1 = activeProd.option1Choices[opt1Idx] ?? activeProd.option1Choices[0];
+const o2 = activeProd.option2Choices[opt2Idx] ?? activeProd.option2Choices[0];
+return Math.max(1, Number((activeProd.basePrice + (o1?.delta || 0) + (o2?.delta || 0)).toFixed(2)));
+}, [activeProd, opt1Idx, opt2Idx]);
 
-  const selectedReceiptRow = useMemo(
-    () => myRows.find((r) => r.id === receiptRowId) ?? myRows[0] ?? rows[0],
-    [myRows, receiptRowId, rows]
-  );
+const pendingReceipts = useMemo(() => receipts.filter((r) => r.status === 'pending'), [receipts]);
 
-  const computedReceiptAmount = useMemo(() => {
-    if (!selectedReceiptRow) return 0;
-    const base =
-      receiptMode === 'FULL'
-        ? selectedReceiptRow.price
-        : Number((selectedReceiptRow.price / 2).toFixed(2));
-    const discount = useWalletCredit ? Math.min(base, activeJoiner.walletCredit) : 0;
-    return Math.max(0, Number((base - discount).toFixed(2)));
-  }, [selectedReceiptRow, receiptMode, useWalletCredit, activeJoiner.walletCredit]);
+useEffect(() => {
+const unsub = onAuthStateChanged(firebaseAuth, (u) => setUser(u));
+(async () => {
+try {
+const res = await fetch('/api/ttalgihyune/workspace?includeLegacy=1', { cache: 'no-store' });
+if (!res.ok) return;
+const data = await res.json();
+if (Array.isArray(data.rows) && data.rows.length) {
+setRows((prev) => [
+...data.rows.map((r: any) => ({
+id: r.id,
+region: (r.region || 'EC') as RegionCode,
+kind: (r.kind || 'GO') as Kind,
+goSlug: r.goSlug || 'legacy-go',
+goName: r.goTitle || 'GO',
+joinerId: r.joinerId || 'legacy-joiner',
+joinerName: r.joinerName || 'Joiner',
+phone: r.phoneFull || '',
+item: r.itemLabel || '',
+qty: 1,
+price: Number(r.price) || 0,
+paidAmount: r.p1Paid && r.p2Paid ? Number(r.price) : r.p1Paid ? Number(r.price) * 0.5 : 0,
+p1: Boolean(r.p1Paid),
+p2: Boolean(r.p2Paid),
+p3: Boolean(r.p3Paid),
+shipped: Boolean(r.shipped),
+box: r.boxLabel || 'Caja KR',
+status: r.status || 'Pendiente',
+})),
+...prev,
+]);
+}
+} catch {
+// Conserva datos iniciales
+}
+})();
+return () => unsub();
+}, []);
 
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const fromUrl = parseRegionParam(params.get('region'));
-    if (fromUrl) setRegionFilter(fromUrl);
-  }, []);
+function enterRegion(code: RegionCode) {
+setRegion(code);
+setLang(REGIONS[code].defaultLang);
+setView('shop');
+setPage('home');
+setGroupFilter('ALL');
+setEraFilter('ALL');
+setMasterGoFilter('ALL');
+const first = products.find((p) => p.region === code);
+if (first) setSelectedProductId(first.id);
+}
 
-  useEffect(() => {
-    const unsub = onAuthStateChanged(firebaseAuth, (u) => setUser(u));
-    (async () => {
-      try {
-        const res = await fetch('/api/ttalgihyune/workspace?includeLegacy=1', { cache: 'no-store' });
-        if (!res.ok) return;
-        const data = await res.json();
-        if (Array.isArray(data.campaigns) && data.campaigns.length) {
-          setCampaigns((prev) => [
-            ...data.campaigns.map((c: any) => ({ ...c, kind: c.kind || 'GO', region: c.region || 'EC' })),
-            ...prev.filter((p) => !data.campaigns.some((d: any) => d.id === p.id)),
-          ]);
-        }
-        if (Array.isArray(data.rows) && data.rows.length) {
-          setRows((prev) => [
-            ...data.rows.map((r: any) => ({ ...r, kind: r.kind || 'GO', region: r.region || 'EC' })),
-            ...prev.filter((p) => !data.rows.some((d: any) => d.id === p.id)),
-          ]);
-        }
-        if (Array.isArray(data.receipts) && data.receipts.length) {
-          setReceipts((prev) => [
-            ...data.receipts.map((r: any) => ({ ...r, region: r.region || 'EC' })),
-            ...prev.filter((p) => !data.receipts.some((d: any) => d.id === p.id)),
-          ]);
-        }
-      } catch {
-        // Mantiene datos visibles
-      }
-    })();
-    return () => unsub();
-  }, []);
+function handleAddToCart(openCheckoutDirectly = false) {
+if (!activeProd) return;
+const o1 = activeProd.option1Choices[opt1Idx] ?? activeProd.option1Choices[0];
+const o2 = activeProd.option2Choices[opt2Idx] ?? activeProd.option2Choices[0];
+if (o1?.soldOut || o2?.soldOut) return;
 
-  function handleJoinerLogin(e: React.FormEvent) {
-    e.preventDefault();
-    const cleanName = loginName.trim();
-    const cleanPhone = loginPhone.trim();
-    if (!cleanName || !cleanPhone) {
-      setLoginMsg('Escribe tu nombre y celular/WhatsApp para ver tu cuenta.');
-      return;
-    }
-    const found = joiners.find(
-      (j) =>
-        j.name.toLowerCase() === cleanName.toLowerCase() ||
-        j.phoneDisplay.replace(/\s+/g, '') === cleanPhone.replace(/\s+/g, '')
-    );
-    if (found) {
-      setActiveJoinerId(found.id);
-      setLoginMsg(`Sesión iniciada como ${found.name}.`);
-      return;
-    }
-    const created: JoinerAccount = {
-      id: `j-${Date.now()}`,
-      region: regionFilter === 'ALL' ? 'EC' : regionFilter,
-      name: cleanName,
-      phoneDisplay: cleanPhone,
-      walletCredit: 0,
-      pinOrEmailHint: user?.email || 'sin correo',
-    };
-    setJoiners((prev) => [created, ...prev]);
-    setActiveJoinerId(created.id);
-    setLoginMsg(`Perfil creado para ${cleanName} (joiner nuevo).`);
+const item: CartItem = {
+  id: `ci-${Date.now()}`,
+  region: activeProd.region,
+  kind: activeProd.kind,
+  goSlug: activeProd.goSlug,
+  goName: `${activeProd.era} · ${activeProd.region}`,
+  boxLabel: activeProd.boxLabel,
+  title: activeProd.title,
+  variantLabel: `${o1.name} / ${o2.name}`,
+  unitPrice,
+  qty,
+};
+setCart((prev) => [...prev, item]);
+if (openCheckoutDirectly) {
+  if (!joiner) {
+    setPage('account');
+    setLoginError('Inicia sesión con tu nombre y WhatsApp antes de confirmar tu pedido.');
+    return;
   }
+  setAck1(false);
+  setAck2(false);
+  setCheckoutOpen(true);
+} else {
+  setCartOpen(true);
+  showToast(lang === 'en' ? 'Added to cart' : 'Agregado al carrito');
+}
 
-  function exportMasterCsv() {
-    const headers = ['Region', 'Tipo', 'GO', 'Set', 'Nombre', 'Celular', 'Pedido', 'Precio', 'P1', 'P2', 'Envio', 'Caja', 'Estado'];
-    const lines = [
-      headers.join(','),
-      ...visibleMasterRows.map((r) =>
-        [
-          r.region,
-          r.kind,
-          `"${r.goTitle}"`,
-          `"${r.setLabel}"`,
-          `"${r.joinerName}"`,
-          `"${r.phoneFull}"`,
-          `"${r.itemLabel}"`,
-          r.price,
-          r.p1Paid ? 'SI' : 'NO',
-          r.p2Paid ? 'SI' : 'NO',
-          r.shipped ? 'SI' : 'NO',
-          `"${r.boxLabel}"`,
-          `"${r.status}"`,
-        ].join(',')
-      ),
-    ];
-    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `ttalgihyune-masterlist-${catalogKind.toLowerCase()}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+
+}
+
+async function handleCommitCheckout() {
+if (!joiner) return;
+if (!ack1 || !ack2) {
+showToast('Marca ambas casillas de confirmación para finalizar.');
+return;
+}
+const items = cart.filter((i) => i.region === region);
+if (!items.length) return;
+
+const subtotal = items.reduce((acc, i) => acc + i.unitPrice * i.qty, 0);
+const walletUsed = checkoutApplyWallet ? Math.min(subtotal, joiner.walletCredit) : 0;
+
+if (walletUsed > 0) {
+  setJoiners((prev) =>
+    prev.map((j) =>
+      j.id === joiner.id ? { ...j, walletCredit: Math.max(0, Number((j.walletCredit - walletUsed).toFixed(2))) } : j
+    )
+  );
+}
+
+const createdRows: MasterRow[] = items.map((item, idx) => ({
+  id: `r-${Date.now()}-${idx}`,
+  region: item.region,
+  kind: item.kind,
+  goSlug: item.goSlug,
+  goName: item.goName,
+  joinerId: joiner.id,
+  joinerName: joiner.name,
+  phone: joiner.phone,
+  item: `${item.variantLabel} ×${item.qty}`,
+  qty: item.qty,
+  price: Number((item.unitPrice * item.qty).toFixed(2)),
+  paidAmount: 0,
+  p1: false,
+  p2: false,
+  p3: false,
+  shipped: false,
+  box: item.boxLabel,
+  status: 'Pendiente',
+}));
+
+setRows((prev) => [...createdRows, ...prev]);
+setCart((prev) => prev.filter((i) => i.region !== region));
+setCheckoutApplyWallet(false);
+setCheckoutOpen(false);
+setPage('account');
+showToast(lang === 'en' ? 'Order confirmed & logged!' : 'Pedido confirmado y registrado en Master List');
+
+if (user) {
+  try {
+    const headers = await getAuthHeaders();
+    for (const r of createdRows) {
+      await fetch('/api/ttalgihyune/claims', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          region: r.region,
+          kind: r.kind,
+          campaignTitle: r.goName,
+          boxLabel: r.box,
+          itemLabel: r.item,
+          price: r.price,
+          joinerName: r.joinerName,
+          phoneFull: r.phone,
+        }),
+      });
+    }
+  } catch {
+    // Reflejado en UI
   }
+}
 
-  async function handleClaimSlot() {
-    if (!selectedCampaign || !currentProduct) return;
-    const total = Number((currentProduct.price * qty).toFixed(2));
-    const itemLabel = `${currentProduct.code}. ${currentProduct.name} · ${selectedMember}`;
-    const newRow: MasterRow = {
-      id: `r-${Date.now()}`,
-      region: selectedCampaign.region,
-      kind: selectedCampaign.kind,
-      goTitle: selectedCampaign.title.replace(/^\[.*?\]\s*/, '').slice(0, 28),
-      setLabel: `${selectedCampaign.title.slice(0, 16).toUpperCase()} — SET 1`,
-      setPhotoLabel: 'Set 1',
-      joinerName: activeJoiner.name,
-      phoneMasked: activeJoiner.phoneDisplay.slice(0, 8) + '••••',
-      phoneFull: activeJoiner.phoneDisplay,
-      itemLabel,
-      price: total,
-      p1Paid: false,
-      p2Paid: false,
-      shipped: false,
-      boxLabel: selectedCampaign.boxLabel,
-      status: 'Pendiente',
-    };
-    setRows((prev) => [newRow, ...prev]);
-    setReceiptRowId(newRow.id);
-    setBanner(`Slot reclamado en ${selectedCampaign.kind}: ${itemLabel} (${formatRegionMoney(total, selectedCampaign.region)}).`);
 
-    if (user) {
-      try {
-        const headers = await getAuthHeaders();
-        await fetch('/api/ttalgihyune/claims', {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({
-            region: selectedCampaign.region,
-            kind: selectedCampaign.kind,
-            campaignId: selectedCampaign.id,
-            campaignTitle: selectedCampaign.title,
-            boxLabel: selectedCampaign.boxLabel,
-            itemLabel,
-            price: total,
-            joinerName: activeJoiner.name,
-            phoneFull: activeJoiner.phoneDisplay,
-          }),
-        });
-      } catch {
-        // Reflejado en UI
-      }
-    }
+}
+
+function handleJoinerSignIn(e: React.FormEvent) {
+e.preventDefault();
+const cleanName = loginName.trim();
+const cleanPhone = loginPhone.trim();
+if (!cleanName || !cleanPhone) {
+setLoginError('Ingresa tu nombre y WhatsApp.');
+return;
+}
+const existing = joiners.find(
+(j) =>
+j.name.toLowerCase() === cleanName.toLowerCase() ||
+j.phone.replace(/\s+/g, '') === cleanPhone.replace(/\s+/g, '')
+);
+if (existing) {
+setLoggedJoinerId(existing.id);
+setLoginError('');
+return;
+}
+const created: JoinerProfile = {
+id: j-${Date.now()},
+region,
+name: cleanName,
+phone: cleanPhone,
+walletCredit: 0,
+address: { recipient: cleanName, country: reg.name, city: '', postal: '', line1: '', notes: '' },
+proofs: [],
+};
+setJoiners((prev) => [created, ...prev]);
+setLoggedJoinerId(created.id);
+setLoginError('');
+}
+
+async function handleSubmitReceipt(e: React.FormEvent) {
+e.preventDefault();
+if (!joiner) return;
+const recRow = finance.mine.find((r) => r.id === receiptRowId) ?? finance.mine[0];
+if (!recRow) return;
+
+const dueOnRow = Math.max(0, Number((recRow.price - (recRow.paidAmount || 0)).toFixed(2)));
+let base = recRow.price;
+if (receiptMode === 'FULL') base = dueOnRow || recRow.price;
+else if (receiptMode === 'P1') base = Number((recRow.price * 0.5).toFixed(2));
+else if (receiptMode === 'P2') base = dueOnRow || Number((recRow.price * 0.5).toFixed(2));
+else if (receiptMode === 'P3') base = Number(receiptCustomAmt) || 12;
+else base = Number(receiptCustomAmt) || 10;
+
+const walletUsed = applyWallet ? Math.min(base, joiner.walletCredit) : 0;
+const amount = Math.max(0, Number((base - walletUsed).toFixed(2)));
+
+let uploadedUrl = receiptPreview;
+if (receiptFile && user) {
+  try {
+    uploadedUrl = await uploadReceiptImage(receiptFile, user.uid);
+  } catch {
+    // Conserva preview local
   }
+}
 
-  async function handleReceiptSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!selectedReceiptRow) return;
-    const base =
-      receiptMode === 'FULL'
-        ? selectedReceiptRow.price
-        : Number((selectedReceiptRow.price / 2).toFixed(2));
-    const walletUsed = useWalletCredit ? Math.min(base, activeJoiner.walletCredit) : 0;
-    const amount = Math.max(0, Number((base - walletUsed).toFixed(2)));
+if (walletUsed > 0) {
+  setJoiners((prev) =>
+    prev.map((j) =>
+      j.id === joiner.id ? { ...j, walletCredit: Math.max(0, Number((j.walletCredit - walletUsed).toFixed(2))) } : j
+    )
+  );
+}
 
-    let receiptUrl = receiptPreview;
-    if (receiptFile && user) {
-      try {
-        receiptUrl = await uploadReceiptImage(receiptFile, user.uid);
-      } catch {
-        // Conserva preview local si storage no está listo
-      }
-    }
+const newRec: ReceiptItem = {
+  id: `rec-${Date.now()}`,
+  region: recRow.region,
+  rowId: recRow.id,
+  joinerId: joiner.id,
+  joinerName: joiner.name,
+  phone: joiner.phone,
+  goName: recRow.goName,
+  item: recRow.item,
+  mode: receiptMode,
+  method: receiptMethod || 'Wise',
+  ref: receiptRef.trim() || 'SIN-REF',
+  amount,
+  total: recRow.price,
+  imageUrl: uploadedUrl,
+  proofAccent: '#ec4899',
+  status: 'pending',
+  when: 'Ahora',
+};
 
-    if (walletUsed > 0) {
-      setJoiners((prev) =>
-        prev.map((j) =>
-          j.id === activeJoiner.id
-            ? { ...j, walletCredit: Math.max(0, Number((j.walletCredit - walletUsed).toFixed(2))) }
-            : j
-        )
-      );
-    }
+setReceipts((prev) => [newRec, ...prev]);
+setReceiptRef('');
+setReceiptCustomAmt('');
+setReceiptFile(null);
+setReceiptPreview('');
+setApplyWallet(false);
+showToast(lang === 'en' ? 'Receipt submitted!' : 'Comprobante enviado');
 
-    const rec: ReceiptItem = {
-      id: `rec-${Date.now()}`,
-      region: selectedReceiptRow.region,
-      rowId: selectedReceiptRow.id,
-      joinerName: activeJoiner.name,
-      phoneFull: activeJoiner.phoneDisplay,
-      goTitle: selectedReceiptRow.goTitle,
-      itemLabel: selectedReceiptRow.itemLabel,
-      mode: receiptMode,
-      method,
-      reference: reference.trim() || 'SIN-REF',
-      amount,
-      totalPrice: selectedReceiptRow.price,
-      walletUsed,
-      receiptUrl,
-      status: 'pending',
-      createdAt: 'Ahora',
-    };
-    setReceipts((prev) => [rec, ...prev]);
-    setReference('');
-    setReceiptFile(null);
-    setReceiptPreview('');
-    setUseWalletCredit(false);
-    setBanner(`Comprobante enviado por ${formatRegionMoney(amount, selectedReceiptRow.region)}.`);
 
-    if (user) {
-      try {
-        const headers = await getAuthHeaders();
-        await fetch('/api/ttalgihyune/receipts', {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({
-            region: selectedReceiptRow.region,
-            rowId: selectedReceiptRow.id,
-            mode: receiptMode,
-            method,
-            reference: rec.reference,
-            walletUsed,
-            receiptUrl,
-          }),
-        });
-      } catch {
-        // Reflejado en UI
-      }
-    }
-  }
+}
 
-  async function handleAdminAction(payload: Record<string, unknown>) {
-    if (payload.action === 'create_campaign') {
-      const parsedProducts: ProductItem[] = String(newProductsRaw || '')
-        .split(',')
-        .map((chunk, i) => {
-          const [left, right] = chunk.split(':');
-          const price = Number((right || '25').replace(/[^0-9.]/g, '')) || 25;
-          const rawLabel = (left || `Set ${i + 1}`).trim();
-          const code = String(i + 1).padStart(2, '0');
-          return { code, name: rawLabel.replace(/^\d+\.\s*/, ''), price };
-        });
+async function handleApproveReceipt(rec: ReceiptItem, decision: 'approved' | 'rejected') {
+setReceipts((prev) => prev.map((r) => (r.id === rec.id ? { ...r, status: decision } : r)));
+if (decision === 'approved') {
+setRows((prev) =>
+prev.map((row) => {
+if (row.id !== rec.rowId) return row;
+const prevPaid = Number(row.paidAmount) || 0;
+const newPaid = Number((prevPaid + (Number(rec.amount) || 0)).toFixed(2));
+const cappedPaid = Math.min(row.price, newPaid);
 
-      const created: Campaign = {
-        id: `camp-${Date.now()}`,
-        region: newRegion,
-        kind: newKind,
-        title: newTitle.trim() || `Nuevo ${newKind}`,
-        closingLabel: newBox.toUpperCase(),
-        boxLabel: newBox,
-        optionsCount: parsedProducts.length,
-        minPrice: Math.min(...parsedProducts.map((p) => p.price)),
-        p1Amount: Number(((parsedProducts[0]?.price || 25) / 2).toFixed(2)),
-        p2Amount: Number(((parsedProducts[0]?.price || 25) / 2).toFixed(2)),
-        images: [],
-        products: parsedProducts,
-        members: ['General_Random', 'Bangchan_Wolfchan', 'Leeknow_Leebit', 'Hyunjin_Jiniret', 'Felix_Bbokari'],
-        bonusEvent: newBonus,
-        productNotice: 'Empaque reforzado en sleeves y cartón.',
-        shippingSchedule: REGION_CONFIG[newRegion].shippingLabel,
-        importantNotes: ['Sin cancelaciones tras reclamar slot.'],
-      };
-      setCampaigns((prev) => [created, ...prev]);
-      setCatalogKind(newKind);
-      setSelectedCampaignId(created.id);
-      setShowCreateForm(false);
-      setNewTitle('');
-      setBanner(`Publicado en ${newKind} (${newRegion}).`);
-    }
-
-    if (payload.action === 'review_receipt') {
-      const receiptId = String(payload.receiptId);
-      const decision = payload.decision as 'approved' | 'rejected';
-      const rec = receipts.find((r) => r.id === receiptId);
-      setReceipts((prev) => prev.map((r) => (r.id === receiptId ? { ...r, status: decision } : r)));
-      if (decision === 'approved' && rec) {
-        setRows((prev) =>
-          prev.map((row) => {
-            if (row.id !== rec.rowId) return row;
-            const p1Paid = rec.mode === 'P1' || rec.mode === 'FULL' ? true : row.p1Paid;
-            const p2Paid = rec.mode === 'P2' || rec.mode === 'FULL' ? true : row.p2Paid;
-            return {
-              ...row,
-              p1Paid,
-              p2Paid,
-              status: p1Paid && p2Paid ? 'Comprado' : p1Paid ? 'Abonado P1' : row.status,
-            };
-          })
+      if (newPaid > row.price && rec.mode !== 'P3') {
+        const surplus = Number((newPaid - row.price).toFixed(2));
+        setJoiners((jPrev) =>
+          jPrev.map((j) =>
+            j.id === rec.joinerId ? { ...j, walletCredit: Number((j.walletCredit + surplus).toFixed(2)) } : j
+          )
         );
       }
-    }
 
-    if (payload.action === 'toggle_row') {
-      const rowId = String(payload.rowId);
-      const field = payload.field as 'p1Paid' | 'p2Paid' | 'shipped';
-      setRows((prev) =>
-        prev.map((r) => {
-          if (r.id !== rowId) return r;
-          const next = { ...r, [field]: !r[field] };
-          const status: OrderStatus = next.shipped
-            ? 'Para entregar'
-            : next.p1Paid && next.p2Paid
-              ? 'Comprado'
-              : next.p1Paid
-                ? 'Abonado P1'
-                : 'Pendiente';
-          return { ...next, status };
-        })
-      );
-    }
+      const p1 = rec.mode === 'FULL' || rec.mode === 'P1' || rec.mode === 'P2' || rec.mode === 'PARTIAL' || cappedPaid >= row.price ? true : row.p1;
+      const p2 = rec.mode === 'FULL' || rec.mode === 'P2' || cappedPaid >= row.price ? true : row.p2;
+      const p3 = rec.mode === 'P3' ? true : row.p3;
 
-    if (payload.action === 'set_status') {
-      const rowId = String(payload.rowId);
-      const status = payload.status as OrderStatus;
-      setRows((prev) => prev.map((r) => (r.id === rowId ? { ...r, status } : r)));
-    }
+      const status = p3
+        ? 'Envío P3 Pagado'
+        : p1 && p2
+          ? 'Comprado (100%)'
+          : p1
+            ? `Abonado (${money(cappedPaid, REGIONS[row.region].currency)})`
+            : row.status;
 
-    if (user) {
-      try {
-        const headers = await getAuthHeaders();
-        await fetch('/api/ttalgihyune/admin', {
-          method: 'POST',
-          headers,
-          body: JSON.stringify(payload),
-        });
-      } catch {
-        // Reflejado en UI
-      }
-    }
-  }
+      return { ...row, paidAmount: cappedPaid, p1, p2, p3, status };
+    })
+  );
+}
+showToast(decision === 'approved' ? 'Pago verificado y aplicado' : 'Comprobante rechazado');
 
-  if (showRegionGate) {
-    return (
-      <RegionGate
-        onSelectRegion={(reg) => {
-          setRegionFilter(reg);
-          setShowRegionGate(false);
-          setMode('client');
-        }}
-        onOpenAdmin={() => {
-          setShowRegionGate(false);
-          setMode('admin');
-        }}
-        pendingReceiptsCount={pendingReceipts.length}
-      />
-    );
-  }
 
-  const displayRegion: RegionCode = regionFilter === 'ALL' ? activeJoiner.region : regionFilter;
+}
 
-  return (
-    <div className="min-h-screen bg-[#f8f8fa] text-[#111827]">
-      <div className="mx-auto max-w-5xl space-y-4 px-4 py-5">
-        {/* CABECERA ESTILO MAQUETA */}
-        <header className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-xl font-bold tracking-tight">hyuneatelier ♡</h1>
-                <a
-                  href="https://x.com/ttalgihyunjin"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-xs font-medium text-indigo-600 hover:underline"
-                >
-                  X @ttalgihyunjin
-                </a>
-                <button
-                  type="button"
-                  onClick={() => setShowRegionGate(true)}
-                  className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700"
-                >
-                  Región: {regionFilter === 'ALL' ? 'EC · PE · WW' : regionFilter}
-                </button>
+// ==================== REGION GATE ====================
+if (view === 'gate') {
+return (
+
+
+
+ttalgihyune ♡ · App Oficial (@ttalgihyunjin)
+
+
+
+
+
+ttalgihyune
+
+@ttalgihyunjin
+
+
+
+Elige tu tienda regional para abrir tus GOs, Stock, Master List y Cuenta.
+
+
+<button
+type="button"
+onClick={() => setView('admin')}
+className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-900 bg-white px-3 py-2 text-xs font-bold"
+>
+Admin
+
+{pendingReceipts.length}
+
+
+
+
+        <section className="space-y-3">
+          {(['EC', 'PE', 'WW'] as RegionCode[]).map((code) => {
+            const r = REGIONS[code];
+            const goCount = products.filter((p) => p.region === code && p.kind === 'GO').length;
+            const stkCount = products.filter((p) => p.region === code && p.kind === 'STOCK').length;
+            const pill =
+              code === 'PE'
+                ? 'bg-[#fce7f3] text-[#9d174d]'
+                : code === 'WW'
+                  ? 'bg-gradient-to-r from-[#dbeafe] to-[#fce7f3] text-zinc-900'
+                  : 'bg-[#dbeafe] text-[#1e40af]';
+            return (
+              <button
+                key={code}
+                type="button"
+                onClick={() => enterRegion(code)}
+                className="w-full rounded-2xl border border-zinc-200 bg-white p-4 text-left transition hover:border-pink-300 shadow-xs"
+              >
+                <div className="flex items-center justify-between">
+                  <span className={`rounded-md px-2 py-0.5 text-[10px] font-extrabold ${pill}`}>
+                    {r.code} · {r.currency} · {r.defaultLang.toUpperCase()}
+                  </span>
+                  <span className="text-[11px] font-semibold text-zinc-500">
+                    {goCount} GOs · {stkCount} Stock
+                  </span>
+                </div>
+                <div className="mt-2.5 flex items-center justify-between">
+                  <div>
+                    <h2 className="text-lg font-extrabold tracking-tight">{r.name}</h2>
+                    <p className="text-[11px] text-zinc-500">
+                      {r.payments} · {r.shipping}
+                    </p>
+                  </div>
+                  <span className="rounded-full bg-zinc-900 px-3 py-1.5 text-[11px] font-bold text-white">
+                    Entrar →
+                  </span>
+                </div>
+              </button>
+            );
+          })}
+        </section>
+      </div>
+    </div>
+  </div>
+);
+
+
+}
+
+// ==================== ADMIN VIEW ====================
+if (view === 'admin') {
+const adminReg = REGIONS[adminRegion];
+const regionRows = rows.filter((r) => r.region === adminRegion);
+const goOptions = Array.from(new Map(regionRows.map((r) => [r.goSlug, r.goName])).entries());
+const visibleRows = adminGoFilter === 'ALL' ? regionRows : regionRows.filter((r) => r.goSlug === adminGoFilter);
+const proofJoiner = joiners.find((j) => j.id === proofJoinerId) ?? joiners[0];
+
+return (
+  <div className="min-h-screen bg-[#f4f5f8] text-[#111111]">
+    <div className="mx-auto min-h-dvh max-w-[480px] bg-white pb-10 shadow-xl">
+      <div className="bg-gradient-to-r from-[#dbeafe] to-[#fce7f3] py-1.5 px-3 text-center text-[11px] font-bold">
+        Admin · Masterlists ({adminRegion}) + Verificación Pagos
+      </div>
+
+      <div className="px-3.5 py-4 space-y-5">
+        <header className="flex items-center justify-between gap-2 border-b border-zinc-200 pb-3">
+          <div>
+            <h1 className="text-lg font-extrabold">Panel Admin · ttalgihyune ♡</h1>
+            <p className="text-[11px] text-zinc-500">Comprobantes (Total / Mitad / P2 / P3 / Parcial) & Proofs privados.</p>
+          </div>
+          <div className="flex gap-1.5">
+            {user ? (
+              <button type="button" onClick={() => signOut(firebaseAuth)} className="rounded-lg border border-zinc-200 px-2.5 py-1.5 text-[11px] font-bold">
+                Salir
+              </button>
+            ) : (
+              <button type="button" onClick={() => signInWithPopup(firebaseAuth, googleProvider)} className="rounded-lg border border-zinc-200 px-2.5 py-1.5 text-[11px] font-bold">
+                Google
+              </button>
+            )}
+            <button type="button" onClick={() => setView('gate')} className="rounded-lg border border-zinc-900 px-2.5 py-1.5 text-[11px] font-bold">
+              ← App
+            </button>
+          </div>
+        </header>
+
+        {/* VERIFICATION QUEUE */}
+        <section className="rounded-2xl border border-pink-200 bg-gradient-to-br from-[#eff6ff]/60 via-white to-[#fdf2f8]/70 p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-extrabold">Comprobantes por Verificar ({pendingReceipts.length})</h2>
+            <button
+              type="button"
+              onClick={() => setShowCreateProd((v) => !v)}
+              className="rounded-lg bg-zinc-900 px-2.5 py-1 text-[11px] font-bold text-white"
+            >
+              + Nuevo GO/Stock
+            </button>
+          </div>
+
+          {showCreateProd && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const created: ProductItem = {
+                  id: `p-${Date.now()}`,
+                  region: adminRegion,
+                  kind: newProdKind,
+                  group: newProdGroup,
+                  era: newProdEra,
+                  goSlug: `${adminRegion.toLowerCase()}-${Date.now()}`,
+                  title: newProdTitle.trim() || `Nuevo ${newProdKind}`,
+                  badge: `${newProdKind} · ${adminRegion}`,
+                  boxLabel: newProdBox,
+                  releaseDate: '2027',
+                  estShipping: '2027',
+                  basePrice: Number(newProdPrice) || 25,
+                  p1Ratio: newProdKind === 'STOCK' ? 1 : 0.5,
+                  gallery: [{ label: newProdEra.toUpperCase(), bg: '#dbeafe', fg: '#111111', accent: '#ec4899' }],
+                  option1Label: 'Version / Option',
+                  option1Choices: [{ name: 'Standard Ver.', delta: 0 }],
+                  option2Label: 'Member / POB',
+                  option2Choices: [{ name: 'General_Random', delta: 0 }, { name: 'Leeknow_Leebit', delta: 0 }],
+                  pobDetails: ['Published from Admin'],
+                  deadlines: ['Open'],
+                  purchaseNotes: ['Final Sale.'],
+                };
+                setProducts((prev) => [created, ...prev]);
+                setShowCreateProd(false);
+                setNewProdTitle('');
+                showToast(`Publicado en ${adminRegion}`);
+              }}
+              className="rounded-xl border border-zinc-200 bg-white p-3 space-y-2 text-xs"
+            >
+              <input required value={newProdTitle} onChange={(e) => setNewProdTitle(e.target.value)} placeholder="Título del GO o Stock" className="w-full rounded-lg border px-2.5 py-1.5" />
+              <div className="grid grid-cols-2 gap-2">
+                <input value={newProdGroup} onChange={(e) => setNewProdGroup(e.target.value)} placeholder="Grupo" className="rounded-lg border px-2.5 py-1.5" />
+                <input value={newProdEra} onChange={(e) => setNewProdEra(e.target.value)} placeholder="Era / Lote" className="rounded-lg border px-2.5 py-1.5" />
+                <select value={newProdKind} onChange={(e) => setNewProdKind(e.target.value as Kind)} className="rounded-lg border px-2 py-1.5">
+                  <option value="GO">GO</option>
+                  <option value="STOCK">STOCK</option>
+                </select>
+                <input type="number" value={newProdPrice} onChange={(e) => setNewProdPrice(e.target.value)} placeholder="Precio" className="rounded-lg border px-2.5 py-1.5" />
               </div>
-              <p className="text-xs text-slate-500">
-                @ttalgihyunjin · Korea Post & Kaddy · GOs y Stock separados
-              </p>
-            </div>
+              <input value={newProdBox} onChange={(e) => setNewProdBox(e.target.value)} placeholder="Caja / Envío" className="w-full rounded-lg border px-2.5 py-1.5" />
+              <button type="submit" className="w-full rounded-lg bg-zinc-900 py-2 font-bold text-white">Publicar</button>
+            </form>
+          )}
 
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="space-y-3">
+            {pendingReceipts.length === 0 ? (
+              <p className="text-xs text-zinc-500">Sin comprobantes pendientes.</p>
+            ) : (
+              pendingReceipts.map((rec) => {
+                const row = rows.find((r) => r.id === rec.rowId);
+                const recCur = REGIONS[rec.region].currency;
+                return (
+                  <div key={rec.id} className="rounded-xl border border-zinc-200 bg-white p-3.5 text-xs space-y-2.5">
+                    <div className="flex justify-between">
+                      <span className="rounded-full bg-gradient-to-r from-[#dbeafe] to-[#fce7f3] px-2.5 py-0.5 font-extrabold">
+                        {rec.region} · {rec.method}
+                      </span>
+                      <span className="text-zinc-400">{rec.when}</span>
+                    </div>
+
+                    {rec.imageUrl ? (
+                      <img src={rec.imageUrl} alt="Comprobante" className="h-36 w-full rounded-xl object-cover border" />
+                    ) : (
+                      <div className="rounded-xl border border-zinc-200 bg-gradient-to-br from-[#eff6ff] via-white to-[#fdf2f8] p-3 space-y-1">
+                        <div className="flex justify-between font-bold text-[10px]">
+                          <span className="rounded bg-pink-600 px-2 py-0.5 text-white">{rec.method} PROOF</span>
+                          <span className="font-mono text-zinc-500">{rec.ref}</span>
+                        </div>
+                        <div className="text-base font-black">{money(rec.amount, recCur)}</div>
+                        <div className="text-zinc-600">{rec.joinerName} · {rec.goName}</div>
+                      </div>
+                    )}
+
+                    <div className="font-extrabold">{rec.joinerName} · {rec.phone}</div>
+                    <div className="text-zinc-600">{rec.item}</div>
+                    <div className="rounded-lg bg-zinc-50 px-2.5 py-1.5 text-[11px] flex justify-between">
+                      <span>Total: <strong>{money(row?.price || rec.total, recCur)}</strong></span>
+                      <span>Abonado: <strong>{money(row?.paidAmount || 0, recCur)}</strong></span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <select
+                        value={rec.mode}
+                        onChange={(e) => {
+                          const mode = e.target.value as PaymentMode;
+                          setReceipts((prev) => prev.map((x) => (x.id === rec.id ? { ...x, mode } : x)));
+                        }}
+                        className="rounded-lg border border-zinc-300 px-2 py-1.5 font-bold"
+                      >
+                        <option value="FULL">Pago Total (100%)</option>
+                        <option value="P1">Mitad / 1er Pago (P1)</option>
+                        <option value="P2">2do Pago (P2)</option>
+                        <option value="P3">3er Pago / Envío (P3)</option>
+                        <option value="PARTIAL">Abono Parcial (en parte)</option>
+                      </select>
+                      <input
+                        type="number"
+                        step="0.01"
+                        value={rec.amount}
+                        onChange={(e) => {
+                          const amount = Math.max(0, Number(e.target.value) || 0);
+                          setReceipts((prev) => prev.map((x) => (x.id === rec.id ? { ...x, amount } : x)));
+                        }}
+                        className="rounded-lg border border-zinc-300 px-2 py-1.5 font-bold"
+                      />
+                    </div>
+
+                    <div className="flex gap-2">
+                      <button type="button" onClick={() => handleApproveReceipt(rec, 'approved')} className="flex-1 rounded-lg bg-zinc-900 py-2 font-bold text-white">
+                        ✓ Aprobar y Sumar
+                      </button>
+                      <button type="button" onClick={() => handleApproveReceipt(rec, 'rejected')} className="rounded-lg border border-zinc-300 px-3 py-2 font-bold">
+                        ✕
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </section>
+
+        {/* PRIVATE PROOF UPLOADER & ADDRESS */}
+        <section className="rounded-2xl border border-zinc-200 p-4 space-y-3 text-xs">
+          <span className="rounded bg-gradient-to-r from-[#dbeafe] to-[#fce7f3] px-2 py-0.5 text-[10px] font-bold">Privado por Joiner</span>
+          <h2 className="text-sm font-extrabold">Subir Foto Proof & Ver Dirección</h2>
+          <select value={proofJoinerId} onChange={(e) => setProofJoinerId(e.target.value)} className="w-full rounded-xl border border-zinc-300 px-3 py-2 font-semibold">
+            {joiners.map((j) => (
+              <option key={j.id} value={j.id}>{j.name} ({j.region}) · {j.phone}</option>
+            ))}
+          </select>
+
+          {proofJoiner && (
+            <div className="rounded-xl bg-zinc-50 p-3 space-y-1 text-[11px]">
+              <div><strong>Destinatario:</strong> {proofJoiner.address.recipient}</div>
+              <div><strong>Destino:</strong> {proofJoiner.address.country} · {proofJoiner.address.city} ({proofJoiner.address.postal})</div>
+              <div><strong>Dirección:</strong> {proofJoiner.address.line1}</div>
+              <div><strong>Notas:</strong> {proofJoiner.address.notes}</div>
+            </div>
+          )}
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!proofJoiner) return;
+              const item: ProofItem = {
+                id: `pr-${Date.now()}`,
+                type: proofType,
+                title: proofTitle.trim() || 'Inspection / Shipping Proof',
+                date: 'Ahora',
+                carrier: proofCarrier,
+                tracking: proofTracking || 'En preparación',
+                note: proofNote,
+                imageUrl: proofPreview,
+              };
+              setJoiners((prev) =>
+                prev.map((j) => (j.id === proofJoiner.id ? { ...j, proofs: [item, ...j.proofs] } : j))
+              );
+              setProofTitle('');
+              setProofTracking('');
+              setProofNote('');
+              setProofFile(null);
+              setProofPreview('');
+              showToast(`Proof enviado en privado a ${proofJoiner.name}`);
+            }}
+            className="space-y-2"
+          >
+            <select value={proofType} onChange={(e) => setProofType(e.target.value as 'ITEM_QC' | 'SHIPPING')} className="w-full rounded-xl border border-zinc-300 px-3 py-2">
+              <option value="ITEM_QC">Inspection Proof (Ítem KR)</option>
+              <option value="SHIPPING">Shipping Proof (Empaque / Guía)</option>
+            </select>
+            <input required value={proofTitle} onChange={(e) => setProofTitle(e.target.value)} placeholder="Título del proof" className="w-full rounded-xl border border-zinc-300 px-3 py-2" />
+            <div className="grid grid-cols-2 gap-2">
+              <input value={proofCarrier} onChange={(e) => setProofCarrier(e.target.value)} placeholder="Courier" className="rounded-xl border border-zinc-300 px-3 py-2" />
+              <input value={proofTracking} onChange={(e) => setProofTracking(e.target.value)} placeholder="Tracking / Guía" className="rounded-xl border border-zinc-300 px-3 py-2" />
+            </div>
+            <input value={proofNote} onChange={(e) => setProofNote(e.target.value)} placeholder="Nota privada" className="w-full rounded-xl border border-zinc-300 px-3 py-2" />
+            <input
+              type="file"
+              accept="image/*"
+              onChange={(e) => {
+                const f = e.target.files?.[0] ?? null;
+                setProofFile(f);
+                if (f) setProofPreview(URL.createObjectURL(f));
+              }}
+            />
+            <button type="submit" className="w-full rounded-xl bg-zinc-900 py-2.5 font-bold text-white">
+              Enviar Foto Proof Privado
+            </button>
+          </form>
+        </section>
+
+        {/* REGIONAL MASTERLIST */}
+        <section className="space-y-2.5">
+          <div className="flex gap-1.5 text-xs">
+            {(['EC', 'PE', 'WW'] as RegionCode[]).map((c) => (
               <button
+                key={c}
                 type="button"
-                onClick={() => setMode('client')}
-                className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold ${
-                  mode === 'client' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700'
+                onClick={() => {
+                  setAdminRegion(c);
+                  setAdminGoFilter('ALL');
+                }}
+                className={`flex-1 rounded-xl border py-2 font-bold ${
+                  adminRegion === c ? 'border-zinc-900 bg-zinc-900 text-white' : 'border-zinc-200 bg-white'
                 }`}
               >
-                Vista Cliente
+                Masterlist_{c}
               </button>
-              <button
-                type="button"
-                onClick={() => setMode('admin')}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold ${
-                  mode === 'admin' ? 'bg-slate-900 text-white' : 'bg-amber-50 text-amber-950'
-                }`}
-              >
-                Panel Admin
-                <span className="rounded-full bg-amber-200 px-1.5 py-0.5 text-[11px] font-bold">
-                  {pendingReceipts.length}
+            ))}
+          </div>
+          <select value={adminGoFilter} onChange={(e) => setAdminGoFilter(e.target.value)} className="w-full rounded-xl border border-zinc-300 px-3 py-2 text-xs font-semibold">
+            <option value="ALL">Todos los GOs / Stock ({adminRegion})</option>
+            {goOptions.map(([slug, name]) => (
+              <option key={slug} value={slug}>{name}</option>
+            ))}
+          </select>
+
+          <div className="overflow-x-auto rounded-2xl border border-zinc-200">
+            <table className="w-full min-w-[760px] text-left text-xs">
+              <thead>
+                <tr className="border-b bg-gradient-to-r from-[#eff6ff] to-[#fdf2f8] font-bold">
+                  <th className="p-2">GO</th>
+                  <th className="p-2">Joiner</th>
+                  <th className="p-2">Pedido</th>
+                  <th className="p-2">Total</th>
+                  <th className="p-2">Abonado</th>
+                  <th className="p-2">P1</th>
+                  <th className="p-2">P2</th>
+                  <th className="p-2">P3</th>
+                  <th className="p-2">Envío</th>
+                  <th className="p-2">Estado</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visibleRows.map((r) => (
+                  <tr key={r.id} className="border-b last:border-b-0">
+                    <td className="p-2 font-bold">{r.goName}</td>
+                    <td className="p-2 font-semibold">{r.joinerName}</td>
+                    <td className="p-2">{r.item}</td>
+                    <td className="p-2 font-bold">{money(r.price, adminReg.currency)}</td>
+                    <td className="p-2 text-emerald-700 font-bold">{money(r.paidAmount, adminReg.currency)}</td>
+                    {(['p1', 'p2', 'p3', 'shipped'] as const).map((field) => (
+                      <td key={field} className="p-2">
+                        <input
+                          type="checkbox"
+                          checked={r[field]}
+                          onChange={() =>
+                            setRows((prev) =>
+                              prev.map((x) => (x.id === r.id ? { ...x, [field]: !x[field] } : x))
+                            )
+                          }
+                        />
+                      </td>
+                    ))}
+                    <td className="p-2 font-semibold">{r.status}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+);
+
+
+}
+
+// ==================== MOBILE APP SHELL (SHOP) ====================
+const regGos = products.filter((p) => p.region === region && p.kind === 'GO');
+const regStock = products.filter((p) => p.region === region && p.kind === 'STOCK');
+const regionCart = cart.filter((i) => i.region === region);
+const cartSubtotal = regionCart.reduce((acc, i) => acc + i.unitPrice * i.qty, 0);
+
+return (
+
+
+{/* Announcement */}
+
+{reg.announcement}
+
+
+    {/* Sticky App Top Bar */}
+    <header className="sticky top-0 z-30 border-b border-zinc-200 bg-white/95 backdrop-blur">
+      <div className="flex items-center justify-between gap-2 px-3.5 py-2.5">
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={() => setView('gate')} className="rounded-lg border border-pink-200 bg-[#fdf2f8] px-2 py-1 text-[11px] font-extrabold">
+            {reg.code} ▾
+          </button>
+          <button type="button" onClick={() => setPage('home')} className="text-xl font-black italic tracking-tight">
+            ttalgihyune
+          </button>
+        </div>
+
+        <div className="flex items-center gap-1.5 text-xs">
+          <button
+            type="button"
+            onClick={() => setLang((l) => (l === 'en' ? 'es' : 'en'))}
+            className="rounded-full border border-blue-200 bg-[#eff6ff] px-2 py-1 text-[10px] font-extrabold"
+          >
+            {lang.toUpperCase()}
+          </button>
+          <button type="button" onClick={() => setCartOpen(true)} className="relative rounded-full p-1.5 hover:bg-pink-50">
+            🛍️
+            {regionCart.length > 0 && (
+              <span className="ml-0.5 rounded-full bg-zinc-900 px-1.5 py-0.5 text-[9px] font-bold text-white">
+                {regionCart.reduce((acc, i) => acc + i.qty, 0)}
+              </span>
+            )}
+          </button>
+          <button type="button" onClick={() => setView('admin')} className="rounded-lg border border-zinc-300 px-2 py-1 text-[10px] font-bold">
+            Admin <span className="rounded bg-pink-100 px-1">{pendingReceipts.length}</span>
+          </button>
+        </div>
+      </div>
+
+      {joiner && (
+        <div className="flex items-center justify-between border-t border-zinc-100 bg-gradient-to-r from-[#eff6ff]/70 to-[#fdf2f8]/70 px-3.5 py-1 text-[11px]">
+          <span className="font-bold truncate">♡ {joiner.name}</span>
+          <span>
+            {t('favor')}: <strong>{money(finance.creditInFavor, reg.currency)}</strong> · {t('owe')}:{' '}
+            <strong>{money(finance.netPending, reg.currency)}</strong>
+          </span>
+        </div>
+      )}
+    </header>
+
+    {/* HOME */}
+    {page === 'home' && (
+      <main className="px-3.5 pt-4 space-y-6">
+        {(regGos[0] || regStock[0]) && (() => {
+          const feat = regGos[0] || regStock[0];
+          return (
+            <div className="overflow-hidden rounded-2xl border border-zinc-200 bg-zinc-950 text-white">
+              <div className="bg-gradient-to-br from-[#eff6ff] via-white to-[#fdf2f8] p-4 text-zinc-900">
+                <div className="flex h-44 flex-col items-center justify-center rounded-xl border border-zinc-200 p-4 text-center" style={{ background: feat.gallery[0].bg, color: feat.gallery[0].fg }}>
+                  <span className="rounded-full px-2.5 py-0.5 text-[10px] font-extrabold text-white" style={{ background: feat.gallery[0].accent }}>
+                    {feat.badge}
+                  </span>
+                  <div className="mt-2 text-base font-black">{feat.gallery[0].label}</div>
+                </div>
+              </div>
+              <div className="p-5 space-y-3">
+                <span className="inline-block rounded bg-gradient-to-r from-[#dbeafe] to-[#fce7f3] px-2.5 py-0.5 text-[10px] font-extrabold text-zinc-900">
+                  {reg.code} · {reg.name} Proxy
                 </span>
+                <h1 className="text-xl font-black uppercase leading-snug">{feat.title}</h1>
+                <p className="text-xs text-zinc-300">{t('heroSub')}</p>
+                <div className="flex gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedProductId(feat.id);
+                      setOpt1Idx(0);
+                      setOpt2Idx(0);
+                      setQty(1);
+                      setPage('product');
+                    }}
+                    className="rounded-xl bg-white px-4 py-2.5 text-[11px] font-extrabold uppercase text-zinc-900"
+                  >
+                    {t('buySlot')}
+                  </button>
+                  <button type="button" onClick={() => setPage('gos')} className="rounded-xl border border-white/35 px-3.5 py-2.5 text-[11px] font-bold uppercase text-white">
+                    {t('viewAllGos')} ({regGos.length})
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
+        <div className="space-y-4">
+          <div>
+            <div className="mb-2.5 flex items-center justify-between">
+              <h2 className="text-base font-extrabold">{t('openGos')} — {reg.name}</h2>
+              <button type="button" onClick={() => setPage('gos')} className="text-[11px] font-bold underline">
+                {t('viewAllGos')} →
               </button>
-              {user ? (
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              {regGos.map((p) => (
                 <button
+                  key={p.id}
                   type="button"
-                  onClick={() => signOut(firebaseAuth)}
-                  className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs"
+                  onClick={() => {
+                    setSelectedProductId(p.id);
+                    setOpt1Idx(0);
+                    setOpt2Idx(0);
+                    setQty(1);
+                    setPage('product');
+                  }}
+                  className="rounded-2xl border border-zinc-200 p-2.5 text-left space-y-2"
                 >
-                  Salir
+                  <div className="flex h-36 items-center justify-center rounded-xl p-2 text-center" style={{ background: p.gallery[0].bg, color: p.gallery[0].fg }}>
+                    <span className="text-xs font-black">{p.gallery[0].label}</span>
+                  </div>
+                  <div className="text-[10px] font-bold uppercase text-zinc-500">{p.group} · {p.era}</div>
+                  <div className="text-xs font-bold leading-snug line-clamp-2">{p.title}</div>
+                  <div className="text-xs font-extrabold">{money(p.basePrice, reg.currency)}</div>
                 </button>
-              ) : (
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <div className="mb-2.5 flex items-center justify-between">
+              <h2 className="text-base font-extrabold">{t('inStock')} — {reg.name}</h2>
+              <button type="button" onClick={() => setPage('stock')} className="text-[11px] font-bold underline">
+                {t('viewAllStock')} →
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              {regStock.map((p) => (
                 <button
+                  key={p.id}
                   type="button"
-                  onClick={() => signInWithPopup(firebaseAuth, googleProvider)}
-                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium"
+                  onClick={() => {
+                    setSelectedProductId(p.id);
+                    setOpt1Idx(0);
+                    setOpt2Idx(0);
+                    setQty(1);
+                    setPage('product');
+                  }}
+                  className="rounded-2xl border border-zinc-200 p-2.5 text-left space-y-2"
                 >
-                  Google
+                  <div className="flex h-36 items-center justify-center rounded-xl p-2 text-center" style={{ background: p.gallery[0].bg, color: p.gallery[0].fg }}>
+                    <span className="text-xs font-black">{p.gallery[0].label}</span>
+                  </div>
+                  <div className="text-[10px] font-bold uppercase text-zinc-500">{p.group} · {p.era}</div>
+                  <div className="text-xs font-bold leading-snug line-clamp-2">{p.title}</div>
+                  <div className="text-xs font-extrabold">{money(p.basePrice, reg.currency)}</div>
                 </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </main>
+    )}
+
+    {/* CATALOG (GOs or STOCK separated + Group/Era filter) */}
+    {(page === 'gos' || page === 'stock') && (() => {
+      const kind: Kind = page === 'stock' ? 'STOCK' : 'GO';
+      const allInKind = products.filter((p) => p.region === region && p.kind === kind);
+      const groups = Array.from(new Set(allInKind.map((p) => p.group)));
+      const byGroup = groupFilter === 'ALL' ? allInKind : allInKind.filter((p) => p.group === groupFilter);
+      const eras = Array.from(new Set(byGroup.map((p) => p.era)));
+      const list = eraFilter === 'ALL' ? byGroup : byGroup.filter((p) => p.era === eraFilter);
+
+      return (
+        <main className="px-3.5 py-5 space-y-4">
+          <div className="space-y-3 border-b border-zinc-200 pb-3.5">
+            <h1 className="text-xl font-black">{kind === 'GO' ? `${t('openGos')} (${reg.code})` : `${t('inStock')} (${reg.code})`}</h1>
+            <div className="flex flex-wrap gap-1.5 text-[11px]">
+              {['ALL', ...groups].map((g) => (
+                <button
+                  key={g}
+                  type="button"
+                  onClick={() => {
+                    setGroupFilter(g);
+                    setEraFilter('ALL');
+                  }}
+                  className={`rounded-full border px-3 py-1 font-bold ${
+                    groupFilter === g ? 'border-zinc-900 bg-zinc-900 text-white' : 'border-zinc-200 bg-white'
+                  }`}
+                >
+                  {g === 'ALL' ? t('allFilter') : g}
+                </button>
+              ))}
+              {eras.length > 1 && (
+                <select value={eraFilter} onChange={(e) => setEraFilter(e.target.value)} className="rounded-full border border-zinc-300 px-3 py-1 font-semibold">
+                  <option value="ALL">All eras</option>
+                  {eras.map((e) => (
+                    <option key={e} value={e}>{e}</option>
+                  ))}
+                </select>
               )}
             </div>
           </div>
 
-          {/* INICIO DE SESIÓN / ACCESO RÁPIDO DEL JOINER + SALDOS */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
-            <form onSubmit={handleJoinerLogin} className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="text-[11px] font-semibold uppercase text-slate-400">
-                Acceso rápido:
-              </span>
-              {joiners.slice(0, 3).map((j) => (
+          <div className="grid grid-cols-2 gap-3">
+            {list.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => {
+                  setSelectedProductId(p.id);
+                  setOpt1Idx(0);
+                  setOpt2Idx(0);
+                  setQty(1);
+                  setPage('product');
+                }}
+                className="rounded-2xl border border-zinc-200 p-2.5 text-left space-y-2"
+              >
+                <div className="flex h-36 items-center justify-center rounded-xl p-2 text-center" style={{ background: p.gallery[0].bg, color: p.gallery[0].fg }}>
+                  <span className="text-xs font-black">{p.gallery[0].label}</span>
+                </div>
+                <div className="text-[10px] font-bold uppercase text-zinc-500">{p.group} · {p.era}</div>
+                <div className="text-xs font-bold leading-snug">{p.title}</div>
+                <div className="text-xs font-extrabold">{money(p.basePrice, reg.currency)}</div>
+              </button>
+            ))}
+          </div>
+        </main>
+      );
+    })()}
+
+    {/* SHOPIFY PDP */}
+    {page === 'product' && activeProd && (
+      <main className="px-3.5 py-4 space-y-5">
+        <div className="flex h-60 flex-col items-center justify-center rounded-2xl border border-zinc-200 p-5 text-center" style={{ background: (activeProd.gallery[galleryIdx] || activeProd.gallery[0]).bg, color: (activeProd.gallery[galleryIdx] || activeProd.gallery[0]).fg }}>
+          <span className="rounded-full px-2.5 py-0.5 text-[10px] font-extrabold text-white" style={{ background: (activeProd.gallery[galleryIdx] || activeProd.gallery[0]).accent }}>
+            {activeProd.badge}
+          </span>
+          <div className="mt-2 text-lg font-black">{(activeProd.gallery[galleryIdx] || activeProd.gallery[0]).label}</div>
+        </div>
+
+        <div className="space-y-1 border-b border-zinc-200 pb-3">
+          <div className="flex items-center gap-2 text-[10px] font-bold uppercase text-zinc-500">
+            <span>{activeProd.group} · {activeProd.era}</span>
+            <button
+              type="button"
+              onClick={() => {
+                setMasterGoFilter(activeProd.goSlug);
+                setPage('master');
+              }}
+              className="text-zinc-900 underline"
+            >
+              Master List ({activeProd.kind})
+            </button>
+          </div>
+          <h1 className="text-xl font-extrabold">{activeProd.title}</h1>
+          <div className="text-lg font-black">{money(unitPrice, reg.currency)}</div>
+        </div>
+
+        <div className="space-y-1.5">
+          <div className="text-xs font-bold">{activeProd.option1Label}</div>
+          <div className="grid grid-cols-2 gap-2">
+            {activeProd.option1Choices.map((c, idx) => (
+              <button
+                key={c.name}
+                type="button"
+                disabled={c.soldOut}
+                onClick={() => setOpt1Idx(idx)}
+                className={`rounded-xl border px-3 py-2 text-[11px] font-semibold ${
+                  c.soldOut
+                    ? 'border-zinc-100 bg-zinc-50 text-zinc-300 line-through'
+                    : opt1Idx === idx
+                      ? 'border-zinc-900 bg-zinc-900 text-white'
+                      : 'border-zinc-300 bg-white'
+                }`}
+              >
+                {c.name}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="space-y-1.5">
+          <div className="text-xs font-bold">{activeProd.option2Label}</div>
+          <div className="grid grid-cols-3 gap-1.5">
+            {activeProd.option2Choices.map((c, idx) => (
+              <button
+                key={c.name}
+                type="button"
+                disabled={c.soldOut}
+                onClick={() => setOpt2Idx(idx)}
+                className={`rounded-xl border px-2 py-2 text-[11px] font-semibold ${
+                  c.soldOut
+                    ? 'border-zinc-100 bg-zinc-50 text-zinc-300 line-through'
+                    : opt2Idx === idx
+                      ? 'border-zinc-900 bg-zinc-900 text-white'
+                      : 'border-zinc-300 bg-white'
+                }`}
+              >
+                {c.name}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="space-y-2">
+          <div className="flex items-center gap-2">
+            <div className="flex items-center rounded-xl border border-zinc-300">
+              <button type="button" onClick={() => setQty((q) => Math.max(1, q - 1))} className="px-3 py-2 font-bold">−</button>
+              <span className="px-2.5 text-xs font-bold">{qty}</span>
+              <button type="button" onClick={() => setQty((q) => q + 1)} className="px-3 py-2 font-bold">+</button>
+            </div>
+            <button type="button" onClick={() => handleAddToCart(false)} className="flex-1 rounded-xl bg-zinc-900 py-3 text-xs font-bold uppercase text-white">
+              {t('addToCart')} · {money(unitPrice * qty, reg.currency)}
+            </button>
+          </div>
+          <button type="button" onClick={() => handleAddToCart(true)} className="w-full rounded-xl border border-pink-200 bg-[#fdf2f8] py-2.5 text-xs font-bold">
+            {t('buyNow')}
+          </button>
+        </div>
+      </main>
+    )}
+
+    {/* MASTER LIST BY REGION & GO */}
+    {page === 'master' && (() => {
+      const regRows = rows.filter((r) => r.region === region);
+      const goOptions = Array.from(new Map(regRows.map((r) => [r.goSlug, r.goName])).entries());
+      const filtered = regRows.filter((r) => {
+        if (masterKindFilter !== 'ALL' && r.kind !== masterKindFilter) return false;
+        if (masterGoFilter !== 'ALL' && r.goSlug !== masterGoFilter) return false;
+        const q = masterSearch.trim().toLowerCase();
+        return !q || r.goName.toLowerCase().includes(q) || r.item.toLowerCase().includes(q);
+      });
+
+      return (
+        <main className="px-3.5 py-5 space-y-4">
+          <div>
+            <span className="rounded bg-gradient-to-r from-[#dbeafe] to-[#fce7f3] px-2.5 py-0.5 text-[10px] font-bold">
+              Masterlist_{reg.code}
+            </span>
+            <h1 className="mt-1 text-xl font-extrabold">{t('masterTitle')} — {reg.name}</h1>
+            <p className="text-xs text-zinc-500">{t('masterSub')}</p>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5 text-xs">
+            {(['ALL', 'GO', 'STOCK'] as const).map((k) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setMasterKindFilter(k)}
+                className={`rounded-lg border px-2.5 py-1 font-bold ${
+                  masterKindFilter === k ? 'border-zinc-900 bg-zinc-900 text-white' : 'border-zinc-200'
+                }`}
+              >
+                {k === 'ALL' ? t('allFilter') : k}
+              </button>
+            ))}
+            <select value={masterGoFilter} onChange={(e) => setMasterGoFilter(e.target.value)} className="rounded-lg border border-zinc-300 px-2.5 py-1 font-semibold">
+              <option value="ALL">{t('allLots')}</option>
+              {goOptions.map(([slug, name]) => (
+                <option key={slug} value={slug}>{name}</option>
+              ))}
+            </select>
+            <input value={masterSearch} onChange={(e) => setMasterSearch(e.target.value)} placeholder={t('searchPlaceholder')} className="w-full rounded-lg border border-zinc-300 px-3 py-1.5" />
+          </div>
+
+          <div className="overflow-x-auto rounded-2xl border border-zinc-200">
+            <table className="w-full min-w-[740px] text-left text-xs">
+              <thead>
+                <tr className="border-b bg-gradient-to-r from-[#eff6ff] to-[#fdf2f8] font-bold text-[11px]">
+                  <th className="p-2.5">GO / Batch</th>
+                  <th className="p-2.5">Joiner</th>
+                  <th className="p-2.5">Phone</th>
+                  <th className="p-2.5">Item</th>
+                  <th className="p-2.5">Total</th>
+                  <th className="p-2.5">Paid</th>
+                  <th className="p-2.5">P1</th>
+                  <th className="p-2.5">P2</th>
+                  <th className="p-2.5">P3</th>
+                  <th className="p-2.5">Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.map((r) => {
+                  const isMine = Boolean(joiner && r.joinerId === joiner.id);
+                  return (
+                    <tr key={r.id} className={`border-b last:border-b-0 ${isMine ? 'bg-[#fce7f3]/45' : ''}`}>
+                      <td className="p-2.5 font-bold">{r.goName}</td>
+                      <td className="p-2.5 font-semibold">{maskName(r.joinerName, isMine)}</td>
+                      <td className="p-2.5 font-mono text-[11px] text-zinc-500">{maskPhone(r.phone, isMine)}</td>
+                      <td className="p-2.5">{r.item}</td>
+                      <td className="p-2.5 font-bold">{money(r.price, reg.currency)}</td>
+                      <td className="p-2.5 font-semibold text-emerald-700">{money(r.paidAmount, reg.currency)}</td>
+                      <td className="p-2.5">{r.p1 ? '✓' : '—'}</td>
+                      <td className="p-2.5">{r.p2 ? '✓' : '—'}</td>
+                      <td className="p-2.5">{r.p3 ? '✓' : '—'}</td>
+                      <td className="p-2.5 font-semibold">{r.status}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </main>
+      );
+    })()}
+
+    {/* PRIVATE ACCOUNT, ADDRESS VAULT, PROOFS & RECEIPTS */}
+    {page === 'account' && (
+      <main className="px-3.5 py-5 space-y-5">
+        {!joiner ? (
+          <div className="rounded-2xl border border-zinc-200 p-5 space-y-4">
+            <span className="rounded bg-gradient-to-r from-[#dbeafe] to-[#fce7f3] px-2.5 py-0.5 text-[10px] font-bold">
+              Private Account · {reg.name}
+            </span>
+            <h1 className="text-xl font-extrabold">{t('loginTitle')}</h1>
+            <p className="text-xs text-zinc-600">{t('loginSub')}</p>
+            <form onSubmit={handleJoinerSignIn} className="space-y-3 text-xs">
+              <input value={loginName} onChange={(e) => setLoginName(e.target.value)} placeholder="Name or @X" className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5" />
+              <input value={loginPhone} onChange={(e) => setLoginPhone(e.target.value)} placeholder="WhatsApp / Phone" className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5" />
+              {loginError && <p className="font-semibold text-red-600">{loginError}</p>}
+              <button type="submit" className="w-full rounded-xl bg-zinc-900 py-3 font-bold uppercase text-white">
+                {t('loginBtn')}
+              </button>
+            </form>
+            <div className="flex flex-wrap gap-1.5 border-t pt-3 text-[11px]">
+              {SEED_JOINERS.map((j) => (
                 <button
                   key={j.id}
                   type="button"
                   onClick={() => {
-                    setActiveJoinerId(j.id);
-                    setLoginName(j.name);
-                    setLoginPhone(j.phoneDisplay);
+                    setLoggedJoinerId(j.id);
+                    setRegion(j.region);
+                    setLang(REGIONS[j.region].defaultLang);
                   }}
-                  className={`rounded-md px-2 py-0.5 font-medium ${
-                    j.id === activeJoiner.id ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700'
-                  }`}
+                  className="rounded-lg border border-pink-200 bg-[#fdf2f8] px-2.5 py-1 font-bold"
                 >
-                  {j.name}
+                  {j.name} ({j.region})
                 </button>
               ))}
-              <input
-                value={loginName}
-                onChange={(e) => setLoginName(e.target.value)}
-                placeholder="Tu nombre"
-                className="w-28 rounded-lg border border-slate-200 px-2.5 py-1 text-xs"
-              />
-              <input
-                value={loginPhone}
-                onChange={(e) => setLoginPhone(e.target.value)}
-                placeholder="+593 / +51 / WhatsApp"
-                className="w-36 rounded-lg border border-slate-200 px-2.5 py-1 text-xs"
-              />
-              <button
-                type="submit"
-                className="rounded-lg bg-slate-900 px-3 py-1 font-semibold text-white"
-              >
-                Entrar
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className="flex items-center justify-between border-b border-zinc-200 pb-3">
+              <div>
+                <h1 className="text-lg font-extrabold">{t('accountTitle')} · {joiner.name}</h1>
+                <p className="text-xs text-zinc-500">{joiner.phone}</p>
+              </div>
+              <button type="button" onClick={() => setLoggedJoinerId(null)} className="rounded-xl border border-zinc-300 px-3 py-1.5 text-xs font-bold">
+                {t('logout')}
               </button>
-            </form>
-
-            <div className="flex flex-wrap gap-2 text-xs">
-              <span className="rounded-full border border-sky-200 bg-sky-50 px-3 py-1 font-semibold text-sky-900">
-                Billetera Virtual: {formatRegionMoney(joinerFinance.creditInFavor, displayRegion)}
-              </span>
-              <span className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1 font-semibold text-amber-900">
-                Saldo pendiente: {formatRegionMoney(joinerFinance.netDue, displayRegion)}
-              </span>
             </div>
-          </div>
 
-          {loginMsg && <p className="text-[11px] text-emerald-700">{loginMsg}</p>}
-
-          {/* PESTAÑAS PRINCIPALES */}
-          {mode === 'client' && (
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
-              <div className="flex items-center gap-5 text-sm font-medium">
-                <button
-                  type="button"
-                  onClick={() => setTab('gos')}
-                  className={`pb-1 ${tab === 'gos' ? 'border-b-2 border-slate-900 font-semibold' : 'text-slate-500'}`}
-                >
-                  GOs & Stock
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTab('master')}
-                  className={`pb-1 ${tab === 'master' ? 'border-b-2 border-slate-900 font-semibold' : 'text-slate-500'}`}
-                >
-                  Master List (Excel)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTab('account')}
-                  className={`inline-flex items-center gap-1.5 pb-1 ${tab === 'account' ? 'border-b-2 border-slate-900 font-semibold' : 'text-slate-500'}`}
-                >
-                  Mi Cuenta & Pagos
-                  <span className="rounded-full bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-700">
-                    {myRows.length}
-                  </span>
-                </button>
+            <div className="grid grid-cols-2 gap-2.5 text-xs">
+              <div className="rounded-2xl border border-zinc-200 p-3.5">
+                <div className="text-zinc-500">{t('totalOrders')}</div>
+                <div className="mt-1 text-base font-extrabold">{money(finance.total, reg.currency)}</div>
               </div>
-
-              {/* SEPARADOR EXPLÍCITO: GOs vs STOCK */}
-              <div className="flex rounded-xl border border-slate-200 bg-slate-50 p-0.5 text-xs">
-                {(['GO', 'STOCK'] as const).map((k) => (
-                  <button
-                    key={k}
-                    type="button"
-                    onClick={() => {
-                      setCatalogKind(k);
-                      setCarouselIdx(0);
-                    }}
-                    className={`rounded-lg px-3 py-1 font-semibold ${
-                      catalogKind === k ? 'bg-slate-900 text-white' : 'text-slate-600'
-                    }`}
-                  >
-                    {k === 'GO' ? 'GOs Abiertos' : 'Stock En Mano'}
-                  </button>
-                ))}
+              <div className="rounded-2xl border border-blue-200 bg-[#eff6ff]/70 p-3.5">
+                <div className="text-zinc-600">{t('totalPaid')}</div>
+                <div className="mt-1 text-base font-extrabold text-blue-900">{money(finance.paid, reg.currency)}</div>
+              </div>
+              <div className="rounded-2xl border border-pink-200 bg-[#fdf2f8]/70 p-3.5">
+                <div className="text-zinc-600">{t('pendingBal')}</div>
+                <div className="mt-1 text-base font-extrabold text-pink-900">{money(finance.netPending, reg.currency)}</div>
+              </div>
+              <div className="rounded-2xl border border-zinc-200 bg-gradient-to-r from-[#dbeafe] to-[#fce7f3] p-3.5">
+                <div className="text-zinc-700">{t('walletCredit')}</div>
+                <div className="mt-1 text-base font-extrabold">{money(finance.creditInFavor, reg.currency)}</div>
               </div>
             </div>
-          )}
-        </header>
 
-        {banner && (
-          <div className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-2.5 text-xs font-medium text-sky-900">
-            {banner}
-          </div>
-        )}
+            {/* MY ORDERS */}
+            <div className="rounded-2xl border border-zinc-200 p-4 space-y-2.5 text-xs">
+              <h2 className="text-sm font-extrabold">{t('myOrders')}</h2>
+              {finance.mine.map((r) => (
+                <div key={r.id} className="rounded-xl border border-zinc-200 p-3 space-y-1">
+                  <div className="flex justify-between font-bold">
+                    <span>{r.goName} · {r.status}</span>
+                    <span>{t('owe')}: {money(Math.max(0, r.price - r.paidAmount), reg.currency)}</span>
+                  </div>
+                  <div className="font-semibold">{r.item}</div>
+                  <div className="text-zinc-500">
+                    Total: {money(r.price, reg.currency)} · Abonado: {money(r.paidAmount, reg.currency)} · P1:{r.p1 ? '✓' : '—'} · P2:{r.p2 ? '✓' : '—'} · P3:{r.p3 ? '✓' : '—'}
+                  </div>
+                </div>
+              ))}
+            </div>
 
-        {/* VISTA CLIENTE: GOs & STOCK SEPARADOS */}
-        {mode === 'client' && tab === 'gos' && selectedCampaign && currentProduct && (
-          <section className="space-y-4">
-            <div className="grid gap-3 md:grid-cols-2">
-              {filteredCampaigns.map((c) => {
-                const active = c.id === selectedCampaign.id;
-                return (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => {
-                      setSelectedCampaignId(c.id);
-                      setSelectedProductCode(c.products[0]?.code || '01');
-                      setCarouselIdx(0);
-                    }}
-                    className={`flex items-center justify-between rounded-2xl border p-4 text-left transition ${
-                      active ? 'border-slate-900 bg-white ring-1 ring-slate-900' : 'border-slate-200 bg-white hover:border-slate-300'
-                    }`}
-                  >
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2 text-[10px] font-bold uppercase text-rose-600">
-                        <span>{c.closingLabel}</span>
-                        <span className="rounded bg-slate-100 px-1.5 py-0.5 text-slate-700">{c.region}</span>
-                      </div>
-                      <div className="text-sm font-bold text-slate-900">{c.title}</div>
-                      <div className="text-xs text-slate-500">
-                        {c.optionsCount} opciones · Desde {formatRegionMoney(c.minPrice, c.region)}
-                      </div>
+            {/* PRIVATE PHOTO PROOFS */}
+            <div className="rounded-2xl border border-zinc-200 p-4 space-y-2.5 text-xs">
+              <h2 className="text-sm font-extrabold">{t('myProofs')}</h2>
+              {joiner.proofs.length === 0 ? (
+                <p className="text-zinc-500">No photo proofs uploaded yet.</p>
+              ) : (
+                joiner.proofs.map((p) => (
+                  <div key={p.id} className="rounded-xl border border-zinc-200 p-3 space-y-1.5">
+                    <div className="flex justify-between text-[10px] font-bold">
+                      <span className="rounded bg-zinc-900 px-2 py-0.5 text-white">{p.type}</span>
+                      <span className="text-zinc-400">{p.date}</span>
                     </div>
-                    <span
-                      className={`rounded-full px-3 py-1 text-xs font-semibold ${
-                        active ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700'
-                      }`}
-                    >
-                      {active ? 'Viendo' : 'Abrir →'}
-                    </span>
-                  </button>
-                );
-              })}
+                    {p.imageUrl && <img src={p.imageUrl} alt={p.title} className="h-36 w-full rounded-lg object-cover" />}
+                    <div className="font-bold">{p.title}</div>
+                    <div className="text-zinc-500">Tracking: <strong>{p.tracking}</strong> ({p.carrier})</div>
+                    <p className="text-zinc-600">{p.note}</p>
+                  </div>
+                ))
+              )}
             </div>
 
-            <div className="grid gap-5 rounded-2xl border border-slate-200 bg-white p-5 md:grid-cols-12">
-              <div className="space-y-3 md:col-span-5">
-                <div className="flex aspect-square items-center justify-center rounded-2xl border border-slate-200 bg-slate-50 p-6 text-center text-sm font-medium text-slate-500">
-                  {selectedCampaign.images[carouselIdx] ? (
-                    <img
-                      src={selectedCampaign.images[carouselIdx]}
-                      alt={selectedCampaign.title}
-                      className="h-full w-full rounded-xl object-cover"
-                    />
-                  ) : (
-                    <span>{selectedCampaign.title}</span>
-                  )}
-                </div>
-                <div className="flex justify-center gap-1.5">
-                  {[0, 1, 2].map((i) => (
-                    <button
-                      key={i}
-                      type="button"
-                      onClick={() => setCarouselIdx(i)}
-                      className={`h-2 rounded-full transition-all ${
-                        carouselIdx === i ? 'w-6 bg-slate-900' : 'w-2 bg-slate-300'
-                      }`}
-                    />
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-4 md:col-span-7">
-                <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
-                  <span className="rounded-full bg-rose-50 px-2.5 py-0.5 text-rose-700">
-                    {selectedCampaign.closingLabel}
-                  </span>
-                  <span className="rounded-full bg-sky-50 px-2.5 py-0.5 text-sky-800">
-                    {selectedCampaign.boxLabel}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMasterGoFilter(selectedCampaign.title.replace(/^\[.*?\]\s*/, '').slice(0, 28));
-                      setTab('master');
-                    }}
-                    className="rounded-full border border-slate-200 px-2.5 py-0.5 text-slate-700 hover:bg-slate-50"
-                  >
-                    Ver Master List (Excel) de este {selectedCampaign.kind}
-                  </button>
-                </div>
-
-                <div>
-                  <h2 className="text-xl font-bold">{selectedCampaign.title}</h2>
-                  <div className="mt-1 flex items-baseline gap-3">
-                    <span className="text-2xl font-extrabold">
-                      {formatRegionMoney(currentProduct.price, selectedCampaign.region)}
-                    </span>
-                    <span className="text-xs text-slate-500">
-                      1er Pago (P1): {formatRegionMoney(selectedCampaign.p1Amount, selectedCampaign.region)} · 2do Pago (P2): {formatRegionMoney(selectedCampaign.p2Amount, selectedCampaign.region)}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <div className="text-[11px] font-bold uppercase text-slate-400">Products / Ítems</div>
-                  {selectedCampaign.products.map((p) => {
-                    const active = p.code === currentProduct.code;
-                    return (
-                      <button
-                        key={p.code}
-                        type="button"
-                        onClick={() => setSelectedProductCode(p.code)}
-                        className={`flex w-full items-center justify-between rounded-xl border px-3.5 py-2.5 text-sm ${
-                          active
-                            ? 'border-slate-900 bg-slate-900 font-semibold text-white'
-                            : 'border-slate-200 bg-white text-slate-800'
-                        }`}
-                      >
-                        <span>{p.code}. {p.name}</span>
-                        <span>{formatRegionMoney(p.price, selectedCampaign.region)}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="font-bold uppercase text-slate-400">Member / SKZOO</span>
-                    <span className="text-slate-400">Tachado = Agotado en este ítem</span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    {selectedCampaign.members.map((m) => {
-                      const soldOut = currentProduct.soldOutMembers?.includes(m);
-                      const active = m === selectedMember && !soldOut;
-                      return (
-                        <button
-                          key={m}
-                          type="button"
-                          disabled={soldOut}
-                          onClick={() => setSelectedMember(m)}
-                          className={`rounded-xl border px-3 py-2 text-xs font-medium ${
-                            soldOut
-                              ? 'cursor-not-allowed border-slate-100 bg-slate-50 text-slate-300 line-through'
-                              : active
-                                ? 'border-slate-900 bg-slate-900 text-white'
-                                : 'border-slate-200 bg-white text-slate-800'
-                          }`}
-                        >
-                          {m}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-3 pt-1">
-                  <div className="flex items-center rounded-xl border border-slate-200">
-                    <button type="button" onClick={() => setQty((q) => Math.max(1, q - 1))} className="px-3 py-2 font-bold">-</button>
-                    <span className="px-3 text-sm font-semibold">{qty}</span>
-                    <button type="button" onClick={() => setQty((q) => q + 1)} className="px-3 py-2 font-bold">+</button>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleClaimSlot}
-                    className="flex-1 rounded-xl bg-slate-900 px-5 py-3 text-sm font-semibold text-white"
-                  >
-                    Reclamar Slot / Agregar al Pedido · {formatRegionMoney(currentProduct.price * qty, selectedCampaign.region)}
-                  </button>
-                </div>
-
-                <div className="space-y-2.5 border-t border-slate-100 pt-4 text-xs text-slate-600">
-                  <div className="rounded-xl bg-amber-50/70 p-3">
-                    <div className="font-bold text-amber-950">Bonus Event</div>
-                    <p className="mt-0.5">{selectedCampaign.bonusEvent}</p>
-                  </div>
-                  <div>
-                    <div className="font-bold text-slate-900">Product Notice</div>
-                    <p>{selectedCampaign.productNotice}</p>
-                  </div>
-                  <div>
-                    <div className="font-bold text-slate-900">Shipping Schedule</div>
-                    <p>{selectedCampaign.shippingSchedule}</p>
-                  </div>
-                  <div>
-                    <div className="font-bold text-slate-900">Important Notes</div>
-                    <ul className="list-disc pl-4">
-                      {selectedCampaign.importantNotes.map((n, i) => (
-                        <li key={i}>{n}</li>
-                      ))}
-                    </ul>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </section>
-        )}
-
-        {/* VISTA CLIENTE: MASTER LIST (EXCEL / GOOGLE SHEETS) */}
-        {mode === 'client' && tab === 'master' && (
-          <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
-                    Sincronizado con Google Sheets · Solo ver
-                  </span>
-                  {selectedCampaign?.sheetUrl && (
-                    <a
-                      href={selectedCampaign.sheetUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-xs font-semibold text-indigo-600 hover:underline"
-                    >
-                      Abrir Excel externo →
-                    </a>
-                  )}
-                </div>
-                <h2 className="mt-1 text-lg font-bold">Master List Pública por Sets — hyuneatelier ♡</h2>
-                <p className="text-xs text-slate-500">
-                  Celulares enmascarados por privacidad (números completos solo visibles en Admin).
-                </p>
-              </div>
-
-              <div className="flex flex-wrap gap-2">
-                <select
-                  value={masterGoFilter}
-                  onChange={(e) => setMasterGoFilter(e.target.value)}
-                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs"
-                >
-                  <option value="ALL">Todos los GOs / Stock</option>
-                  {Array.from(new Set(rows.map((r) => r.goTitle))).map((g) => (
-                    <option key={g} value={g}>{g}</option>
-                  ))}
-                </select>
-                <input
-                  value={masterSearch}
-                  onChange={(e) => setMasterSearch(e.target.value)}
-                  placeholder="Buscar tu nombre..."
-                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs"
-                />
-              </div>
-            </div>
-
-            <div className="overflow-x-auto rounded-xl border border-purple-200">
-              <table className="w-full min-w-[820px] text-left text-xs">
-                <thead>
-                  <tr className="border-b bg-purple-50 text-purple-950">
-                    <th className="p-2.5">FOTO SET</th>
-                    <th className="p-2.5">NOMBRE</th>
-                    <th className="p-2.5">CELULAR</th>
-                    <th className="p-2.5">PEDIDO</th>
-                    <th className="p-2.5">PRECIO</th>
-                    <th className="p-2.5">P1</th>
-                    <th className="p-2.5">P2</th>
-                    <th className="p-2.5">ENVÍO</th>
-                    <th className="p-2.5">CAJA</th>
-                    <th className="p-2.5">ESTADO</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {visibleMasterRows.map((r) => (
-                    <tr key={r.id} className="border-b last:border-b-0">
-                      <td className="p-2.5">
-                        <span className="rounded-md bg-purple-100 px-2 py-1 font-semibold text-purple-900">
-                          {r.setPhotoLabel}
-                        </span>
-                      </td>
-                      <td className="p-2.5 font-semibold">{r.joinerName}</td>
-                      <td className="p-2.5 text-slate-500">{r.phoneMasked}</td>
-                      <td className="p-2.5">{r.itemLabel}</td>
-                      <td className="p-2.5 font-semibold">{formatRegionMoney(r.price, r.region)}</td>
-                      <td className="p-2.5">{r.p1Paid ? '✓' : '—'}</td>
-                      <td className="p-2.5">{r.p2Paid ? '✓' : '—'}</td>
-                      <td className="p-2.5">{r.shipped ? '✓' : '—'}</td>
-                      <td className="p-2.5 text-slate-600">{r.boxLabel}</td>
-                      <td className="p-2.5">
-                        <span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-semibold text-slate-700">
-                          {r.status}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        )}
-
-        {/* VISTA CLIENTE: MI CUENTA & PAGOS (ESTADO DE CUENTA + BILLETERA + COMPROBANTE) */}
-        {mode === 'client' && tab === 'account' && (
-          <section className="grid gap-5 md:grid-cols-12">
-            <div className="space-y-4 md:col-span-6">
-              <div className="rounded-2xl border border-slate-200 bg-white p-5">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h2 className="text-base font-bold">Mis Slots Reclamados & Cajas KR</h2>
-                    <p className="text-xs text-slate-500">
-                      Cuenta activa: <strong>{activeJoiner.name}</strong> ({activeJoiner.phoneDisplay})
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setTab('master')}
-                    className="text-xs font-semibold text-indigo-600 hover:underline"
-                  >
-                    Ver en Excel →
-                  </button>
-                </div>
-
-                <div className="mt-3 grid grid-cols-3 gap-2 rounded-xl bg-slate-50 p-3 text-center text-xs">
-                  <div>
-                    <div className="text-slate-400">Total pedidos</div>
-                    <div className="font-bold">{formatRegionMoney(joinerFinance.totalOrders, displayRegion)}</div>
-                  </div>
-                  <div>
-                    <div className="text-slate-400">Saldo pendiente</div>
-                    <div className="font-bold text-amber-800">{formatRegionMoney(joinerFinance.netDue, displayRegion)}</div>
-                  </div>
-                  <div>
-                    <div className="text-slate-400">Dinero a favor</div>
-                    <div className="font-bold text-sky-800">{formatRegionMoney(joinerFinance.creditInFavor, displayRegion)}</div>
-                  </div>
-                </div>
-
-                <div className="mt-4 space-y-2.5">
-                  {myRows.map((r) => {
-                    const due =
-                      r.p1Paid && r.p2Paid
-                        ? 0
-                        : r.p1Paid
-                          ? Number((r.price * 0.5).toFixed(2))
-                          : r.price;
-                    return (
-                      <div key={r.id} className="rounded-xl border border-slate-200 p-3.5 text-xs">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="rounded-full bg-amber-100 px-2 py-0.5 font-semibold text-amber-900">
-                            {r.status}
-                          </span>
-                          <span className="font-bold text-slate-900">
-                            SALDO PENDIENTE: {formatRegionMoney(due, r.region)}
-                          </span>
-                        </div>
-                        <div className="mt-1.5 font-bold text-slate-900">{r.itemLabel}</div>
-                        <div className="mt-0.5 text-slate-500">
-                          Total: {formatRegionMoney(r.price, r.region)} · P1: {r.p1Paid ? 'Pagado ✓' : 'Pendiente'} · P2: {r.p2Paid ? 'Pagado ✓' : 'Pendiente'} · {r.boxLabel}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="rounded-2xl border border-slate-200 bg-white p-5">
-                <h3 className="text-xs font-bold uppercase text-slate-400">Comprobantes enviados</h3>
-                <div className="mt-3 space-y-2">
-                  {receipts
-                    .filter((rec) => rec.joinerName.toLowerCase() === activeJoiner.name.toLowerCase())
-                    .map((rec) => (
-                      <div key={rec.id} className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50 p-3 text-xs">
-                        <div>
-                          <div className="font-bold">
-                            {rec.mode} · {formatRegionMoney(rec.amount, rec.region)} via {rec.method}
-                          </div>
-                          <div className="text-slate-500">
-                            [{rec.goTitle}] {rec.itemLabel} · Ref: {rec.reference}
-                          </div>
-                        </div>
-                        <span className="rounded-full bg-amber-100 px-2.5 py-0.5 font-semibold text-amber-900">
-                          {rec.status}
-                        </span>
-                      </div>
-                    ))}
-                </div>
-              </div>
-            </div>
-
-            <form
-              onSubmit={handleReceiptSubmit}
-              className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 md:col-span-6"
-            >
-              <div className="text-[11px] font-bold uppercase text-indigo-600">
-                Wise · Banco KR · Yape · Plin · SIP
-              </div>
-              <h2 className="text-base font-bold">Subir Comprobante</h2>
-
-              <div>
-                <label className="text-xs font-semibold">1. Pedido / Slot a pagar</label>
-                <select
-                  value={selectedReceiptRow?.id || ''}
-                  onChange={(e) => setReceiptRowId(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
-                >
-                  {myRows.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      [{r.goTitle}] {r.itemLabel} ({formatRegionMoney(r.price, r.region)})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold">2. Modalidad de pago</label>
-                {(
-                  [
-                    ['P1', '1er Pago (P1 - Abono)', '50% inicial'],
-                    ['P2', '2do Pago (P2 - Saldo)', '50% restante'],
-                    ['FULL', 'Pago Completo (100%)', 'Liquida P1 + P2'],
-                  ] as const
-                ).map(([m, title, sub]) => (
+            {/* SUBMIT PAYMENT RECEIPT */}
+            <form onSubmit={handleSubmitReceipt} className="rounded-2xl border border-zinc-200 p-4 space-y-3 text-xs">
+              <h2 className="text-sm font-extrabold">{t('payTitle')}</h2>
+              <select value={receiptRowId} onChange={(e) => setReceiptRowId(e.target.value)} className="w-full rounded-xl border border-zinc-300 px-3 py-2">
+                {finance.mine.map((r) => (
+                  <option key={r.id} value={r.id}>[{r.goName}] {r.item}</option>
+                ))}
+              </select>
+              <div className="grid grid-cols-3 gap-1.5">
+                {([
+                  ['FULL', 'Total 100%'],
+                  ['P1', 'Mitad P1'],
+                  ['P2', '2do Pago P2'],
+                  ['P3', '3er Pago P3'],
+                  ['PARTIAL', 'En parte'],
+                ] as const).map(([m, lbl]) => (
                   <button
                     key={m}
                     type="button"
                     onClick={() => setReceiptMode(m)}
-                    className={`flex w-full items-center justify-between rounded-xl border px-3.5 py-2.5 text-left text-xs ${
-                      receiptMode === m ? 'border-amber-400 bg-amber-50 font-semibold' : 'border-slate-200'
+                    className={`rounded-xl border py-2 font-bold ${
+                      receiptMode === m ? 'border-zinc-900 bg-zinc-900 text-white' : 'border-zinc-300'
                     }`}
                   >
-                    <div>
-                      <div>{title}</div>
-                      <div className="text-[11px] text-slate-500">{sub}</div>
-                    </div>
-                    <span className="rounded bg-white px-2 py-0.5 text-[11px] font-bold">{m}</span>
+                    {lbl}
                   </button>
                 ))}
               </div>
-
-              <label className="flex items-center justify-between rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs">
+              {(receiptMode === 'PARTIAL' || receiptMode === 'P3') && (
+                <input
+                  type="number"
+                  step="0.01"
+                  value={receiptCustomAmt}
+                  onChange={(e) => setReceiptCustomAmt(e.target.value)}
+                  placeholder={`Monto (${reg.currency})`}
+                  className="w-full rounded-xl border border-zinc-300 px-3 py-2"
+                />
+              )}
+              <label className="flex items-center justify-between rounded-xl border border-zinc-200 px-3 py-2">
                 <span className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={useWalletCredit}
-                    onChange={(e) => setUseWalletCredit(e.target.checked)}
-                  />
-                  Aplicar Billetera Virtual ({formatRegionMoney(activeJoiner.walletCredit, displayRegion)})
-                </span>
-                <span className="font-semibold text-sky-700">
-                  -{formatRegionMoney(useWalletCredit ? activeJoiner.walletCredit : 0, displayRegion)}
+                  <input type="checkbox" checked={applyWallet} onChange={(e) => setApplyWallet(e.target.checked)} />
+                  Wallet ({money(joiner.walletCredit, reg.currency)})
                 </span>
               </label>
-
-              <div className="flex items-center justify-between rounded-xl bg-slate-50 px-3.5 py-2.5 text-xs">
-                <span className="text-slate-500">Monto a transferir:</span>
-                <span className="text-base font-extrabold text-slate-900">
-                  {formatRegionMoney(computedReceiptAmount, displayRegion)}
-                </span>
-              </div>
-
               <div className="grid grid-cols-2 gap-2">
-                <input
-                  value={method}
-                  onChange={(e) => setMethod(e.target.value)}
-                  placeholder="Método (Wise, Yape, Plin, SIP)"
-                  className="rounded-xl border border-slate-300 px-3 py-2 text-xs"
-                />
-                <input
-                  value={reference}
-                  onChange={(e) => setReference(e.target.value)}
-                  placeholder="Ej. WISE-9042"
-                  className="rounded-xl border border-slate-300 px-3 py-2 text-xs"
-                />
+                <input value={receiptMethod} onChange={(e) => setReceiptMethod(e.target.value)} placeholder="Wise / Yape / Plin" className="rounded-xl border border-zinc-300 px-3 py-2" />
+                <input value={receiptRef} onChange={(e) => setReceiptRef(e.target.value)} placeholder="Reference #" className="rounded-xl border border-zinc-300 px-3 py-2" />
               </div>
-
               <input
                 type="file"
                 accept="image/*"
                 onChange={(e) => {
-                  const file = e.target.files?.[0] ?? null;
-                  setReceiptFile(file);
-                  if (file) setReceiptPreview(URL.createObjectURL(file));
+                  const f = e.target.files?.[0] ?? null;
+                  setReceiptFile(f);
+                  if (f) setReceiptPreview(URL.createObjectURL(f));
                 }}
-                className="w-full text-xs"
               />
-
-              <button
-                type="submit"
-                className="w-full rounded-xl bg-slate-900 py-3 text-sm font-semibold text-white"
-              >
-                Enviar Comprobante
+              <button type="submit" className="w-full rounded-xl bg-zinc-900 py-3 font-bold uppercase text-white">
+                {t('sendReceipt')}
               </button>
             </form>
-          </section>
-        )}
 
-        {/* PANEL ADMIN */}
-        {mode === 'admin' && (
-          <section className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-5">
-              <div>
-                <h2 className="text-lg font-bold">Panel Admin · Sheet + Web</h2>
-                <p className="text-xs text-slate-500">
-                  Publica GOs o Stock separados, aprueba comprobantes y edita cada Set en vivo.
-                </p>
-              </div>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowCreateForm((v) => !v)}
-                  className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white"
-                >
-                  + Crear Nuevo GO / Stock
-                </button>
-                <button
-                  type="button"
-                  onClick={exportMasterCsv}
-                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold"
-                >
-                  ↓ Exportar CSV
-                </button>
-              </div>
-            </div>
-
-            {showCreateForm && (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  handleAdminAction({ action: 'create_campaign' });
-                }}
-                className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5"
-              >
-                <div className="grid gap-3 sm:grid-cols-3">
-                  <input
-                    required
-                    value={newTitle}
-                    onChange={(e) => setNewTitle(e.target.value)}
-                    placeholder="Título del GO o Stock"
-                    className="rounded-xl border px-3 py-2 text-xs sm:col-span-2"
-                  />
-                  <div className="flex gap-2">
-                    <select value={newKind} onChange={(e) => setNewKind(e.target.value as Kind)} className="flex-1 rounded-xl border px-2 py-2 text-xs">
-                      <option value="GO">GO</option>
-                      <option value="STOCK">STOCK</option>
-                    </select>
-                    <select value={newRegion} onChange={(e) => setNewRegion(e.target.value as RegionCode)} className="rounded-xl border px-2 py-2 text-xs">
-                      <option value="EC">EC</option>
-                      <option value="PE">PE</option>
-                      <option value="WW">WW</option>
-                    </select>
-                  </div>
-                </div>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <input
-                    value={newBox}
-                    onChange={(e) => setNewBox(e.target.value)}
-                    placeholder="Cierre & Caja KR"
-                    className="rounded-xl border px-3 py-2 text-xs"
-                  />
-                  <input
-                    value={newBonus}
-                    onChange={(e) => setNewBonus(e.target.value)}
-                    placeholder="Bonus Event"
-                    className="rounded-xl border px-3 py-2 text-xs"
-                  />
-                </div>
+            {/* PRIVATE SHIPPING ADDRESS VAULT */}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                showToast('Dirección privada guardada');
+              }}
+              className="rounded-2xl border border-zinc-200 p-4 space-y-2.5 text-xs"
+            >
+              <h2 className="text-sm font-extrabold">{t('myAddress')}</h2>
+              <input
+                value={joiner.address.recipient}
+                onChange={(e) =>
+                  setJoiners((prev) =>
+                    prev.map((j) => (j.id === joiner.id ? { ...j, address: { ...j.address, recipient: e.target.value } } : j))
+                  )
+                }
+                placeholder="Recipient"
+                className="w-full rounded-xl border border-zinc-300 px-3 py-2"
+              />
+              <div className="grid grid-cols-2 gap-2">
                 <input
-                  value={newProductsRaw}
-                  onChange={(e) => setNewProductsRaw(e.target.value)}
-                  placeholder="01. SKZOO Plush:$26, 02. PC Set:$15"
-                  className="w-full rounded-xl border px-3 py-2 text-xs"
+                  value={joiner.address.country}
+                  onChange={(e) =>
+                    setJoiners((prev) =>
+                      prev.map((j) => (j.id === joiner.id ? { ...j, address: { ...j.address, country: e.target.value } } : j))
+                    )
+                  }
+                  placeholder="Country"
+                  className="rounded-xl border border-zinc-300 px-3 py-2"
                 />
-                <button type="submit" className="rounded-xl bg-slate-900 px-5 py-2 text-xs font-semibold text-white">
-                  Publicar ahora
-                </button>
-              </form>
-            )}
-
-            <div className="rounded-2xl border border-slate-200 bg-white p-5">
-              <div className="mb-3 flex items-center justify-between">
-                <h3 className="font-bold">Bandeja de Comprobantes por Aprobar</h3>
-                <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-900">
-                  {pendingReceipts.length} pendientes
-                </span>
+                <input
+                  value={joiner.address.city}
+                  onChange={(e) =>
+                    setJoiners((prev) =>
+                      prev.map((j) => (j.id === joiner.id ? { ...j, address: { ...j.address, city: e.target.value } } : j))
+                    )
+                  }
+                  placeholder="City"
+                  className="rounded-xl border border-zinc-300 px-3 py-2"
+                />
               </div>
-              <div className="grid gap-3 md:grid-cols-2">
-                {pendingReceipts.map((rec) => (
-                  <div key={rec.id} className="space-y-2 rounded-xl border border-amber-200 bg-amber-50/40 p-4 text-xs">
-                    <div className="flex items-center justify-between">
-                      <span className="rounded bg-amber-200/70 px-2 py-0.5 font-bold text-amber-950">
-                        {rec.mode} · {rec.region}
-                      </span>
-                      <span className="text-slate-400">{rec.createdAt}</span>
-                    </div>
-                    <div className="font-bold text-slate-900">
-                      {rec.joinerName} · {rec.phoneFull}
-                    </div>
-                    <div className="text-slate-600">
-                      [{rec.goTitle}] {rec.itemLabel}
-                    </div>
-                    <div className="font-semibold">
-                      {rec.method} · {rec.reference} · Pagó {formatRegionMoney(rec.amount, rec.region)} de {formatRegionMoney(rec.totalPrice, rec.region)}
-                    </div>
-                    <div className="flex gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => handleAdminAction({ action: 'review_receipt', receiptId: rec.id, decision: 'approved' })}
-                        className="flex-1 rounded-lg bg-emerald-600 py-1.5 font-semibold text-white"
-                      >
-                        ✓ Aprobar
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleAdminAction({ action: 'review_receipt', receiptId: rec.id, decision: 'rejected' })}
-                        className="flex-1 rounded-lg border border-rose-300 bg-white py-1.5 font-semibold text-rose-700"
-                      >
-                        ✕ Rechazar
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white p-5">
-              <h3 className="mb-3 font-bold">Master List Editable por Set</h3>
-              <table className="w-full min-w-[820px] text-left text-xs">
-                <thead>
-                  <tr className="border-b bg-slate-50">
-                    <th className="p-2">Tipo</th>
-                    <th className="p-2">Nombre</th>
-                    <th className="p-2">Celular</th>
-                    <th className="p-2">Pedido</th>
-                    <th className="p-2">Precio</th>
-                    <th className="p-2">P1</th>
-                    <th className="p-2">P2</th>
-                    <th className="p-2">Envío</th>
-                    <th className="p-2">Caja</th>
-                    <th className="p-2">Estado</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {visibleMasterRows.map((r) => (
-                    <tr key={r.id} className="border-b last:border-b-0">
-                      <td className="p-2 font-semibold">{r.kind}</td>
-                      <td className="p-2 font-semibold">{r.joinerName}</td>
-                      <td className="p-2">{r.phoneFull}</td>
-                      <td className="p-2">{r.itemLabel}</td>
-                      <td className="p-2 font-semibold">{formatRegionMoney(r.price, r.region)}</td>
-                      <td className="p-2">
-                        <input type="checkbox" checked={r.p1Paid} onChange={() => handleAdminAction({ action: 'toggle_row', rowId: r.id, field: 'p1Paid' })} />
-                      </td>
-                      <td className="p-2">
-                        <input type="checkbox" checked={r.p2Paid} onChange={() => handleAdminAction({ action: 'toggle_row', rowId: r.id, field: 'p2Paid' })} />
-                      </td>
-                      <td className="p-2">
-                        <input type="checkbox" checked={r.shipped} onChange={() => handleAdminAction({ action: 'toggle_row', rowId: r.id, field: 'shipped' })} />
-                      </td>
-                      <td className="p-2">{r.boxLabel}</td>
-                      <td className="p-2">
-                        <select
-                          value={r.status}
-                          onChange={(e) => handleAdminAction({ action: 'set_status', rowId: r.id, status: e.target.value })}
-                          className="rounded border border-slate-200 px-2 py-1 text-xs"
-                        >
-                          <option value="Pendiente">Pendiente</option>
-                          <option value="Abonado P1">Abonado P1</option>
-                          <option value="Comprado">Comprado</option>
-                          <option value="Para entregar">Para entregar</option>
-                        </select>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
+              <input
+                value={joiner.address.line1}
+                onChange={(e) =>
+                  setJoiners((prev) =>
+                    prev.map((j) => (j.id === joiner.id ? { ...j, address: { ...j.address, line1: e.target.value } } : j))
+                  )
+                }
+                placeholder="Street Address"
+                className="w-full rounded-xl border border-zinc-300 px-3 py-2"
+              />
+              <input
+                value={joiner.address.notes}
+                onChange={(e) =>
+                  setJoiners((prev) =>
+                    prev.map((j) => (j.id === joiner.id ? { ...j, address: { ...j.address, notes: e.target.value } } : j))
+                  )
+                }
+                placeholder="Kaddy / Kfriday / tenso / delivery notes"
+                className="w-full rounded-xl border border-zinc-300 px-3 py-2"
+              />
+              <button type="submit" className="rounded-xl bg-zinc-900 px-4 py-2.5 font-bold text-white">
+                {t('saveAddress')}
+              </button>
+            </form>
+          </>
         )}
+      </main>
+    )}
+
+    {/* BOTTOM APP TAB BAR */}
+    <nav className="fixed bottom-0 inset-x-0 z-40 mx-auto max-w-[480px] border-t border-zinc-200 bg-white/95 backdrop-blur">
+      <div className="grid grid-cols-5 py-1.5 text-[10px] font-bold">
+        {([
+          ['home', t('home'), '⌂'],
+          ['gos', t('gos'), '◫'],
+          ['stock', t('stock'), '🛍'],
+          ['master', t('master'), '☰'],
+          ['account', joiner ? t('account') : t('signIn'), '☺'],
+        ] as const).map(([id, label, icon]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setPage(id)}
+            className={`flex flex-col items-center gap-0.5 py-1 ${page === id ? 'text-zinc-900' : 'text-zinc-400'}`}
+          >
+            <span className={`flex h-6 w-10 items-center justify-center rounded-full text-sm ${page === id ? 'bg-gradient-to-r from-[#dbeafe] to-[#fce7f3] text-zinc-900' : ''}`}>
+              {icon}
+            </span>
+            <span>{label}</span>
+          </button>
+        ))}
+      </div>
+    </nav>
+  </div>
+
+  {/* SLIDE-OVER CART DRAWER */}
+  {cartOpen && (
+    <div className="fixed inset-0 z-50 bg-black/45">
+      <div className="mx-auto flex h-full w-full max-w-[480px] flex-col bg-white shadow-2xl">
+        <div className="flex items-center justify-between border-b px-4 py-3.5">
+          <h3 className="text-sm font-extrabold uppercase">Cart · {reg.name} ({regionCart.length})</h3>
+          <button type="button" onClick={() => setCartOpen(false)} className="rounded-lg border px-2.5 py-1 text-xs font-bold">✕</button>
+        </div>
+        <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
+          {regionCart.length === 0 ? (
+            <p className="text-xs text-zinc-500">Tu carrito está vacío.</p>
+          ) : (
+            regionCart.map((item) => (
+              <div key={item.id} className="flex justify-between rounded-xl border p-3 text-xs">
+                <div>
+                  <div className="font-bold">{item.title}</div>
+                  <div className="text-zinc-500">{item.variantLabel} ×{item.qty}</div>
+                  <div className="font-extrabold">{money(item.unitPrice * item.qty, reg.currency)}</div>
+                </div>
+                <button type="button" onClick={() => setCart((prev) => prev.filter((x) => x.id !== item.id))} className="text-zinc-400 font-bold">
+                  Quitar
+                </button>
+              </div>
+            ))
+          )}
+        </div>
+        <div className="border-t bg-zinc-50 p-4 space-y-2.5">
+          <div className="flex justify-between text-sm font-extrabold">
+            <span>Subtotal</span>
+            <span>{money(cartSubtotal, reg.currency)}</span>
+          </div>
+          <button
+            type="button"
+            disabled={regionCart.length === 0}
+            onClick={() => {
+              setCartOpen(false);
+              if (!joiner) {
+                setPage('account');
+                setLoginError('Inicia sesión antes de confirmar tu pedido.');
+                return;
+              }
+              setAck1(false);
+              setAck2(false);
+              setCheckoutOpen(true);
+            }}
+            className="w-full rounded-xl bg-zinc-900 py-3 text-xs font-bold uppercase text-white disabled:bg-zinc-300"
+          >
+            Confirmar Pedido / Checkout →
+          </button>
+        </div>
       </div>
     </div>
-  );
+  )}
+
+  {/* MANDATORY ORDER CONFIRMATION BOTTOM SHEET */}
+  {checkoutOpen && joiner && (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50">
+      <div className="w-full max-w-[480px] rounded-t-3xl bg-white p-5 shadow-2xl space-y-3.5 text-xs">
+        <div className="flex items-center justify-between">
+          <h3 className="text-lg font-extrabold">Confirmar Pedido · {reg.name}</h3>
+          <button type="button" onClick={() => setCheckoutOpen(false)} className="rounded-lg border px-2.5 py-1 font-bold">✕</button>
+        </div>
+        <div className="rounded-xl bg-zinc-50 p-3 space-y-1">
+          {regionCart.map((i) => (
+            <div key={i.id} className="flex justify-between">
+              <span>{i.title} ({i.variantLabel}) ×{i.qty}</span>
+              <span className="font-bold">{money(i.unitPrice * i.qty, reg.currency)}</span>
+            </div>
+          ))}
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <button type="button" onClick={() => setCheckoutPlan('P1')} className={`rounded-xl border py-2 font-bold ${checkoutPlan === 'P1' ? 'border-zinc-900 bg-zinc-900 text-white' : ''}`}>
+            2 partes (P1 50%)
+          </button>
+          <button type="button" onClick={() => setCheckoutPlan('FULL')} className={`rounded-xl border py-2 font-bold ${checkoutPlan === 'FULL' ? 'border-zinc-900 bg-zinc-900 text-white' : ''}`}>
+            Completo (100%)
+          </button>
+        </div>
+        <label className="flex items-center justify-between rounded-xl border px-3 py-2">
+          <span className="flex items-center gap-2">
+            <input type="checkbox" checked={checkoutApplyWallet} onChange={(e) => setCheckoutApplyWallet(e.target.checked)} />
+            Aplicar Billetera ({money(joiner.walletCredit, reg.currency)})
+          </span>
+        </label>
+        <label className="flex items-start gap-2">
+          <input type="checkbox" checked={ack1} onChange={(e) => setAck1(e.target.checked)} className="mt-0.5" />
+          <span>Confirmo versión, POB/member y cantidad. <strong>Final Sale (sin cancelaciones).</strong></span>
+        </label>
+        <label className="flex items-start gap-2">
+          <input type="checkbox" checked={ack2} onChange={(e) => setAck2(e.target.checked)} className="mt-0.5" />
+          <span>Confirmo mi dirección privada ({joiner.address.city}, {joiner.address.country}).</span>
+        </label>
+        <button type="button" onClick={handleCommitCheckout} className="w-full rounded-xl bg-zinc-900 py-3 font-bold uppercase text-white">
+          Confirmar y Registrar en Master List →
+        </button>
+      </div>
+    </div>
+  )}
+
+  {toastMsg && (
+    <div className="fixed top-14 inset-x-0 z-50 mx-auto max-w-[440px] px-4 pointer-events-none">
+      <div className="rounded-xl bg-zinc-900 px-4 py-2.5 text-center text-xs font-semibold text-white shadow-lg">
+        {toastMsg}
+      </div>
+    </div>
+  )}
+</div>
+
+
+);
 }
